@@ -11,6 +11,8 @@ export class FakeStripe {
   accounts = new Map<string, { transfers: string; payouts: string }>();
   refundStatus: "succeeded" | "pending" = "succeeded";
   failNextTransfer: string | null = null;
+  /** Runs once while the next transfer is on its way, before Stripe answers. */
+  onTransfer: (() => PromiseLike<unknown>) | null = null;
   private seen = new Map<string, string>();
   private n = 0;
   private server?: Server;
@@ -18,13 +20,18 @@ export class FakeStripe {
   async start() {
     this.server = createServer((req, res) => {
       const chunks: Buffer[] = [];
-      req.on("data", (c) => chunks.push(c)).on("end", () => {
+      req.on("data", (c) => chunks.push(c)).on("end", async () => {
         const raw = Buffer.concat(chunks).toString();
         const isJson = String(req.headers["content-type"]).includes("json");
         const path = req.url!.split("?")[0];
         const key = req.headers["idempotency-key"] as string | undefined;
         const call: Call = { method: req.method!, path, body: isJson ? {} : Object.fromEntries(new URLSearchParams(raw)), json: isJson && raw ? JSON.parse(raw) : null, key };
         this.calls.push(call);
+        const during = path === "/v1/transfers" ? this.onTransfer : null;
+        if (during) {
+          this.onTransfer = null;
+          await during();
+        }
         // Stripe replays the first answer for a repeated key.
         const cacheKey = key && `${path}|${key}`;
         let status = 200;

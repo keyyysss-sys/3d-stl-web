@@ -76,7 +76,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
 
         <aside>
           <Delivery v={v} />
-          <div className="mt-9"><Docket lines={[{ label: "The customer paid", cents: o.totalCents, note: o.postageCents ? `Includes ${money(o.postageCents)} for ${o.postageLabel.toLowerCase()}` : "Collection, so no postage" }, { label: "Our commission", cents: v.earningsCents - o.totalCents }]} totalCents={v.earningsCents} totalLabel="You earn" /></div>
+          <div className="mt-9"><Docket lines={[{ label: "The customer paid", cents: o.totalCents, note: o.postageCents ? `Includes ${money(o.postageCents)} for ${o.postageLabel.toLowerCase()}` : "Collection, so no postage" }, ...(v.backCents ? [{ label: "Refunded to them", cents: -v.backCents }] : []), ...(v.earningsCents ? [{ label: "Our commission", cents: -v.commissionCents }] : [])]} totalCents={v.earningsCents} totalLabel="You earn" /></div>
           {v.transfer && <p className="mt-3 text-sm">{v.transfer.status === "paid" ? `Sent to your payout balance ${v.transfer.paidAt ? when(v.transfer.paidAt) : ""}.` : v.transfer.status === "reversed" ? "This was taken back after a refund." : v.transfer.reason ?? "On its way to your payout balance."} <Link className="link" href="/maker/payouts">See your earnings</Link></p>}
           {!v.offered && ["accepted", "printing"].includes(o.status) && <div className="mt-7"><GiveUp id={o.id} /></div>}
           {v.review && <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">Their review</h2><p className="mt-2"><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></div>}

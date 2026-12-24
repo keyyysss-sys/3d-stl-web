@@ -32,6 +32,8 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(),
   RESEND_WEBHOOK_SECRET: z.string().optional(),
   EMAIL_FROM: z.string().default("Fettle <orders@example.com>"),
+  /** A mailbox a person reads. Replies to our emails go here, and the help and privacy pages show it. */
+  SUPPORT_EMAIL: z.email().optional(),
 
   GOOGLE_MAPS_API_KEY: z.string().optional(),
   AUSPOST_API_KEY: z.string().optional(),

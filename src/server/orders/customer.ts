@@ -5,6 +5,7 @@ import { notify, sendEmail } from "../email/outbox";
 import { Refused } from "../errors";
 import { enqueue } from "../jobs/queue";
 import { finishOrder, openRefund, refundedSoFar } from "../payments/service";
+import { canPartRefund } from "../payments/split";
 import { hasOpenProblem, liveAssignment, lockOrder, logEvent, move, orderLink, site, userEmail, type Order } from "./core";
 import { resume } from "./finish";
 import { canMove, CUSTOMER_CAN_CANCEL } from "./state";
@@ -85,6 +86,7 @@ export async function decideRefund(staffId: string, refundId: string, i: { appro
     const o = await lockOrder(tx, r.orderId);
     const left = o.totalCents - (await refundedSoFar(tx, o.id));
     if (i.approve && (i.amountCents < 1 || i.amountCents > left)) throw new Refused(`Choose an amount up to ${money(left)}.`);
+    if (i.approve && i.amountCents < left && !canPartRefund(o)) throw new Refused("This can still move to another maker, who has to be paid in full. Refund all of it, or wait until it has been posted.", 409);
     await tx.update(R).set({ status: i.approve ? "approved" : "declined", amountCents: i.approve ? i.amountCents : r.amountCents, decidedBy: staffId, decisionNote: i.note }).where(eq(R.id, refundId));
     const said = i.approve ? `Our team approved a refund of ${money(i.amountCents)}. ${i.note}`.trim() : `Our team looked into this and did not approve a refund. ${i.note}`.trim();
     const closed = i.approve && i.amountCents === left && (await stopWork(tx, o, staffId, said));

@@ -1,8 +1,9 @@
-import { and, desc, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
 import type { Viewer } from "../files/service";
 import { findPrinters, materialAvailability, type Candidate } from "../matching/query";
+import { hasNoUnits, UNITS, type Unit } from "../mesh/resize";
 import { destOf, getQuote, offerFrom, ratesFor, sizeOf, sliceFor, type Quote } from "./service";
 
 export type PrinterCard = {
@@ -21,7 +22,7 @@ export type QuoteView = {
   quantity: number; materialId: string; colour: string | null; quality: Quote["quality"]; strength: Quote["strength"]; supports: boolean; delivery: Quote["delivery"]; shippingId: string | null; pinned: boolean;
   destination: { suburb: string; state: string; postcode: string } | null;
   price: CustomerPrice | null; timing: Timing | null;
-  part: { size: [number, number, number]; volumeCm3: number; meshId: string | null; issues: { severity: string; message: string }[]; pieces: number } | null;
+  part: { size: [number, number, number]; volumeCm3: number; meshId: string | null; issues: { code: string; severity: string; message: string }[]; pieces: number; /** How we read a file that does not state its unit. Null when it does, or when the size is already settled. */ unit: Unit | null } | null;
   origin: { kind: "upload" } | { kind: "design"; slug: string; imagePath: string | null; imageFileId: string | null; shownColour: string | null; creator: string; licence: string } | { kind: "project"; code: string };
   printer: PrinterCard | null; others: PrinterCard[]; deliveries: DeliveryChoice[];
   materials: { id: string; name: string; goodFor: string; watchOut: string; makers: number; why: string | null }[];
@@ -41,8 +42,9 @@ const card = (c: Candidate, offer: PrinterCard["offer"]): PrinterCard => ({
  */
 export async function quoteView(viewer: Viewer, id: string, others = 5): Promise<QuoteView> {
   const q = await getQuote(viewer, id);
-  const [[a], design, project, materials, slicer, hand, order] = await Promise.all([
+  const [[a], [file], design, project, materials, slicer, hand, order] = await Promise.all([
     db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId)),
+    db.select({ scale: schema.files.scale, source: sql<string | null>`(select o.filename from files o where o.id = ${schema.files.resizedFrom})` }).from(schema.files).where(eq(schema.files.id, q.modelFileId)),
     q.designId ? db.select({ slug: schema.designs.slug, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, shownColour: schema.designs.shownColour, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
     q.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, q.projectId)) : [],
     db.select().from(schema.materials).orderBy(schema.materials.position),
@@ -85,7 +87,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery, shippingId: q.shippingRateId, pinned: q.printerPinned,
     destination: dest && { suburb: dest.suburb, state: dest.state, postcode: dest.postcode },
     price: q.price ? price : null, timing: q.timing,
-    part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: a.meshFileId, issues: a.issues.map(({ severity, message }) => ({ severity, message })), pieces: a.shells ?? 1 } : null,
+    part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: a.meshFileId, issues: a.issues.map(({ code, severity, message }) => ({ code, severity, message })), pieces: a.shells ?? 1, unit: q.designId || q.projectId || !hasNoUnits(a.format) || /\.(3mf|step|stp)$/i.test(file.source ?? "") ? null : ((Object.keys(UNITS) as Unit[]).find((u) => Math.abs(UNITS[u] - (file.scale ?? 1)) < 1e-6) ?? null) } : null,
     origin: design[0] ? { kind: "design", ...design[0] } : project[0] ? { kind: "project", code: project[0].code } : { kind: "upload" },
     printer: mine, others: rest, deliveries, colours,
     materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: able.get(m.id)?.count ?? 0, why: able.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),

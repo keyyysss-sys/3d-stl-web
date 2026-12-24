@@ -5,6 +5,7 @@ import { Refused } from "../errors";
 import { hasOpenProblem } from "../orders/core";
 import { historyFor } from "../orders/history";
 import { firstName } from "../orders/maker-view";
+import { refundedOn, split } from "../payments/split";
 import { detailsOf, type Designer } from "../people/designers";
 import { designerForUser, getRequestForDesigner } from "./service";
 import { deliveriesOf } from "./view";
@@ -24,12 +25,12 @@ export async function designerWork(d: Designer) {
     }).from(Inv).innerJoin(Req, eq(Req.id, Inv.requestId)).innerJoin(schema.specialisations, eq(schema.specialisations.id, Req.specialisationId))
       .leftJoin(Prop, and(eq(Prop.requestId, Req.id), eq(Prop.designerId, d.id), inArray(Prop.status, ["submitted", "accepted"]))).leftJoin(T, and(eq(T.requestId, Req.id), eq(T.designerId, d.id))).leftJoin(Proj, eq(Proj.requestId, Req.id))
       .where(eq(Inv.designerId, d.id)).orderBy(desc(Inv.createdAt)).limit(200),
-    db.select({ code: O.code, title: O.title, status: O.status, stage: Proj.stage, dueOn: Proj.dueOn, name: O.customerName, totalCents: O.totalCents, feeCents: O.platformFeeCents, completedAt: O.completedAt, updatedAt: O.updatedAt, cover, unread, paid: X.status })
+    db.select({ code: O.code, title: O.title, status: O.status, stage: Proj.stage, dueOn: Proj.dueOn, name: O.customerName, totalCents: O.totalCents, platformFeeCents: O.platformFeeCents, back: refundedOn, completedAt: O.completedAt, updatedAt: O.updatedAt, cover, unread, paid: X.status })
       .from(O).innerJoin(Proj, eq(Proj.id, O.projectId)).innerJoin(Req, eq(Req.id, Proj.requestId)).leftJoin(T, and(eq(T.requestId, Req.id), eq(T.designerId, d.id))).leftJoin(X, eq(X.orderId, O.id))
       .where(and(eq(O.kind, "design"), eq(O.designerId, d.id), sql`${O.placedAt} is not null`)).orderBy(asc(Proj.dueOn)).limit(200),
   ]);
   const tidy = <R extends { name: string; cover: string | null }>({ name, cover: c, ...r }: R) => ({ ...r, customer: firstName(name), image: c ? `/api/files/${c}` : null });
-  const mine = briefs.map(tidy), jobs = projects.map(({ totalCents, feeCents, ...p }) => tidy({ ...p, earningsCents: totalCents - feeCents }));
+  const mine = briefs.map(tidy), jobs = projects.map(({ totalCents, platformFeeCents, back, ...p }) => tidy({ ...p, earningsCents: split({ status: p.status, totalCents, platformFeeCents }, back).providerCents }));
   const taken = (b: (typeof mine)[number]) => !!b.hired && b.stage !== "awaiting_payment";
   return {
     asked: mine.filter((b) => b.status === "open" && !b.declinedAt && !b.priceCents && !taken(b)),
@@ -81,14 +82,14 @@ export async function designerProject(userId: string, code: string) {
     .innerJoin(schema.specialisations, eq(schema.specialisations.id, Req.specialisationId)).where(and(eq(O.code, code.toUpperCase()), eq(O.kind, "design"), eq(O.designerId, designer.id), sql`${O.placedAt} is not null`)) : [];
   if (!designer || !row) throw new Refused("We could not find that project.", 404);
   const { o, p, r, prop } = row, E = schema.orderEvents;
-  const [files, deliveries, events, [thread], [transfer], [review], problem] = await Promise.all([
+  const [files, deliveries, events, [thread], [transfer], [review], problem, [{ back }]] = await Promise.all([
     filesOn(r.id), deliveriesOf(p.id), db.select().from(E).where(and(eq(E.orderId, o.id), eq(E.customerVisible, true))).orderBy(desc(E.createdAt)),
-    db.select({ id: T.id }).from(T).where(and(eq(T.requestId, r.id), eq(T.designerId, designer.id))), db.select().from(X).where(eq(X.orderId, o.id)), db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)), hasOpenProblem(db, o.id),
+    db.select({ id: T.id }).from(T).where(and(eq(T.requestId, r.id), eq(T.designerId, designer.id))), db.select().from(X).where(eq(X.orderId, o.id)), db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)), hasOpenProblem(db, o.id), db.select({ back: refundedOn }).from(O).where(eq(O.id, o.id)),
   ]);
-  const customer = firstName(r.name), history = historyFor(events, customer);
+  const customer = firstName(r.name), history = historyFor(events, customer), share = split(o, back);
   const wanted = p.stage === "changes_requested" ? (history.find((e) => e.message.startsWith(`${customer} asked for changes: `))?.message.split(" asked for changes: ")[1] ?? null) : null;
   return {
-    order: { code: o.code, title: o.title, status: o.status, placedAt: o.placedAt, totalCents: o.totalCents, commissionCents: o.platformFeeCents, earningsCents: o.totalCents - o.platformFeeCents },
+    order: { code: o.code, title: o.title, status: o.status, placedAt: o.placedAt, totalCents: o.totalCents, commissionCents: share.commissionCents, earningsCents: share.providerCents, backCents: o.totalCents - share.leftCents },
     project: { stage: p.stage, dueOn: p.dueOn, revisionsUsed: p.revisionsUsed, revisions: prop.revisions, scope: prop.scope, days: prop.deliveryDays, approvedAt: p.approvedAt, checkBy: p.stage === "delivered" && o.deliveredAt ? new Date(o.deliveredAt.getTime() + POLICY.designReviewDays * 86_400_000) : null },
     brief: words(r, row.kind), files, deliveries, wanted, history, threadId: thread?.id ?? null, problem,
     transfer: transfer ? { status: transfer.status, amountCents: transfer.amountCents, reason: transfer.blockedReason, paidAt: transfer.paidAt } : null,

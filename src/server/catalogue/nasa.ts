@@ -11,6 +11,18 @@ const MAX_BYTES = 40 * 1024 * 1024;
 
 export type TreeEntry = { path: string; type: string; size?: number; sha: string };
 
+const LAND = /\b(landing site|rover path|crater|craters|region|marineris|tharsis|rheasilvia|numisia)\b/i;
+/** NASA names folders "Place - Feature". People read it the other way round. */
+export function tidyName(folder: string): string {
+  const [a, b] = folder.replace(/_/g, " ").replace(/\s+/g, " ").trim().split(" - ");
+  if (a === "Block Island") return "Block Island meteorite, Mars";
+  const name = !b ? a : /^Apollo/.test(a) ? `${a} ${b}` : `${b}, ${a}`;
+  return name.replace(/Landing Site|Rover Path/g, (w) => w.toLowerCase());
+}
+const summaryOf = (name: string) => LAND.test(name) ? "A terrain model published by NASA." : /^Asteroid\b/.test(name) ? "The shape of a real asteroid, published by NASA." : "A printable model published by NASA.";
+
+const tintOf = (name: string) => /Mars|Curiosity|Spirit|Opportunity|Gale/.test(name) ? "#e3b497" : /Moon|Apollo/.test(name) ? "#d3d6d9" : "#b9c8d6";
+
 /** One listing per folder: the largest printable STL we can fetch, plus the folder's own picture. */
 export function itemsFromTree(tree: TreeEntry[]): SourceItem[] {
   const folders = Map.groupBy(tree.filter((t) => t.type === "blob" && /^3D Printing\//.test(t.path)), (t) => t.path.split("/").slice(0, 2).join("/"));
@@ -22,7 +34,7 @@ export function itemsFromTree(tree: TreeEntry[]): SourceItem[] {
     if (!name || EXCLUDED.test(name) || models.length !== 1) continue;
     const image = files.filter((f) => /\.(png|jpe?g)$/i.test(f.path) && (f.size ?? 0) > 5000).sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0];
     items.push({
-      ref: folder, revision: models[0].sha, title: name.replace(/_/g, " ").replace(/\s+/g, " ").trim(), summary: "A printable model published by NASA.", creatorName: "NASA", creatorUrl: "https://github.com/nasa/NASA-3D-Resources",
+      ref: folder, revision: models[0].sha, title: tidyName(name), summary: summaryOf(tidyName(name)), tint: tintOf(tidyName(name)), creatorName: "NASA", creatorUrl: "https://github.com/nasa/NASA-3D-Resources",
       sourceUrl: page(folder), licenceId: "nasa", categoryId: "learn", modelUrl: raw(models[0].path), modelName: models[0].path.split("/").pop()!, imageUrl: image ? raw(image.path) : null, imageNote: "Picture published by NASA with the model",
     });
   }

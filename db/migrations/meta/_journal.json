@@ -43,6 +43,13 @@
       "when": 1798100160229,
       "tag": "0005_dispute_decision",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798100969654,
+      "tag": "0006_resized_files",
+      "breakpoints": true
     }
   ]
 }

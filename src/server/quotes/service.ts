@@ -10,6 +10,7 @@ import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
 import { fits } from "../matching/eligibility";
 import { findPrinters, type Candidate } from "../matching/query";
+import { originalOf, resizedCopy, UNITS, type Unit } from "../mesh/resize";
 import { ensureSlice, type Slice } from "../slicing/service";
 import { journeyOf, track } from "../track";
 import { priceSliced } from "./pricing";
@@ -68,11 +69,15 @@ export async function createQuote(viewer: Viewer, from: Start, dest: Destination
 
 export type QuotePatch = Partial<Pick<Quote, "quantity" | "materialId" | "colour" | "quality" | "strength" | "supports" | "printerId" | "delivery" | "shippingRateId">> & { destination?: Destination };
 
+const JOB = ["quantity", "materialId", "colour", "quality", "strength", "supports", "delivery"] as const;
+
 /** Applies one change and reprices. Choosing a printer pins it until it can no longer do the job. */
 export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch): Promise<Quote> {
   const q = await getQuote(viewer, id);
   if (q.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
   const { destination: d, ...rest } = patch;
+  // A price a maker worked out by hand was for the job as it stood. Change the job and they have to be asked again.
+  if (d || JOB.some((k) => rest[k] !== undefined && rest[k] !== q[k])) await db.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id));
   await db.update(Q).set({
     ...rest,
     ...(rest.printerId !== undefined && { printerPinned: rest.printerId !== null }),
@@ -83,6 +88,19 @@ export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch)
     expiresAt: new Date(Date.now() + VALID_DAYS * 86_400_000),
   }).where(eq(Q.id, id));
   return refreshQuote(id);
+}
+
+/** Reads an uploaded file in another unit, then prices it again. Listed designs and finished projects already have a known size. */
+export async function setUnits(viewer: Viewer, id: string, unit: Unit): Promise<Quote> {
+  const q = await getQuote(viewer, id);
+  if (q.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
+  if (q.designId || q.projectId) throw new Refused("This part already has a size.", 409);
+  const original = await originalOf(db, (await getFile(q.modelFileId))!);
+  const file = await resizedCopy(db, original, UNITS[unit], `${{ mm: "millimetres", cm: "centimetres", in: "inches", m: "metres" }[unit]}`);
+  // The hand quotes were for the old size.
+  await db.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id));
+  await db.update(Q).set({ modelFileId: file.id }).where(eq(Q.id, id));
+  return updateQuote(viewer, id, {});
 }
 
 export type Analysis = typeof schema.modelAnalyses.$inferSelect;

@@ -8,7 +8,7 @@ import { checkoutQuotes } from "@/server/orders/checkout";
 import { orderToken } from "@/server/orders/core";
 import { acceptOrder } from "@/server/orders/maker";
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
-import { createQuote, getQuote } from "@/server/quotes/service";
+import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
 import { acceptProposal, approveDesign, askForChanges, copyRequest, createRequest, declineInvite, deliverDesign, getRequestForDesigner, giveUpProject, submitProposal, type NewRequest } from "@/server/requests/service";
 import { designerBrief, designerProject } from "@/server/requests/designer-view";
 import { leaveReview } from "@/server/reviews/service";
@@ -263,6 +263,21 @@ describe("parts the slicer cannot price", () => {
     await pay(stripe, o.checkoutId);
     await drain();
     expect(await acceptOrder(a.user.id, o.id)).toMatchObject({ status: "accepted", totalCents: 27500 });
+  });
+
+  it("does not let an old hand price be used for a bigger job", async () => {
+    const a = await maker("Coburg Prints", "coburg vic");
+    const v = visitor();
+    const id = await createQuote(v, { fileId: (await upload(v, huge, "table top.stl")).id }, await place("brunswick vic"));
+    await drain();
+    await requestManualQuote(v, id, { email: "sam@example.test", note: "" });
+    const [mq] = await db.select().from(schema.manualQuotes);
+    await answerManualQuote(a.user.id, mq.id, { itemsCents: 24000, shippingCents: 3500, productionDays: 5, note: "" });
+    await updateQuote(v, id, { quantity: 100 });
+    await expect(chooseManualQuote(v, id, mq.id)).rejects.toThrow(/no longer available/);
+    expect(await getQuote(v, id)).toMatchObject({ status: "needs_manual", quantity: 100, price: null });
+    // They can be asked again about the new job.
+    expect(await requestManualQuote(v, id, { email: "sam@example.test", note: "" })).toBe(1);
   });
 
   it("goes on a waiting list when there is no maker to ask", async () => {

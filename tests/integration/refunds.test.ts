@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { db, schema } from "@/server/db";
 import { cancelOrder, confirmReceived, decideRefund, reportProblem } from "@/server/orders/customer";
 import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
+import { refundOrder } from "@/server/admin/service";
 import { startPayoutSetup } from "@/server/payments/service";
+import { split } from "@/server/payments/split";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { leaveReview } from "@/server/reviews/service";
 import { signedEvent } from "./fake-stripe";
@@ -148,4 +150,50 @@ describe("reviews", () => {
     await bought(stripe);
     await expect(db.update(schema.orderEvents).set({ message: "rewritten" }).then(() => "changed", (e) => String(e.cause ?? e))).resolves.toMatch(/append-only/);
   });
+
+  it("takes the right share back each time when an order is part refunded twice", async () => {
+    const a = await paidMaker();
+    const staff = { id: (await user("Ada Admin", "admin")).id, role: "admin" as const };
+    const { v, o } = await bought(stripe);
+    await acceptOrder(a.user.id, o.id);
+    await expect(refundOrder(staff, o.id, 300, "Wrong shade of blue.")).rejects.toThrow(/still move to another maker/);
+    await startPrinting(a.user.id, o.id);
+    await markPosted(a.user.id, o.id, { carrier: "Sendle", trackingNumber: "S1" });
+    await confirmReceived(o.id, v);
+    await drain();
+    const start = split(o, 0);
+    expect((await db.select().from(schema.transfers))[0]).toMatchObject({ status: "paid", amountCents: start.providerCents, commissionCents: start.commissionCents });
+    for (const cents of [300, 500]) {
+      await refundOrder(staff, o.id, cents, "Another mark on the lid.");
+      await drain();
+    }
+    const now = split(o, 800), taken = stripe.made(/reversals$/).map((c) => Number(c.body.amount));
+    expect((await db.select().from(schema.transfers))[0]).toMatchObject({ status: "paid", amountCents: now.providerCents, commissionCents: now.commissionCents });
+    expect(taken).toHaveLength(2);
+    expect(taken[0] + taken[1]).toBe(start.providerCents - now.providerCents);
+  });
+
+  it("takes back the difference when a refund settles while the maker is being paid", async () => {
+    const a = await paidMaker();
+    const { v, o } = await bought(stripe);
+    await acceptOrder(a.user.id, o.id);
+    await startPrinting(a.user.id, o.id);
+    await markPosted(a.user.id, o.id, { carrier: "Sendle", trackingNumber: "S1" });
+    await confirmReceived(o.id, v);
+    const [t] = await db.select().from(schema.transfers);
+    stripe.onTransfer = () => db.update(schema.transfers).set({ amountCents: t.amountCents - 250 }).where(eq(schema.transfers.id, t.id));
+    await drain();
+    expect(stripe.made(/reversals$/).map((c) => c.body.amount)).toEqual(["250"]);
+    expect((await db.select().from(schema.transfers))[0]).toMatchObject({ status: "paid", amountCents: t.amountCents - 250 });
+  });
 });
+
+/** A maker who can already receive money. */
+async function paidMaker() {
+  const a = await maker("Coburg Prints", "coburg vic");
+  await startPayoutSetup(a.user, "/maker/payouts");
+  const [acct] = await db.select().from(schema.payoutAccounts);
+  await db.update(schema.payoutAccounts).set({ transfersActive: true });
+  stripe.accounts.set(acct.providerAccountId, { transfers: "active", payouts: "active" });
+  return a;
+}

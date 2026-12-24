@@ -9,7 +9,7 @@ import { getViewer } from "@/server/auth/viewer";
 import { design, designs } from "@/server/public";
 import { isSaved } from "@/server/saved";
 import { Prose, Specs } from "@/ui/bits";
-import { DesignCard, pictureOf } from "@/ui/design-card";
+import { DesignCard, fitOf, pictureOf } from "@/ui/design-card";
 import { PrintButton } from "@/ui/print-button";
 import { ReportForm } from "@/ui/report-form";
 import { SaveButton } from "@/ui/save-button";
@@ -38,7 +38,7 @@ async function Listing({ params }: { params: Props["params"] }) {
       <section className="relative overflow-hidden" style={{ background: d.tint ?? "#d5d7d9" }}>
         <div className="mx-auto grid max-w-[100rem] items-center lg:grid-cols-2">
           <div className="relative aspect-square w-full lg:aspect-auto lg:h-[min(44rem,calc(100vh-7rem))] lg:[mask-image:linear-gradient(to_right,#000_78%,transparent)]">
-            {src && <Image src={src} alt={d.title} fill priority quality={85} sizes="(min-width: 66rem) 50vw, 100vw" className="object-cover" />}
+            {src && <Image src={src} alt={d.title} fill priority quality={85} sizes="(min-width: 66rem) 50vw, 100vw" className={fitOf(d)} />}
           </div>
           <div className="px-[clamp(1rem,4vw,3rem)] pb-10 lg:py-12 lg:pl-6">
             <p className="text-sm"><Link href="/designs" className="link">Designs</Link>, <Link href={`/designs?in=${d.categoryId}`} className="link">{d.categoryName}</Link></p>
@@ -83,7 +83,7 @@ async function Listing({ params }: { params: Props["params"] }) {
             ...(d.publishedAt ? [["Listed", date(d.publishedAt)] as [string, string]] : []),
           ]} />
           {d.part?.meshId && d.modelFileId && d.licenceId !== "original" && <a href={`/api/files/${d.modelFileId}`} className="link mt-4 inline-block text-sm">Download the 3D file</a>}
-          <p className="mt-4 text-sm text-ash">{d.licenceSummary}{d.requiresAttribution ? ` Credit: ${d.title} by ${d.creatorName}.` : ""}</p>
+          <p className="mt-4 text-sm text-ash">{d.licenceSummary}{d.requiresAttribution ? ` Credit: ${d.title} by ${d.creatorName}.` : ""}{d.resized && " We changed the size of the original so it can be printed."}</p>
         </div>
       </div>
       <Suspense><More categoryId={d.categoryId} not={d.id} name={d.categoryName} /></Suspense>

@@ -83,7 +83,7 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
         </div>
 
         <aside>
-          <Docket lines={[{ label: `${b.customer} paid`, cents: o.totalCents }, { label: "Our commission", cents: -o.commissionCents }]} totalCents={o.earningsCents} totalLabel="You earn" />
+          <Docket lines={[{ label: `${b.customer} paid`, cents: o.totalCents }, ...(o.backCents ? [{ label: "Refunded to them", cents: -o.backCents }] : []), ...(o.earningsCents ? [{ label: "Our commission", cents: -o.commissionCents }] : [])]} totalCents={o.earningsCents} totalLabel="You earn" />
           {v.transfer && <p className="mt-3 text-sm">{v.transfer.status === "paid" ? `Sent to your payout balance ${v.transfer.paidAt ? when(v.transfer.paidAt) : ""}.` : v.transfer.status === "reversed" ? "This was taken back after a refund." : v.transfer.reason ?? "On its way to your payout balance."} <Link className="link" href="/designer/payouts">See your earnings</Link></p>}
           <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">What you agreed</h2><Prose className="mt-3 text-base" text={p.scope} /><Specs className="mt-3" rows={[["Rounds of changes", p.revisions ? `${p.revisionsUsed} of ${p.revisions} used` : "None included"], ...(p.dueOn ? [["Files due", dayLong(p.dueOn)] as [string, string]] : [])]} /></div>
           {o.status === "in_progress" && !v.problem && <div className="mt-6"><HandBack code={o.code} customer={b.customer} paid={money(o.totalCents)} /></div>}

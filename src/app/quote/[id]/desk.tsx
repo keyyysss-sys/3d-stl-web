@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { askMakers, changeQuote, pay, takeHandQuote, toggleBag, type Change } from "@/app/actions/shop";
 import { ALIKE, apart } from "@/lib/colour";
 import { cx } from "@/lib/cx";
-import { count, dayLong, dayRange, duration, grams, km, money, size } from "@/lib/format";
+import { count, dayLong, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
 import { Form, FormMessage, Submit, TextArea, TextField } from "@/ui/form";
@@ -17,6 +17,23 @@ type Props = { /** The maker whose page they came from. */ asked: { name: string
 
 const STRENGTH = [["display", "For show", "Lightest and cheapest"], ["everyday", "Everyday", "Fine for normal handling"], ["strong", "Strong", "Thicker walls, more plastic inside"]] as const;
 const DETAIL = [["fast", "Quick", "Layers show more"], ["standard", "Standard", "A good balance"], ["fine", "Fine", "Smoother, takes longer"]] as const;
+
+const READ_AS = [["mm", "Millimetres", 1], ["cm", "Centimetres", 10], ["in", "Inches", 25.4], ["m", "Metres", 1000]] as const;
+
+/** An STL holds bare numbers, so a part drawn in inches arrives 25 times too small. Showing the size each way makes the right one easy to spot. */
+function Units({ part, unit, change }: { part: NonNullable<QuoteView["part"]>; unit: string; change: (c: Change) => void }) {
+  const now = READ_AS.find(([u]) => u === unit)!, tiny = part.issues.some((i) => i.code === "tiny");
+  const ways = READ_AS.map(([u, label, per]) => ({ u, label, size: part.size.map((n) => (n / now[2]) * per) as [number, number, number] })).filter((w) => Math.max(...w.size) <= 3000);
+  return (
+    <details className={cx("mt-3 text-sm", tiny && "border-l-[6px] border-ink bg-road py-3 pr-4 pl-4")} open={tiny || undefined}>
+      <summary className="link w-fit cursor-pointer font-bold">{tiny ? `Is this really ${mm(Math.max(...part.size))} mm long?` : "Is the size wrong?"}</summary>
+      <fieldset className="mt-2">
+        <legend className="mb-3 max-w-prose">This kind of file does not say which unit it was drawn in. We read it as {now[1].toLowerCase()}. Pick the size that looks right.</legend>
+        <div className="grid gap-2 sm:grid-cols-2">{ways.map((w) => <Pick key={w.u} name="units" on={w.u === unit} set={() => change({ units: w.u })} label={w.label} note={size(...w.size)} />)}</div>
+      </fieldset>
+    </details>
+  );
+}
 
 /** Everything about one print on one screen: what, by whom, where to, how much, and pay. */
 export function Desk({ first, asked: wanted, who, mode, place }: Props) {
@@ -75,7 +92,8 @@ export function Desk({ first, asked: wanted, who, mode, place }: Props) {
           </p>
           {(view.part || view.status === "analysing") && <Viewer className="mt-4 aspect-[4/3] rounded-picture sm:aspect-[16/10]" meshId={view.part?.meshId ?? null} size={view.part?.size ?? [1, 1, 1]} bed={view.printer?.usable ?? null} colour={hex} slicing={view.status === "slicing"} label={`3D view of ${name}. Drag or use the arrow keys to turn it.`} />}
           {wanted && ready && view.printer && view.printer.makerSlug !== wanted.slug && !view.pinned && <Notice className="mt-3">{wanted.name} cannot make this one, because of its size, the material or the delivery. We chose the nearest maker who can.</Notice>}
-          {view.part?.issues.map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" ? "problem" : "note"}>{i.message}</Notice>)}
+          {view.part?.unit && !view.expired && view.status !== "ordered" && <Units part={view.part} unit={view.part.unit} change={change} />}
+          {view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
         <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, busy, error, ready, waiting, who, mode, place, change, look }} /></div></div>

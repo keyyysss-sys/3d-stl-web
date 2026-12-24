@@ -24,11 +24,11 @@ describe("staff permissions", () => {
     await expect(admin.setSuspended(support, "maker", m.id, true, "Bad behaviour")).rejects.toThrow(/administrator/);
     for (const f of [() => admin.reviewPrinter(member, m.printerId, { approve: true, note: "" }), () => admin.moderateReview(member, m.id, true, "because"), () => admin.lookAgain(member, o.id), () => admin.setSource(member, "nasa", true)]) await expect(f()).rejects.toThrow(/could not find|administrator/);
     await expect(admin.setRole(boss, boss.id, "member")).rejects.toThrow(/your own role/);
-    await admin.refundOrder(boss, o.id, 500, "Goodwill refund");
+    await admin.refundOrder(boss, o.id, o.totalCents, "Goodwill refund");
     await drain();
-    expect((await db.select().from(schema.refunds))[0]).toMatchObject({ status: "succeeded", amountCents: 500 });
+    expect((await db.select().from(schema.refunds))[0]).toMatchObject({ status: "succeeded", amountCents: o.totalCents });
     expect((await db.select().from(schema.auditLog)).map((a) => a.action)).toEqual(["order.refunded"]);
-    expect(Number((await takings(7)).refunded)).toBe(500);
+    expect(Number((await takings(7)).refunded)).toBe(o.totalCents);
   });
 
   it("checks new makers and printers, and suspending one hands their offers back", async () => {
@@ -36,9 +36,11 @@ describe("staff permissions", () => {
     const boss = as(await user("Ada Admin", "admin"));
     await db.update(schema.makers).set({ status: "pending_review" });
     await db.update(schema.printers).set({ verification: "pending" });
-    expect(await workload()).toMatchObject({ makers: "1", printers: "1" });
+    const waiting = async () => (await workload()).filter((w) => w.n).map((w) => [w.kind, w.n]);
+    expect(await waiting()).toEqual([["makers", 1]]); // their printers are checked on the same page
     await expect(admin.reviewProvider(boss, "maker", m.id, { approve: false, note: "" })).rejects.toThrow(/Say why/);
     await admin.reviewProvider(boss, "maker", m.id, { approve: true, note: "" });
+    expect(await waiting()).toEqual([["printers", 1]]);
     await admin.reviewPrinter(boss, m.printerId, { approve: true, note: "" });
     await expect(admin.reviewPrinter(boss, m.printerId, { approve: true, note: "" })).rejects.toThrow(/already/);
     await bought(stripe);

@@ -22,12 +22,15 @@ const run = {
   printer: act(async (s, form) => admin.reviewPrinter(s, id(form), decision(form))),
   design: act(async (s, form) => admin.reviewDesign(s, id(form), decision(form))),
   suspend: act(async (s, form) => { const i = read(form, { kind: f.pick(["maker", "designer"]), note: f.text("a reason", 500, 5) }); await admin.setSuspended(s, i.kind, id(form), form.get("suspended") === "1", i.note); }),
+  resize: act(async (s, form) => { await admin.resizeDesign(s, id(form), read(form, { longest: f.whole("a length", 10, 250) }).longest); return "Making a copy at that size. It shows here once it has been measured."; }),
   feature: act(async (s, form) => admin.featureDesign(s, id(form), form.get("rank") ? read(form, { rank: f.whole("a position", 1, 99) }).rank : null)),
   review: act(async (s, form) => admin.moderateReview(s, id(form), form.get("hide") === "1", read(form, { note: f.maybe(500) }).note ?? "")),
   report: act(async (s, form) => admin.closeReport(s, id(form), form.get("actioned") === "1")),
   answerRefund: act(async (s, form) => admin.answerRefund(s, id(form), { approve: form.get("decision") === "approve", amountCents: form.get("decision") === "approve" ? read(form, { amount: f.dollars("an amount", 0.01, 100_000) }).amount : 0, note: read(form, { note: f.text("a note for the customer", 1000, 5) }).note })),
   refund: act(async (s, form) => { const i = read(form, { amount: f.dollars("an amount", 0.01, 100_000), note: f.text("a reason", 1000, 5) }); await admin.refundOrder(s, id(form), i.amount, i.note); }),
   lookAgain: act(async (s, form) => admin.lookAgain(s, id(form))),
+  finish: act(async (s, form) => admin.finishForThem(s, id(form), read(form, { note: f.text("a reason", 500, 5) }).note)),
+  dispute: act(async (s, form) => admin.decideDispute(s, id(form), form.get("pay") === "1", read(form, { note: f.text("a reason", 500, 5) }).note)),
   note: act(async (s, form) => admin.addOrderNote(s, id(form), read(form, { note: f.text("a note", 1000, 3) }).note, form.get("visible") === "on")),
   source: act(async (s, form) => admin.setSource(s, read(form, { source: f.text("a source", 40) }).source, form.get("enabled") === "1")),
   sync: act(async (s, form) => { await admin.syncNow(s, read(form, { source: f.text("a source", 40) }).source); return "Sync queued."; }),
@@ -40,11 +43,14 @@ export async function decideProvider(s: State, form: FormData) { return run.prov
 export async function decidePrinter(s: State, form: FormData) { return run.printer(s, form); }
 export async function decideDesign(s: State, form: FormData) { return run.design(s, form); }
 export async function suspend(s: State, form: FormData) { return run.suspend(s, form); }
+export async function resizeDesign(s: State, form: FormData) { return run.resize(s, form); }
 export async function feature(s: State, form: FormData) { return run.feature(s, form); }
 export async function moderate(s: State, form: FormData) { return run.review(s, form); }
 export async function closeReport(s: State, form: FormData) { return run.report(s, form); }
 export async function decideRefund(s: State, form: FormData) { return run.answerRefund(s, form); }
 export async function refund(s: State, form: FormData) { return run.refund(s, form); }
+export async function finishOrder(s: State, form: FormData) { return run.finish(s, form); }
+export async function decideDispute(s: State, form: FormData) { return run.dispute(s, form); }
 export async function lookAgain(s: State, form: FormData) { return run.lookAgain(s, form); }
 export async function addNote(s: State, form: FormData) { return run.note(s, form); }
 export async function switchSource(s: State, form: FormData) { return run.source(s, form); }

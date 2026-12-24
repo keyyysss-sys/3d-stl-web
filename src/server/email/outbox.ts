@@ -33,7 +33,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function render(c: Pick<EmailContent, "subject" | "body" | "action">): { html: string; text: string } {
   const rows = (r: [string, string][]) => `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 20px;border-top:1px solid #111">${r.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-bottom:1px solid #d9d9d6;color:#555">${esc(k)}</td><td style="padding:8px 0;border-bottom:1px solid #d9d9d6;text-align:right">${esc(v)}</td></tr>`).join("")}</table>`;
   const html = `<!doctype html><html lang="en-AU"><body style="margin:0;background:#fff;color:#111;font:16px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif"><div style="max-width:560px;margin:0 auto;padding:32px 20px"><p style="font-weight:700;font-size:20px;margin:0 0 28px">${BRAND.name}</p><h1 style="font-size:24px;line-height:1.25;margin:0 0 16px">${esc(c.subject)}</h1>${c.body.map((b) => (typeof b === "string" ? `<p style="margin:0 0 16px">${esc(b)}</p>` : rows(b))).join("")}${c.action ? `<p style="margin:24px 0"><a href="${esc(c.action.url)}" style="display:inline-block;background:#ffc800;color:#111;font-weight:700;text-decoration:none;padding:13px 20px;border-radius:5px">${esc(c.action.label)}</a></p><p style="color:#555;font-size:14px;margin:0;word-break:break-all">Or open ${esc(c.action.url)}</p>` : ""}</div></body></html>`;
-  const text = [c.subject, "", ...c.body.map((b) => (typeof b === "string" ? b : b.map(([k, v]) => `${k}: ${v}`).join("\n"))), ...(c.action ? [`${c.action.label}: ${c.action.url}`] : [])].join("\n\n");
+  const text = [c.subject, ...c.body.map((b) => (typeof b === "string" ? b : b.map(([k, v]) => `${k}: ${v}`).join("\n"))), ...(c.action ? [`${c.action.label}: ${c.action.url}`] : [])].join("\n\n");
   return { html, text };
 }
 
@@ -62,7 +62,7 @@ export async function deliverEmail(emailId: string, fetcher: typeof fetch = fetc
   const r = await fetcher("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "idempotency-key": m.dedupeKey.slice(0, 256) },
-    body: JSON.stringify({ from: env().EMAIL_FROM, to: [m.toEmail], subject: m.subject, html: m.html, text: m.textBody }),
+    body: JSON.stringify({ from: env().EMAIL_FROM, to: [m.toEmail], ...(env().SUPPORT_EMAIL && { reply_to: env().SUPPORT_EMAIL }), subject: m.subject, html: m.html, text: m.textBody }),
     signal: AbortSignal.timeout(15_000),
   });
   const reply = await r.text();

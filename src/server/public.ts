@@ -29,12 +29,13 @@ export async function design(slug: string) {
   cacheTag("designs");
   const d = await getListing(slug);
   if (!d) return null;
-  const [prices, [a]] = await Promise.all([
+  const [prices, [a], [file]] = await Promise.all([
     d.allowsPaidPrinting ? fromPrices([d.id]) : ({} as Record<string, FromPrice>),
     d.modelFileId ? db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, d.modelFileId)) : [],
+    d.modelFileId ? db.select({ from: schema.files.resizedFrom }).from(schema.files).where(eq(schema.files.id, d.modelFileId)) : [],
   ]);
   const [material] = d.defaultMaterialId ? await db.select().from(schema.materials).where(eq(schema.materials.id, d.defaultMaterialId)) : [];
-  return { ...d, from: prices[d.id] ?? null, material: material ?? null, part: a?.status === "ready" ? { size: [a.sizeX!, a.sizeY!, a.sizeZ!] as [number, number, number], volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: d.licenceId === "authorised" ? null : a.meshFileId, pieces: a.shells ?? 1 } : null };
+  return { ...d, resized: !!file?.from, from: prices[d.id] ?? null, material: material ?? null, part: a?.status === "ready" ? { size: [a.sizeX!, a.sizeY!, a.sizeZ!] as [number, number, number], volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: d.licenceId === "authorised" ? null : a.meshFileId, pieces: a.shells ?? 1 } : null };
 }
 
 export async function categories() {

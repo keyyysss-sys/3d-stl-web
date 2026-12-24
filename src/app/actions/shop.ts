@@ -12,7 +12,7 @@ import { limit } from "@/server/limits";
 import { checkoutQuotes } from "@/server/orders/checkout";
 import { getPlace, setPlace } from "@/server/place";
 import { chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
-import { createQuote, getQuote, updateQuote, type QuotePatch } from "@/server/quotes/service";
+import { createQuote, getQuote, setUnits, updateQuote, type QuotePatch } from "@/server/quotes/service";
 import { quoteView, type QuoteView } from "@/server/quotes/view";
 import { toggleSaved } from "@/server/saved";
 import { journeyOf, track } from "@/server/track";
@@ -66,12 +66,13 @@ export async function printProject(_: State, form: FormData): Promise<State> {
 const Patch = z.object({
   quantity: z.number().int().min(1).max(500), materialId: z.string().max(20), colour: z.string().max(40).nullable(), quality: z.enum(["fast", "standard", "fine"]), strength: z.enum(["display", "everyday", "strong"]),
   supports: z.boolean(), printerId: z.uuid().nullable(), delivery: z.enum(["ship", "collect"]), shippingRateId: z.string().max(80).nullable(), place: z.string().max(80),
+  units: z.enum(["mm", "cm", "in", "m"]),
 }).partial();
 export type Change = z.infer<typeof Patch>;
 
 export async function changeQuote(id: string, change: Change): Promise<{ view: QuoteView } | { error: string }> {
   try {
-    const { place, ...rest } = Patch.parse(change);
+    const { place, units, ...rest } = Patch.parse(change);
     const patch: QuotePatch = { ...rest };
     // A different material comes in different colours.
     if (rest.materialId) patch.colour = null;
@@ -82,7 +83,10 @@ export async function changeQuote(id: string, change: Change): Promise<{ view: Q
     }
     const v = await getViewer();
     await limit(`change:${v.visitorId ?? v.userId}`, 400, 3600);
-    await updateQuote(v, z.uuid().parse(id), patch);
+    if (units) {
+      await limit(`units:${v.visitorId ?? v.userId}`, 30, 3600);
+      await setUnits(v, z.uuid().parse(id), units);
+    } else await updateQuote(v, z.uuid().parse(id), patch);
     return { view: await quoteView(v, id) };
   } catch (e) {
     return { error: explain(e).error! };

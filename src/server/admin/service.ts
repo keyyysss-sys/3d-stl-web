@@ -5,12 +5,15 @@ import { db, schema, type Tx } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { Refused } from "../errors";
+import { getFile } from "../files/service";
 import { enqueue } from "../jobs/queue";
+import { originalOf, resizedCopy } from "../mesh/resize";
 import { moveJobOn, onHold, withdrawOffers } from "../orders/assign";
 import { hasOpenProblem, lockOrder, logEvent, move, site, userEmail } from "../orders/core";
 import { decideRefund, stopWork } from "../orders/customer";
 import { resume } from "../orders/finish";
 import { clawBack, finishOrder, openRefund, refundedSoFar, tellProvider } from "../payments/service";
+import { canPartRefund } from "../payments/split";
 import type { Role } from "../auth/viewer";
 
 export type Staff = { id: string; role: Role };
@@ -87,6 +90,9 @@ export async function reviewDesign(s: Staff, id: string, d: Decision): Promise<v
     if (d.approve) {
       const [a] = design.modelFileId ? await tx.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, design.modelFileId)) : [];
       if (design.modelFileId && a?.status !== "ready") throw new Refused("The 3D file has not been read successfully yet, so it cannot be published.", 409);
+      // A listing promises "print this", so it must be something a printer on the site can make.
+      const wrong = a?.issues.find((i) => i.severity === "blocking" || i.code === "tiny");
+      if (wrong) throw new Refused(`Nobody could print this as it is. ${wrong.message}`, 409);
     }
     await tx.update(D).set({ status: d.approve ? "published" : "hidden", publishedAt: d.approve ? (design.publishedAt ?? new Date()) : design.publishedAt, ...(!d.approve && { featuredRank: null }) }).where(eq(D.id, id));
     await audit(tx, s, `design.${d.approve ? "published" : "hidden"}`, design.title, d.note);
@@ -95,6 +101,25 @@ export async function reviewDesign(s: Staff, id: string, d: Decision): Promise<v
       await notify(tx, design.creatorId, { title: d.approve ? `${design.title} is listed` : `${design.title} is not listed`, body: d.note, href: d.approve ? `/designs/${design.slug}` : "/account/designs" });
       await sendEmail(tx, { kind: "listing-reviewed", to: who.email, dedupeKey: `listing-reviewed:${id}:${Date.now()}`, subject: d.approve ? `${design.title} is listed` : `${design.title} is not listed`, body: [d.approve ? "People can now find it and have it printed." : d.note], action: { label: d.approve ? "See the listing" : "See your designs", url: site(d.approve ? `/designs/${design.slug}` : "/account/designs") } });
     }
+  });
+}
+
+/** Lists an imported model at a size that can be printed. The source file is kept, and the listing says we changed it. */
+export async function resizeDesign(s: Staff, id: string, longestMm: number): Promise<void> {
+  staffOnly(s);
+  await db.transaction(async (tx) => {
+    const D = schema.designs;
+    const [d] = await tx.select().from(D).where(eq(D.id, id)).for("update");
+    if (!d?.modelFileId) throw new Refused("We could not find that design.", 404);
+    if (d.creatorId) throw new Refused("This belongs to the person who listed it. Send it back and ask them to change the size.", 409);
+    if (d.licenceId.endsWith("-nd")) throw new Refused("This licence does not allow changes, and that includes the size.", 409);
+    const original = await originalOf(tx, (await getFile(d.modelFileId, tx))!);
+    const [a] = await tx.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, original.id));
+    if (a?.status !== "ready") throw new Refused("The 3D file has not been read yet.", 409);
+    const factor = Math.round((longestMm / Math.max(a.sizeX!, a.sizeY!, a.sizeZ!)) * 1e6) / 1e6;
+    const copy = await resizedCopy(tx, original, factor, `${longestMm} mm`);
+    await tx.update(D).set({ modelFileId: copy.id }).where(eq(D.id, id));
+    await audit(tx, s, "design.resized", d.title, `Longest side ${longestMm} mm`);
   });
 }
 
@@ -147,8 +172,10 @@ export async function refundOrder(s: Staff, orderId: string, amountCents: number
   if (note.trim().length < 5) throw new Refused("Say why. The customer will see this.");
   await db.transaction(async (tx) => {
     const o = await lockOrder(tx, orderId);
+    const all = amountCents === o.totalCents - (await refundedSoFar(tx, o.id));
+    if (!all && !canPartRefund(o)) throw new Refused("This can still move to another maker, who has to be paid in full. Refund all of it, or wait until it has been posted.", 409);
     await openRefund(tx, o, { amountCents, reason: note, by: "staff", approved: true, decidedBy: s.id });
-    const all = amountCents === o.totalCents - (await refundedSoFar(tx, o.id)), said = `Our team is refunding ${money(amountCents)}. ${note}`;
+    const said = `Our team is refunding ${money(amountCents)}. ${note}`;
     if (!(all && (await stopWork(tx, o, s.id, said)))) await logEvent(tx, orderId, { actor: "staff", userId: s.id, message: said });
     await notify(tx, o.userId, { title: `We are refunding ${money(amountCents)} for ${o.title}`, body: note, href: `/orders/${o.code}` });
     await audit(tx, s, "order.refunded", o.code, `${money(amountCents)}: ${note}`);
@@ -198,7 +225,7 @@ export async function decideDispute(s: Staff, id: string, pay: boolean, note: st
       }
       await tellProvider(tx, o, true, `dispute:${d.id}`);
       o = await move(tx, o, "refunded", { actor: "staff", userId: s.id, message: "Your bank returned this payment to you, so this order is closed." });
-      await clawBack(tx, o, `dispute:${d.id}`, o.totalCents, true);
+      await clawBack(tx, o, `dispute:${d.id}`);
     }
     await audit(tx, s, pay ? "dispute.paid-anyway" : "dispute.withheld", d.providerDisputeId, note);
   });

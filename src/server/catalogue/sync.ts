@@ -9,7 +9,7 @@ import { findDuplicate, searchText } from "./service";
 
 export type SourceItem = {
   ref: string; revision: string; title: string; summary: string; creatorName: string; creatorUrl: string | null; sourceUrl: string; licenceId: string; categoryId: string;
-  modelUrl: string; modelName: string; imageUrl: string | null; imageNote: string;
+  modelUrl: string; modelName: string; imageUrl: string | null; imageNote: string; /** Background for the picture. */ tint: string;
 };
 
 /** What a permitted outside source has to provide. Add one here and to `ADAPTERS`; nothing else changes. */
@@ -64,8 +64,9 @@ export async function syncSource(sourceId: string, o: { fetcher?: typeof fetch; 
         }
         await db.transaction(async (tx) => {
           await startAnalysis(tx, model);
-          const values = { title: item.title, summary: item.summary, sourceRevision: item.revision, creatorName: item.creatorName, creatorUrl: item.creatorUrl, sourceUrl: item.sourceUrl, categoryId: item.categoryId, licenceId: item.licenceId, modelFileId: model.id, contentSha: model.sha256, imageFileId, imageNote: item.imageNote, needsSupports: true, defaultMaterialId: "pla", search: searchText(item, "space nasa science") };
-          if (existing) await tx.update(D).set(values).where(eq(D.id, existing.id));
+          const values = { title: item.title, summary: item.summary, sourceRevision: item.revision, creatorName: item.creatorName, creatorUrl: item.creatorUrl, sourceUrl: item.sourceUrl, categoryId: item.categoryId, licenceId: item.licenceId, modelFileId: model.id, contentSha: model.sha256, imageFileId, imageNote: item.imageNote, tint: item.tint, needsSupports: true, defaultMaterialId: "pla", search: searchText(item, "space nasa science") };
+          // A new file is a new thing to print, so a person looks at it again before anyone can buy it.
+          if (existing) await tx.update(D).set({ ...values, ...(existing.status === "published" && { status: "pending_review" as const, featuredRank: null }) }).where(eq(D.id, existing.id));
           else await tx.insert(D).values({ ...values, sourceId, sourceRef: item.ref, slug: await freeSlug(D, item.title, tx), status: o.publish ? "published" : "pending_review", publishedAt: o.publish ? new Date() : null });
         });
         if (existing) n.updated++;

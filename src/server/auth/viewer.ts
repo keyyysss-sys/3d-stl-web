@@ -1,4 +1,5 @@
 import "server-only";
+import { io } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
@@ -13,6 +14,7 @@ export type FullViewer = Viewer & { user: SessionUser | null; orderKeys: Record<
 /** Who is asking: a signed-in person, an anonymous browser, or both. Read once per request. */
 export const getViewer = cache(async (): Promise<FullViewer> => {
   const jar = await cookies();
+  await io(); // Checking a session reads the clock, which must not happen while a page is being prerendered.
   const session = await auth().api.getSession({ headers: await headers() });
   const u = session?.user;
   const user = u ? { id: u.id, name: u.name, email: u.email, emailVerified: u.emailVerified, role: ((u as { role?: string }).role ?? "member") as Role } : null;

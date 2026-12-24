@@ -272,12 +272,16 @@ export const files = pgTable(
     bytes: doublePrecision("bytes").notNull(),
     sha256: text("sha256"),
     storageKey: text("storage_key").notNull().unique(),
+    /** Set on a copy we made at another size. The file that was sent in stays as it was. */
+    resizedFrom: uuid("resized_from").references((): AnyPgColumn => files.id, { onDelete: "set null" }),
+    scale: doublePrecision("scale"),
     createdAt: createdAt(),
   },
   (t) => [
     index("files_owner_idx").on(t.ownerId),
     index("files_visitor_idx").on(t.visitorId),
     index("files_sha_idx").on(t.sha256),
+    index("files_resized_idx").on(t.resizedFrom),
     check("files_bytes_ck", sql`${t.bytes} >= 0`),
     check("files_stored_has_hash", sql`${t.status} <> 'stored' or ${t.sha256} is not null`),
   ],

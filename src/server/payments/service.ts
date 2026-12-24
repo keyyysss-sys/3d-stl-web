@@ -4,6 +4,7 @@ import { POLICY } from "../../config";
 import { db, schema, type Conn } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { describeError } from "../../lib/describe-error";
+import { env } from "../env";
 import { Refused } from "../errors";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
@@ -11,6 +12,7 @@ import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmai
 import { resume, speakUpBy } from "../orders/finish";
 import { journeyOf, track } from "../track";
 import { payments } from "./driver";
+import { split } from "./split";
 
 const { payments: P, transfers: T, refunds: R, payoutAccounts: PA } = schema;
 
@@ -136,7 +138,7 @@ export async function settleRefund(providerRefundId: string, status: "succeeded"
       await resume(tx, o);
     }
     if (full && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
-    await clawBack(tx, o, r.id, r.amountCents, full);
+    await clawBack(tx, o, r.id);
     await tellProvider(tx, o, full, `refund:${r.id}`);
     await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });
     await sendEmail(tx, {
@@ -147,17 +149,13 @@ export async function settleRefund(providerRefundId: string, status: "succeeded"
   });
 }
 
-/** Takes the provider's share of a refund off what they are owed, or back from what they were sent. */
-export async function clawBack(tx: Conn, o: Order, refundId: string, refundCents: number, full: boolean): Promise<void> {
+/** After a refund or a lost dispute, brings what the provider is owed, or was already sent, down to their share of what is left. */
+export async function clawBack(tx: Conn, o: Order, cause: string): Promise<void> {
   const [t] = await tx.select().from(T).where(eq(T.orderId, o.id)).for("update");
-  if (!t) return;
-  const share = full ? t.amountCents : Math.min(t.amountCents, Math.round((refundCents * t.amountCents) / o.totalCents));
-  if (t.status === "paid" && share > 0) {
-    await payments()?.reverseTransfer({ transferId: t.providerTransferId!, amountCents: share, key: `reverse:${refundId}` });
-    await tx.update(T).set({ amountCents: t.amountCents - share, status: full ? "reversed" : "paid" }).where(eq(T.id, t.id));
-  } else if (t.status !== "reversed") {
-    await tx.update(T).set({ amountCents: t.amountCents - share, ...(full && { status: "reversed" as const }) }).where(eq(T.id, t.id));
-  }
+  if (!t || t.status === "reversed") return;
+  const { providerCents, commissionCents } = split(o, await refundedSoFar(tx, o.id)), back = t.amountCents - providerCents;
+  if (t.status === "paid" && back > 0) await payments()?.reverseTransfer({ transferId: t.providerTransferId!, amountCents: back, key: `reverse:${cause}` });
+  await tx.update(T).set({ amountCents: providerCents, commissionCents, ...(!providerCents && { status: "reversed" as const }) }).where(eq(T.id, t.id));
 }
 
 /** Whoever did the work hears what a refund or a lost dispute means for their pay. Someone who already lost the job was told then. */
@@ -167,12 +165,10 @@ export async function tellProvider(tx: Conn, o: Order, full: boolean, key: strin
     ? await tx.select({ userId: De.userId }).from(De).where(eq(De.id, o.designerId!))
     : await tx.select({ userId: M.userId }).from(A).innerJoin(M, eq(M.id, A.makerId)).where(and(eq(A.orderId, o.id), inArray(A.status, ["accepted", "fulfilled"])));
   if (!who) return;
-  const [t] = await tx.select().from(T).where(eq(T.orderId, o.id));
-  const left = t ? t.amountCents : Math.round(((o.totalCents - o.platformFeeCents) * (o.totalCents - (await refundedSoFar(tx, o.id)))) / o.totalCents);
-  const body = full ? "The customer got all their money back, so you will not be paid for this one." : `The customer got part of their money back. Your share is now ${money(left)}.`;
+  const body = full ? "The customer got all their money back, so you will not be paid for this one." : `The customer got part of their money back. Your share is now ${money(split(o, await refundedSoFar(tx, o.id)).providerCents)}.`;
   const title = full ? `${o.title} was refunded` : `Part of ${o.title} was refunded`, href = o.kind === "print" ? `/maker/jobs/${o.code}` : `/designer/projects/${o.code}`;
   await notify(tx, who.userId, { title, body, href });
-  await sendEmail(tx, { kind: "provider-refunded", to: (await userEmail(tx, who.userId)).email, orderId: o.id, dedupeKey: `provider-refunded:${key}`, subject: title, body: [body, "If you think this is wrong, reply to this email."], action: { label: "See the job", url: site(href) } });
+  await sendEmail(tx, { kind: "provider-refunded", to: (await userEmail(tx, who.userId)).email, orderId: o.id, dedupeKey: `provider-refunded:${key}`, subject: title, body: [body, ...(env().SUPPORT_EMAIL ? ["If you think this is wrong, reply to this email."] : [])], action: { label: "See the job", url: site(href) } });
 }
 
 /* ---------------------------------------------------------------- transfers */
@@ -183,9 +179,8 @@ export async function oweProvider(tx: Conn, o: Order): Promise<void> {
     ? await tx.select({ userId: schema.makers.userId }).from(schema.makers).where(eq(schema.makers.id, o.makerId!))
     : await tx.select({ userId: schema.designers.userId }).from(schema.designers).where(eq(schema.designers.id, o.designerId!));
   const p = await paidPayment(tx, o);
-  const refunded = await refundedSoFar(tx, o.id);
-  const share = (c: number) => Math.round((c * (o.totalCents - refunded)) / o.totalCents);
-  await tx.insert(T).values({ orderId: o.id, payeeUserId: who.userId, amountCents: share(o.totalCents - o.platformFeeCents), commissionCents: share(o.platformFeeCents), provider: p.provider }).onConflictDoNothing();
+  const { providerCents, commissionCents } = split(o, await refundedSoFar(tx, o.id));
+  await tx.insert(T).values({ orderId: o.id, payeeUserId: who.userId, amountCents: providerCents, commissionCents, provider: p.provider }).onConflictDoNothing();
   await enqueue(tx, "payment.transfer", { orderId: o.id }, { dedupeKey: `transfer:${o.id}`, maxAttempts: 8 });
 }
 
@@ -212,12 +207,16 @@ export async function runTransfer(orderId: string): Promise<void> {
   if (!driver || driver.name !== p.provider || !p.chargeId) throw new Error(`Cannot transfer for order ${orderId}: driver or charge missing`);
   const sent = await driver.transfer({ accountId: acct.providerAccountId, amountCents: t.amountCents, chargeId: p.chargeId, group: o.checkoutId, key: `transfer:${t.id}` });
   await db.transaction(async (tx) => {
-    const [saved] = await tx.update(T).set({ status: "paid", providerTransferId: sent.id, blockedReason: null, paidAt: new Date() }).where(and(eq(T.id, t.id), sql`${T.providerTransferId} is null`)).returning();
-    if (!saved) return;
+    const [now] = await tx.select().from(T).where(eq(T.id, t.id)).for("update");
+    if (now.providerTransferId) return;
+    // A refund can settle while the money is on its way. Take the difference back, so their balance matches our record.
+    if (now.amountCents < t.amountCents) await driver.reverseTransfer({ transferId: sent.id, amountCents: t.amountCents - now.amountCents, key: `reverse:late:${t.id}` });
+    await tx.update(T).set({ status: now.amountCents ? "paid" : "reversed", providerTransferId: sent.id, blockedReason: null, paidAt: new Date() }).where(eq(T.id, t.id));
+    if (!now.amountCents) return;
     if (o.kind === "design") await tx.update(schema.projects).set({ stage: "settled" }).where(and(eq(schema.projects.id, o.projectId!), eq(schema.projects.stage, "approved")));
     const who = await userEmail(tx, t.payeeUserId);
-    await notify(tx, t.payeeUserId, { title: `${money(t.amountCents)} is on its way to you`, body: o.title, href: o.kind === "print" ? "/maker/payouts" : "/designer/payouts" });
-    await sendEmail(tx, { kind: "payout-sent", to: who.email, orderId, dedupeKey: `payout-sent:${t.id}`, subject: `You have been paid ${money(t.amountCents)}`, body: [`Your earnings from ${o.title} are now in your payout balance and will go to your bank on your normal payout schedule.`, ...(p.provider === "simulated" ? ["This is a simulated payout on a test site. No money moved."] : [])], action: { label: "See your payouts", url: site(o.kind === "print" ? "/maker/payouts" : "/designer/payouts") } });
+    await notify(tx, t.payeeUserId, { title: `${money(now.amountCents)} is on its way to you`, body: o.title, href: o.kind === "print" ? "/maker/payouts" : "/designer/payouts" });
+    await sendEmail(tx, { kind: "payout-sent", to: who.email, orderId, dedupeKey: `payout-sent:${t.id}`, subject: `You have been paid ${money(now.amountCents)}`, body: [`Your earnings from ${o.title} are now in your payout balance and will go to your bank on your normal payout schedule.`, ...(p.provider === "simulated" ? ["This is a simulated payout on a test site. No money moved."] : [])], action: { label: "See your payouts", url: site(o.kind === "print" ? "/maker/payouts" : "/designer/payouts") } });
   });
 }
 
