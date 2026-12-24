@@ -2,6 +2,7 @@
  * Background worker. Slices, analyses, emails, matches and moves money. Run as many as needed:
  * they share one Postgres queue. Slicing can have its own machine with `WORKER_KINDS=slice.run`.
  */
+import { describeError } from "../src/lib/describe-error";
 import { hostname } from "node:os";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -23,7 +24,7 @@ async function lane(n: number): Promise<void> {
   while (!stopping) {
     lastBeat = Date.now();
     const job = await claim(`${id}#${n}`, kinds).catch((e) => {
-      log("error", "could not read the queue", { error: String(e) });
+      log("error", "could not read the queue", { error: describeError(e) });
       return null;
     });
     if (!job) {
@@ -39,15 +40,15 @@ async function lane(n: number): Promise<void> {
       log("info", "job done", { kind: job.kind, job: job.id, ms: Date.now() - started });
     } catch (e) {
       const dead = await markFailed(job, e).catch(() => false);
-      log(dead ? "error" : "warn", dead ? "job gave up" : "job will retry", { kind: job.kind, job: job.id, attempt: job.attempts, error: e instanceof Error ? (e.stack ?? e.message).slice(0, 1200) : String(e) });
-      if (dead) await buryJob(job, e instanceof Error ? e.message : String(e)).catch((x) => log("error", "clean-up failed", { job: job.id, error: String(x) }));
+      log(dead ? "error" : "warn", dead ? "job gave up" : "job will retry", { kind: job.kind, job: job.id, attempt: job.attempts, error: describeError(e, true) });
+      if (dead) await buryJob(job, describeError(e)).catch((x) => log("error", "clean-up failed", { job: job.id, error: describeError(x) }));
     }
   }
 }
 
 async function clock(): Promise<void> {
   while (!stopping) {
-    await tick().catch((e) => log("error", "housekeeping failed", { error: String(e) }));
+    await tick().catch((e) => log("error", "housekeeping failed", { error: describeError(e, true) }));
     for (let i = 0; i < 60 && !stopping; i++) await sleep(1000);
   }
 }

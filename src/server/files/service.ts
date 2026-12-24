@@ -41,6 +41,8 @@ function typeFor(filename: string): string {
 /** Step one of an upload: reserve a row and hand back somewhere to send the bytes. */
 export async function startUpload(viewer: Viewer, i: { filename: string; bytes: number; purpose: Purpose }): Promise<{ id: string; upload: UploadTarget }> {
   checkUpload(i);
+  // A file nobody owns could never be opened or cleaned up.
+  if (!viewer.userId && !viewer.visitorId) throw new Refused("Please allow cookies so we can keep your file private to you.");
   const id = uuidv7();
   const filename = i.filename.replace(/[^\w .()-]/g, "_").slice(-120);
   const contentType = typeFor(filename);

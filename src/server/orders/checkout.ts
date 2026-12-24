@@ -1,3 +1,4 @@
+import { describeError } from "../../lib/describe-error";
 import { and, eq, inArray } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { humanCode, uuidv7 } from "../../lib/ids";
@@ -67,7 +68,7 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
     return { url: s.url };
   } catch (e) {
     await closeCheckout(checkoutId, "The payment page could not be opened.").catch(() => {});
-    console.error(JSON.stringify({ level: "error", msg: "payment session failed", checkoutId, error: String(e) }));
+    console.error(JSON.stringify({ level: "error", msg: "payment session failed", checkoutId, error: describeError(e) }));
     throw new Refused("We could not open the payment page. You have not been charged. Please try again.", 502);
   }
 }

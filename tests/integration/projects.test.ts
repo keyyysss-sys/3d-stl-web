@@ -1,0 +1,204 @@
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { closeDb, db, schema } from "@/server/db";
+import { readableFile } from "@/server/files/access";
+import type { Viewer } from "@/server/files/service";
+import { readThread, sendMessage, threadFor } from "@/server/messages/service";
+import { checkoutQuotes } from "@/server/orders/checkout";
+import { orderToken } from "@/server/orders/core";
+import { acceptOrder } from "@/server/orders/maker";
+import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
+import { createQuote, getQuote } from "@/server/quotes/service";
+import { acceptProposal, approveDesign, askForChanges, createRequest, deliverDesign, getRequestForDesigner, submitProposal, type NewRequest } from "@/server/requests/service";
+import { leaveReview } from "@/server/reviews/service";
+import { binaryStl, boxTris, stepBox } from "../shapes";
+import { FakeStripe } from "./fake-stripe";
+import { designer, drain, maker, pay, place, upload, user, visitor, wipe } from "./world";
+
+const stripe = new FakeStripe();
+beforeAll(() => stripe.start());
+afterAll(async () => {
+  await stripe.stop();
+  await closeDb();
+});
+beforeEach(async () => {
+  await wipe();
+  stripe.calls = [];
+});
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==", "base64");
+const brief = (o: Partial<NewRequest> = {}): NewRequest => ({
+  kind: "repair", specialisationId: "replacement", title: "Washing machine gear", description: "The plastic drive gear has lost three teeth.", name: "Sam Nguyen", email: "sam@example.test",
+  whatBroke: "Three teeth sheared off", productModel: "Old top loader", measurements: "48 mm across, 12 mm thick", budgetCents: 15000, urgency: "week", fileIds: [], designerIds: [], ...o,
+});
+const orders = () => db.select().from(schema.orders).orderBy(schema.orders.createdAt);
+
+describe("getting something designed", () => {
+  it("runs from photos to an approved file, a paid designer and a printed part", async () => {
+    const d = await designer("Priya Designs");
+    const other = await designer("Someone Else");
+    const m = await maker("Coburg Prints", "coburg vic");
+    const v = visitor();
+    const photo = await upload(v, PNG, "broken gear.png", "photo");
+    const r = await createRequest(v, brief({ fileIds: [photo.id], designerIds: [d.id] }));
+
+    // Only the invited designer can read the brief and its photos.
+    await expect(getRequestForDesigner(other.user.id, r.code)).rejects.toThrow(/could not find/);
+    const as = (userId: string): Viewer => ({ userId, visitorId: null });
+    expect(await readableFile(as(d.user.id), photo.id)).not.toBeNull();
+    expect(await readableFile(as(other.user.id), photo.id)).toBeNull();
+
+    await submitProposal(d.user.id, r.code, { priceCents: 12000, deliveryDays: 4, scope: "Measure from photos, model the gear, supply STEP and STL.", revisions: 1 });
+    await expect(submitProposal(other.user.id, r.code, { priceCents: 100, deliveryDays: 1, scope: "x", revisions: 0 })).rejects.toThrow(/could not find/);
+    const [p] = await db.select().from(schema.proposals);
+
+    // Hiring starts nothing until the money has arrived.
+    await acceptProposal(v, r.code, p.id);
+    const [o] = await orders();
+    expect(o).toMatchObject({ kind: "design", status: "awaiting_payment", totalCents: 12000, platformFeeCents: 1200 });
+    expect((await db.select().from(schema.projects))[0].stage).toBe("awaiting_payment");
+    await pay(stripe, o.checkoutId);
+    await drain();
+    expect((await db.select().from(schema.projects))[0]).toMatchObject({ stage: "in_progress" });
+
+    // First version, one round of changes, second version, approval.
+    const box = Buffer.from(await stepBox(48, 48, 12));
+    const v1 = await upload(as(d.user.id), box, "gear v1.step", "delivery");
+    await deliverDesign(d.user.id, o.code, { fileIds: [v1.id], note: "First version." });
+    await askForChanges(v, o.code, "The bore needs to be 8 mm, not 6 mm.");
+    await expect(approveDesign(v, o.code, v1.id)).rejects.toThrow();
+    const v2 = await upload(as(d.user.id), binaryStl(boxTris(48, 48, 12)), "gear v2.stl", "delivery");
+    await deliverDesign(d.user.id, o.code, { fileIds: [v2.id], note: "Bore is now 8 mm." });
+    await expect(askForChanges(v, o.code, "Another change please, thank you.")).rejects.toThrow(/have been used/);
+    await expect(approveDesign(visitor(), o.code, v2.id)).rejects.toThrow(/could not find/);
+    const projectId = await approveDesign(v, o.code, v2.id);
+    await drain();
+    expect((await orders())[0].status).toBe("completed");
+    expect((await db.select().from(schema.transfers))[0]).toMatchObject({ amountCents: 10800, commissionCents: 1200 });
+    await leaveReview(v, o.code, { rating: 5, body: "Fits perfectly." });
+    expect((await db.select().from(schema.designers).where(eq(schema.designers.id, d.id)))[0].ratingCount).toBe(1);
+
+    // The approved file goes straight to printing, with nothing to download or upload again.
+    const quoteId = await createQuote(v, { projectId }, await place("brunswick vic"));
+    await drain();
+    const q = await getQuote(v, quoteId);
+    expect(q).toMatchObject({ status: "priced", printerId: m.printerId, modelFileId: v2.id });
+    await checkoutQuotes(v, { quoteIds: [q.id], contact: { name: "Sam Nguyen", email: "sam@example.test" }, shipTo: { name: "Sam Nguyen", line1: "1 Test St", line2: null, suburb: "Brunswick", state: "VIC", postcode: "3056" }, agreedTotalCents: q.price!.totalCents });
+    const print = (await orders())[1];
+    await pay(stripe, print.checkoutId);
+    await drain();
+    await acceptOrder(m.user.id, print.id);
+    // The maker can now open the file they have to print. The designer who was not hired cannot.
+    expect(await readableFile(as(m.user.id), v2.id)).not.toBeNull();
+    expect(await readableFile(as(other.user.id), v2.id)).toBeNull();
+  });
+
+  it("will not print a design that has not been approved", async () => {
+    const d = await designer("Priya Designs");
+    const v = visitor();
+    const r = await createRequest(v, brief({ designerIds: [d.id] }));
+    await submitProposal(d.user.id, r.code, { priceCents: 5000, deliveryDays: 4, scope: "A gear.", revisions: 1 });
+    await acceptProposal(v, r.code, (await db.select().from(schema.proposals))[0].id);
+    const [proj] = await db.select().from(schema.projects);
+    await expect(createQuote(v, { projectId: proj.id }, null)).rejects.toThrow();
+  });
+
+  it("approves by itself when the customer goes quiet, picking the newest printable file", async () => {
+    const d = await designer("Priya Designs");
+    const v = visitor();
+    const r = await createRequest(v, brief({ designerIds: [d.id] }));
+    await submitProposal(d.user.id, r.code, { priceCents: 5000, deliveryDays: 4, scope: "A gear.", revisions: 1 });
+    await acceptProposal(v, r.code, (await db.select().from(schema.proposals))[0].id);
+    const [o] = await orders();
+    await pay(stripe, o.checkoutId);
+    await drain();
+    const f = await upload({ userId: d.user.id, visitorId: null }, binaryStl(boxTris(20, 20, 5)), "gear.stl", "delivery");
+    await deliverDesign(d.user.id, o.code, { fileIds: [f.id], note: "" });
+    await drain({ hurry: ["order.auto-complete"] });
+    expect((await db.select().from(schema.projects))[0]).toMatchObject({ stage: "approved", approvedFileId: f.id });
+    expect((await orders())[0].status).toBe("completed");
+  });
+
+  it("refuses a hand-over with nothing in it that can be printed", async () => {
+    const d = await designer("Priya Designs");
+    const v = visitor();
+    const r = await createRequest(v, brief({ designerIds: [d.id] }));
+    await submitProposal(d.user.id, r.code, { priceCents: 5000, deliveryDays: 4, scope: "A gear.", revisions: 1 });
+    await acceptProposal(v, r.code, (await db.select().from(schema.proposals))[0].id);
+    const [o] = await orders();
+    await pay(stripe, o.checkoutId);
+    await drain();
+    const pic = await upload({ userId: d.user.id, visitorId: null }, PNG, "render.png", "photo");
+    await expect(deliverDesign(d.user.id, o.code, { fileIds: [pic.id], note: "" })).rejects.toThrow(/at least one STL/);
+  });
+});
+
+describe("messages", () => {
+  it("lets only the two sides in, and emails the other one at most once per half hour", async () => {
+    const d = await designer("Priya Designs");
+    const v = visitor();
+    const r = await createRequest(v, brief({ designerIds: [d.id] }));
+    const t = (await threadFor({ requestId: r.id, designerId: d.id }))!;
+    const pic = await upload(v, PNG, "side view.png", "attachment");
+    await sendMessage(v, t.id, { body: "Here is another angle.", fileIds: [pic.id] });
+    await sendMessage(v, t.id, { body: "And one more thing.", fileIds: [] });
+    const theirs = await readThread({ userId: d.user.id, visitorId: null }, t.id);
+    expect(theirs.side).toBe("provider");
+    expect(theirs.messages.map((m) => [m.sender, m.mine, m.files.length])).toEqual([["customer", false, 1], ["customer", false, 0]]);
+    expect(await readableFile({ userId: d.user.id, visitorId: null }, pic.id)).not.toBeNull();
+    const nosy = await user("Nosy Parker");
+    await expect(readThread({ userId: nosy.id, visitorId: null }, t.id)).rejects.toThrow(/could not find/);
+    await expect(sendMessage({ userId: nosy.id, visitorId: null }, t.id, { body: "Hi", fileIds: [] })).rejects.toThrow(/could not find/);
+    expect(await readableFile({ userId: nosy.id, visitorId: null }, pic.id)).toBeNull();
+    // The emailed link opens it on another device. A guess does not.
+    expect((await readThread({ ...visitor(), orderKeys: { [r.code]: orderToken(r.id) } }, t.id)).side).toBe("customer");
+    await expect(readThread({ ...visitor(), orderKeys: { [r.code]: orderToken(t.id) } }, t.id)).rejects.toThrow();
+    // Staff can look, not speak.
+    const staff = { userId: nosy.id, visitorId: null, staff: true };
+    expect((await readThread(staff, t.id)).side).toBe("staff");
+    await expect(sendMessage(staff, t.id, { body: "Hello", fileIds: [] })).rejects.toThrow(/Staff can read/);
+    expect((await db.select().from(schema.emails).where(eq(schema.emails.kind, "new-message")))).toHaveLength(1);
+  });
+});
+
+describe("parts the slicer cannot price", () => {
+  // Far larger than any printer in the reference data.
+  const huge = binaryStl(boxTris(900, 700, 40));
+
+  it("falls back to a maker's own price instead of guessing", async () => {
+    const a = await maker("Coburg Prints", "coburg vic");
+    const v = visitor();
+    const f = await upload(v, huge, "table top.stl");
+    const id = await createQuote(v, { fileId: f.id }, await place("brunswick vic"));
+    await drain();
+    const q = await getQuote(v, id);
+    expect(q).toMatchObject({ status: "needs_manual", price: null });
+    expect(q.problem).toMatch(/\w/);
+    // The file is private until a maker is asked about it.
+    expect(await readableFile({ userId: a.user.id, visitorId: null }, f.id)).toBeNull();
+    expect(await requestManualQuote(v, id, { email: "sam@example.test", note: "Can be split in two." })).toBe(1);
+    expect(await readableFile({ userId: a.user.id, visitorId: null }, f.id)).not.toBeNull();
+    const [mq] = await db.select().from(schema.manualQuotes);
+    const stranger = await maker("Hobart Prints", "hobart tas");
+    await expect(answerManualQuote(stranger.user.id, mq.id, { itemsCents: 1, shippingCents: 0, productionDays: 1, note: "" })).rejects.toThrow(/could not find/);
+    await answerManualQuote(a.user.id, mq.id, { itemsCents: 24000, shippingCents: 3500, productionDays: 5, note: "Printed in four pieces and joined." });
+    await chooseManualQuote(v, id, mq.id);
+    const done = await getQuote(v, id);
+    expect(done).toMatchObject({ status: "priced", basis: "manual", printerId: a.printerId });
+    expect(done.price).toMatchObject({ itemsCents: 24000, shippingCents: 3500, totalCents: 27500, platformFeeCents: 2400 });
+    await checkoutQuotes(v, { quoteIds: [id], contact: { name: "Sam", email: "sam@example.test" }, shipTo: { name: "Sam", line1: "1 Test St", line2: null, suburb: "Brunswick", state: "VIC", postcode: "3056" }, agreedTotalCents: 27500 });
+    const [o] = await orders();
+    await pay(stripe, o.checkoutId);
+    await drain();
+    expect(await acceptOrder(a.user.id, o.id)).toMatchObject({ status: "accepted", totalCents: 27500 });
+  });
+
+  it("goes on a waiting list when there is no maker to ask", async () => {
+    const v = visitor();
+    const f = await upload(v, huge, "table top.stl");
+    const id = await createQuote(v, { fileId: f.id }, await place("brunswick vic"));
+    await drain();
+    expect(await requestManualQuote(v, id, { email: "sam@example.test", note: "" })).toBe(0);
+    expect(await db.select().from(schema.waitlist)).toHaveLength(1);
+  });
+});

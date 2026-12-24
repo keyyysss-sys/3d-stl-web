@@ -1,3 +1,4 @@
+import { describeError } from "../../lib/describe-error";
 import { eq } from "drizzle-orm";
 import type Stripe from "stripe";
 import { money } from "../../lib/format";
@@ -49,7 +50,7 @@ export async function processStripeEvent(eventId: string): Promise<void> {
     await handle(event);
     await db.update(W).set({ processedAt: new Date(), error: null }).where(eq(W.id, eventId));
   } catch (e) {
-    await db.update(W).set({ error: String(e).slice(0, 1000) }).where(eq(W.id, eventId));
+    await db.update(W).set({ error: describeError(e) }).where(eq(W.id, eventId));
     throw e;
   }
 }

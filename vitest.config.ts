@@ -5,6 +5,8 @@ const alias = { "@": fileURLToPath(new URL("./src", import.meta.url)), "server-o
 
 export default defineConfig({
   test: {
+    // Each worker gets its own copy of the integration database. See tests/integration/setup-database.ts.
+    maxWorkers: 4,
     projects: [
       { resolve: { alias }, test: { name: "unit", include: ["tests/unit/**/*.test.ts"] } },
       {
@@ -14,8 +16,6 @@ export default defineConfig({
           include: ["tests/integration/**/*.test.ts"],
           globalSetup: ["tests/integration/setup-database.ts"],
           setupFiles: ["tests/integration/env.ts"],
-          // One database, so files take turns.
-          fileParallelism: false,
           testTimeout: 30_000,
           hookTimeout: 60_000,
         },

@@ -1,3 +1,4 @@
+import { describeError } from "../../lib/describe-error";
 import { env } from "../env";
 import type { Parcel } from "./parcel";
 
@@ -41,7 +42,7 @@ export async function auspostRates(from: string, to: string, p: Parcel): Promise
     cache.set(cacheKey, { at: Date.now(), value });
     return value;
   } catch (e) {
-    console.warn(JSON.stringify({ level: "warn", msg: "auspost rates unavailable", error: String(e) }));
+    console.warn(JSON.stringify({ level: "warn", msg: "auspost rates unavailable", error: describeError(e) }));
     return [];
   }
 }

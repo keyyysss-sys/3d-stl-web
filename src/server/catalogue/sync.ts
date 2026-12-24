@@ -1,3 +1,4 @@
+import { describeError } from "../../lib/describe-error";
 import { and, eq, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { db, schema } from "../db";
@@ -70,7 +71,7 @@ export async function syncSource(sourceId: string, o: { fetcher?: typeof fetch; 
         if (existing) n.updated++;
         else n.created++;
       } catch (e) {
-        errors.push(`${item.ref}: ${e instanceof Error ? e.message : e}`);
+        errors.push(`${item.ref}: ${describeError(e)}`);
       }
     }
     const failed = n.seen > 0 && errors.length === n.seen;
@@ -78,7 +79,7 @@ export async function syncSource(sourceId: string, o: { fetcher?: typeof fetch; 
     return (await db.update(Run).set({ ...n, status: failed ? "failed" : "succeeded", finishedAt: new Date(), error: errors.length ? errors.slice(0, 10).join("\n").slice(0, 2000) : null }).where(eq(Run.id, run.id)).returning())[0];
   } catch (e) {
     // The library keeps showing what it already has.
-    await db.update(Run).set({ ...n, status: "failed", finishedAt: new Date(), error: String(e).slice(0, 2000) }).where(eq(Run.id, run.id));
+    await db.update(Run).set({ ...n, status: "failed", finishedAt: new Date(), error: describeError(e) }).where(eq(Run.id, run.id));
     throw e;
   }
 }

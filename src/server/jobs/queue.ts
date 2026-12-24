@@ -1,3 +1,4 @@
+import { describeError } from "../../lib/describe-error";
 import { and, eq, lt, sql } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 
@@ -57,7 +58,7 @@ export async function markFailed(job: Job, error: unknown): Promise<boolean> {
   await db.update(schema.jobs).set({
     status: dead ? "dead" : "queued",
     runAt: dead ? job.runAt : new Date(Date.now() + backoffSeconds(job.attempts) * 1000),
-    lastError: (error instanceof Error ? error.message : String(error)).slice(0, 1000),
+    lastError: describeError(error),
     finishedAt: dead ? new Date() : null,
     lockedAt: null,
   }).where(eq(schema.jobs.id, job.id));

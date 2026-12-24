@@ -41,7 +41,7 @@ export class FakeStripe {
         res.writeHead(status, { "content-type": "application/json", "request-id": `req_${this.calls.length}` }).end(out);
       });
     });
-    const port = Number(new URL(TEST_ENV.STRIPE_API_BASE).port);
+    const port = Number(new URL(process.env.STRIPE_API_BASE!).port);
     await new Promise<void>((ok) => this.server!.listen(port, "127.0.0.1", ok));
   }
   stop = () => new Promise((ok) => this.server?.close(ok));
