@@ -1,9 +1,10 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { km } from "../../lib/format";
 import { uuidv7 } from "../../lib/ids";
 import { db, schema, type Conn } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
-import { geocode, publicPoint } from "../geo";
+import { distanceKm, publicPoint, suburbPoint, type Point } from "../geo";
 import { enqueue } from "../jobs/queue";
 import { withdrawOffers } from "../orders/assign";
 import { makerForUser } from "../orders/core";
@@ -29,18 +30,28 @@ export function validAbn(abn: string): boolean {
   return [...abn].reduce((s, d, i) => s + (Number(d) - (i === 0 ? 1 : 0)) * weights[i], 0) % 89 === 0;
 }
 
-/** Saves a maker's profile. The street address is stored privately; the public only ever gets a shifted point. */
-export async function saveMakerProfile(userId: string, i: MakerProfile): Promise<Maker> {
+/** Further than this from the suburb they named, and the device was somewhere else at the time. */
+const SPOT_KM = 25;
+
+/**
+ * Saves a maker's profile. The street address is stored privately; the public only ever gets a shifted point.
+ * `spot` is where their device says the printer is: null clears it, and leaving it out keeps what was there.
+ */
+export async function saveMakerProfile(userId: string, i: MakerProfile, spot?: Point | null): Promise<Maker> {
   if (i.abn && !validAbn(i.abn)) throw new Refused("That ABN does not look right. Please check the 11 digits.");
   if (i.gstRegistered && !i.abn) throw new Refused("Add your ABN if you are registered for GST.");
   if (!i.offersShipping && !i.offersCollection) throw new Refused("Offer postage, collection or both.");
   if (!i.workdays.length) throw new Refused("Choose at least one day you work on orders.");
   const existing = await makerForUser(db, userId);
-  const point = await geocode({ line1: i.addressLine1 ?? undefined, suburb: i.suburb, state: i.state, postcode: i.postcode });
-  if (!point) throw new Refused("We could not find that suburb and postcode together. Please check them.");
+  const middle = await suburbPoint(i);
+  if (!middle) throw new Refused("We could not find that suburb and postcode together. Please check them.");
+  if (spot && distanceKm(spot, middle) > SPOT_KM) throw new Refused(`Your device says you are ${km(distanceKm(spot, middle))} from ${i.suburb}. Set the spot when you are at your printer, or go back to the suburb.`);
+  const stayed = existing && existing.addressLine1 === i.addressLine1 && existing.suburb === i.suburb && existing.postcode === i.postcode;
+  const exact = spot ?? (spot === undefined && stayed && existing.precision === "device" ? { lat: existing.lat!, lng: existing.lng! } : null);
+  const point = exact ?? middle;
   const id = existing?.id ?? uuidv7();
   const pub = publicPoint(id, point);
-  const values = { ...i, lat: point.lat, lng: point.lng, precision: point.precision, publicLat: pub.lat, publicLng: pub.lng };
+  const values = { ...i, lat: point.lat, lng: point.lng, precision: exact ? ("device" as const) : ("locality" as const), publicLat: pub.lat, publicLng: pub.lng };
   if (existing) return (await db.update(M).set(values).where(eq(M.id, id)).returning())[0];
   return (await db.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName) }).returning())[0];
 }

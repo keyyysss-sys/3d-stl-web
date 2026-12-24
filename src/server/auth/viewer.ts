@@ -3,7 +3,9 @@ import { io } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { visitorAddress } from "../../lib/address";
 import type { Viewer } from "../files/service";
+import { env } from "../env";
 import { auth } from "./index";
 import { KEYS_COOKIE, VISITOR_COOKIE, parseKeys } from "./cookies";
 
@@ -36,6 +38,5 @@ export async function requireStaff(role: "support" | "admin" = "support"): Promi
 }
 
 export async function clientIp(): Promise<string> {
-  const h = await headers();
-  return h.get("x-forwarded-for")?.split(",")[0].trim() || h.get("x-real-ip") || "local";
+  return visitorAddress((await headers()).get("x-forwarded-for"), env().TRUSTED_PROXIES);
 }

@@ -8,7 +8,7 @@ import { startPayoutSetup } from "@/server/payments/service";
 import { split } from "@/server/payments/split";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { leaveReview } from "@/server/reviews/service";
-import { signedEvent } from "./fake-stripe";
+import { disputeEvent, signedEvent } from "./fake-stripe";
 import { bought, emails, monthLater, openShop, order } from "./shop";
 import { drain, maker, user, visitor } from "./world";
 
@@ -88,12 +88,11 @@ describe("cancelling and refunds", () => {
     await startPrinting(a.user.id, o.id);
     await markPosted(a.user.id, o.id, { carrier: "Sendle", trackingNumber: "S1" });
     const [p] = (await db.select().from(schema.payments)).filter((x) => x.status === "succeeded");
-    const dispute = (status: string, type: string) => signedEvent(type, { id: "dp_1", object: "dispute", status, reason: "fraudulent", amount: o.totalCents, payment_intent: p.paymentIntentId });
-    const opened = dispute("needs_response", "charge.dispute.created");
+    const opened = disputeEvent(stripe, "created", "needs_response", o, p.paymentIntentId!);
     await acceptStripeEvent(opened.payload, opened.signature);
     await drain();
     await expect(confirmReceived(o.id, v)).rejects.toThrow(/open problem/);
-    const won = dispute("won", "charge.dispute.closed");
+    const won = disputeEvent(stripe, "closed", "won", o, p.paymentIntentId!);
     await acceptStripeEvent(won.payload, won.signature);
     await drain();
     await confirmReceived(o.id, v);

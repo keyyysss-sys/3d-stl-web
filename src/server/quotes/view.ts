@@ -103,7 +103,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     printer: mine, others: rest, deliveries, colours,
     materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: able.get(m.id)?.count ?? 0, why: able.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
     slicer, handAsked: hand.filter((h) => !h.declinedAt).length,
-    hand: hand.filter((h) => h.answeredAt && !h.declinedAt).map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note })),
+    hand: hand.filter((h) => h.answeredAt && !h.declinedAt).map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
     askedWith: left?.email ?? null,
     otherWay: alt ? { method: other, suburb: alt.suburb, state: alt.state, distanceKm: alt.distanceKm } : null,
   };

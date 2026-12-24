@@ -4,6 +4,7 @@ import { closeDb, db, schema } from "@/server/db";
 import { readableFile } from "@/server/files/access";
 import { checkUpload, claimVisitorWork, startUpload } from "@/server/files/service";
 import { addPortfolioItem, saveService, submitDesigner } from "@/server/people/designers";
+import { distanceKm } from "@/server/geo";
 import { listMakers, savePrinter, saveMakerProfile, setPrinterStatus } from "@/server/people/makers";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
 import { findPrinters } from "@/server/matching/query";
@@ -65,6 +66,25 @@ describe("maker privacy and rules", () => {
     expect([pub.publicLat, pub.publicLng]).not.toEqual([row.lat, row.lng]);
     const [c] = await findPrinters({ need: { size: [10, 10, 10], materialId: "pla", autoOrient: true }, method: "ship", from: null, limit: 1 });
     expect(JSON.stringify(c)).not.toMatch(/Private Street/);
+  });
+
+  it("starts distances from the spot a maker's device gave, until they clear it or move", async () => {
+    const u = await user("Exact Maker"), p = await place("coburg vic");
+    const at = { displayName: "Exact", bio: "", addressLine1: "1 A St", suburb: p.suburb, state: p.state, postcode: p.postcode, dailyPrintHours: 8, maxOpenJobs: 2, handlingDays: 1, cutoffHour: 12, workdays: [1], offersShipping: true, offersCollection: false, collectionNotes: "", abn: null, gstRegistered: false };
+    const spot = { lat: p.lat + 0.02, lng: p.lng - 0.01 }, middle = { lat: p.lat, lng: p.lng, precision: "locality" };
+    expect(await saveMakerProfile(u.id, at)).toMatchObject(middle);
+    const exact = await saveMakerProfile(u.id, at, spot);
+    expect(exact).toMatchObject({ ...spot, precision: "device" });
+    const shown = distanceKm(spot, { lat: exact.publicLat!, lng: exact.publicLng! });
+    expect(shown).toBeGreaterThan(0.29);
+    expect(shown).toBeLessThan(0.71);
+    // Changing something else leaves it alone. Moving house does not.
+    expect(await saveMakerProfile(u.id, { ...at, bio: "New words" })).toMatchObject({ ...spot, precision: "device" });
+    expect(await saveMakerProfile(u.id, { ...at, addressLine1: "9 B St" })).toMatchObject(middle);
+    await saveMakerProfile(u.id, at, spot);
+    expect(await saveMakerProfile(u.id, at, null)).toMatchObject(middle);
+    // Filled in on holiday.
+    await expect(saveMakerProfile(u.id, at, { lat: -16.92, lng: 145.77 })).rejects.toThrow(/from Coburg/);
   });
 
   it("refuses materials the printer cannot safely or officially use", async () => {

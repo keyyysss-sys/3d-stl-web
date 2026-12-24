@@ -66,6 +66,16 @@ describe("checking geometry", () => {
     expect(describeIssues(tooBig, LARGEST)[0]).toMatchObject({ code: "too_big", severity: "blocking" });
   });
 
+  it("calls a sheet with no thickness flat, and nothing else", async () => {
+    const sheet = boxTris(80, 50, 1).map((t) => t.map(([x, y]) => [x, y, 0]) as (typeof t));
+    const said = async (tris: Parameters<typeof binaryStl>[0]) => describeIssues(analyseMesh(await readMesh(binaryStl(tris), "stl")), LARGEST).map((i) => i.code);
+    expect(await said(sheet)).toEqual(["no_volume"]);
+    expect(await said(boxTris(80, 50, 0.1))).toEqual([]);
+    // Drawn in inches, and in metres: far too small, but still solid.
+    expect(await said(boxTris(1.6, 0.9, 0.5))).toEqual(["tiny"]);
+    expect(await said(boxTris(0.04, 0.02, 0.01))).toEqual(["tiny"]);
+  });
+
   it("warns when a part is so small the units are probably wrong", async () => {
     const r = analyseMesh(await readMesh(binaryStl(boxTris(1.5, 1.2, 1)), "stl"));
     expect(describeIssues(r, LARGEST)[0].code).toBe("tiny");

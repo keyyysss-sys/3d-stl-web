@@ -12,7 +12,7 @@ function policy(): string {
   const store = process.env.STORAGE_DRIVER === "s3" && process.env.S3_ENDPOINT ? ` ${new URL(process.env.S3_ENDPOINT).origin}` : "";
   return [
     "default-src 'self'", `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`, "style-src 'self' 'unsafe-inline'", `img-src 'self' blob: data:${store}`, "font-src 'self'",
-    `connect-src 'self'${store}${dev ? " ws:" : ""}`, "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self' https://checkout.stripe.com https://connect.stripe.com",
+    `connect-src 'self'${store}${dev ? " ws:" : ""}`, "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self' https://*.stripe.com",
     ...(dev ? [] : ["upgrade-insecure-requests"]),
   ].join("; ");
 }
@@ -30,7 +30,7 @@ export function proxy(req: NextRequest) {
     res.headers.set("content-security-policy", local ? policy().replace("; upgrade-insecure-requests", "") : policy());
     res.headers.set("x-frame-options", "DENY");
     res.headers.set("permissions-policy", "geolocation=(self), camera=(), microphone=(), payment=()");
-    if (!local) res.headers.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+    if (!local) res.headers.set("strict-transport-security", "max-age=31536000");
   }
   return res;
 }

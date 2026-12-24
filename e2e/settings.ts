@@ -18,7 +18,7 @@ export const DATABASE = at(made.database);
 export const PASSWORD = "local-demo-only";
 
 /** Everything outside this machine is switched off, so a test can never reach a real customer, card or inbox. */
-const OFFLINE = { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRET: "", STRIPE_CONNECT_WEBHOOK_SECRET: "", RESEND_API_KEY: "", RESEND_WEBHOOK_SECRET: "", GOOGLE_MAPS_API_KEY: "", AUSPOST_API_KEY: "", STORAGE_DRIVER: "local" };
+const OFFLINE = { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRETS: "", RESEND_API_KEY: "", RESEND_WEBHOOK_SECRET: "", AUSPOST_API_KEY: "", STORAGE_DRIVER: "local" };
 
 export const envFor = (database: string, storage: string) => ({
   ...OFFLINE,

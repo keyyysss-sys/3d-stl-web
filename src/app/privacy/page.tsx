@@ -31,7 +31,6 @@ async function Policy() {
   const companies: [string, ReactNode][] = [
     ...(e.PAYMENTS === "stripe" ? [["Stripe", "Takes card payments and pays makers and designers. Your card number goes straight to Stripe and never to us. Makers and designers also give Stripe their identity and bank details."] as [string, ReactNode]] : []),
     ...(e.RESEND_API_KEY ? [["Resend", "Delivers our emails, so it handles your email address and what each email says."] as [string, ReactNode]] : []),
-    ...(e.GOOGLE_MAPS_API_KEY ? [["Google Maps", "Turns a street address into a point on the map, so we can find who is nearest. It gets the address, not your name."] as [string, ReactNode]] : []),
     ...(e.AUSPOST_API_KEY ? [["Australia Post", "Gives us postage prices. It gets two postcodes and the size and weight of the parcel."] as [string, ReactNode]] : []),
     ["Our hosting company", "Runs the computers and storage the site sits on."],
   ];
@@ -41,7 +40,7 @@ async function Policy() {
       ["When you order", "Your name, email and delivery address. We need them to make your part, send it and tell you how it is going."],
       ["When you look for somebody near you", "Your suburb. If you press “Use my location”, your browser sends us a position rounded to about a kilometre, and we keep only the suburb it falls in."],
       ["When you upload or write something", "Your 3D files and photos, and what you put in briefs, messages, reviews and problem reports."],
-      ["When you work with us", "Makers give us a street address, their printers and their prices. Designers give us a profile and examples of their work. An ABN is optional."],
+      ["When you work with us", "Makers give us a street address, their printers and their prices. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. An ABN is optional."],
       ["While you use the site", <>The internet address and browser you signed in from, which helps us spot somebody else using your account. We also count which steps people reach, such as “saw a price”, under a random number that is not linked to your name.</>],
     ]} /> },
     { id: "sees", title: "Who sees what", body: <Rows rows={[

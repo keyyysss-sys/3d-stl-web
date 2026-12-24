@@ -1,14 +1,16 @@
 import { createServer, type Server } from "node:http";
 import Stripe from "stripe";
-import { TEST_ENV } from "./settings";
+import { SIGNED_BY, TEST_ENV } from "./settings";
 
 type Call = { method: string; path: string; body: Record<string, string>; json: unknown; key: string | undefined };
 
 /** Answers like Stripe over real HTTP, so the SDK's own encoding, headers and retries are exercised. */
 export class FakeStripe {
   calls: Call[] = [];
-  sessions = new Map<string, { id: string; status: string; amount: number; checkoutId: string }>();
+  sessions = new Map<string, { id: string; status: string; amount: number; checkoutId: string; email: string }>();
   accounts = new Map<string, { transfers: string; payouts: string }>();
+  /** Where each dispute stands, whatever the messages about it say. */
+  disputes = new Map<string, { id: string; status: string; [k: string]: unknown }>();
   refundStatus: "succeeded" | "pending" = "succeeded";
   failNextTransfer: string | null = null;
   /** Runs once while the next transfer is on its way, before Stripe answers. */
@@ -58,7 +60,7 @@ export class FakeStripe {
     const id = (p: string) => `${p}_test_${++this.n}`;
     if (c.path === "/v1/checkout/sessions") {
       const lines = Object.entries(c.body).filter(([k]) => /unit_amount/.test(k)).map(([, v]) => Number(v));
-      const s = { id: id("cs"), status: "open", amount: lines.reduce((a, b) => a + b, 0), checkoutId: c.body.client_reference_id };
+      const s = { id: id("cs"), status: "open", amount: lines.reduce((a, b) => a + b, 0), checkoutId: c.body.client_reference_id, email: c.body.customer_email };
       this.sessions.set(s.id, s);
       return { id: s.id, object: "checkout.session", url: `https://checkout.stripe.test/${s.id}`, status: "open" };
     }
@@ -73,6 +75,8 @@ export class FakeStripe {
     }
     const pi = /^\/v1\/payment_intents\/(.+)$/.exec(c.path);
     if (pi) return { id: pi[1], object: "payment_intent", latest_charge: pi[1].replace("pi_", "ch_") };
+    const dp = /^\/v1\/disputes\/(.+)$/.exec(c.path);
+    if (dp) return this.disputes.get(dp[1]);
     if (c.path === "/v1/refunds") return { id: id("re"), object: "refund", status: this.refundStatus };
     if (c.path === "/v1/transfers") {
       if (this.failNextTransfer) {
@@ -102,11 +106,18 @@ export class FakeStripe {
   }
 }
 
+/** The bank takes the customer's side of the argument somewhere new, and Stripe tells us. */
+export function disputeEvent(stripe: FakeStripe, type: "created" | "updated" | "closed", status: string, o: { totalCents: number }, paymentIntentId: string) {
+  const d = { id: "dp_1", object: "dispute", status, reason: "fraudulent", amount: o.totalCents, payment_intent: paymentIntentId };
+  stripe.disputes.set(d.id, d);
+  return signedEvent(`charge.dispute.${type}`, d);
+}
+
 const sdk = new Stripe(TEST_ENV.STRIPE_SECRET_KEY);
 let e = 0;
 /** A webhook exactly as Stripe would sign it. */
 export function signedEvent(type: string, object: object, o: { id?: string; account?: string; secret?: string; v2?: boolean } = {}) {
   const id = o.id ?? `evt_test_${++e}_${Date.now()}`;
   const payload = JSON.stringify(o.v2 ? { id, object: "v2.core.event", type, created: new Date().toISOString(), livemode: false, related_object: object } : { id, object: "event", type, created: Math.floor(Date.now() / 1000), livemode: false, ...(o.account && { account: o.account }), data: { object } });
-  return { id, payload, signature: sdk.webhooks.generateTestHeaderString({ payload, secret: o.secret ?? TEST_ENV.STRIPE_WEBHOOK_SECRET }) };
+  return { id, payload, signature: sdk.webhooks.generateTestHeaderString({ payload, secret: o.secret ?? SIGNED_BY.platform }) };
 }

@@ -1,15 +1,16 @@
 export const WORKERS = 4;
 
+/** The three destinations a live site has: our own payments, account updates, and makers' payouts. */
+export const SIGNED_BY = { platform: "whsec_integration_platform", accounts: "whsec_integration_accounts", connect: "whsec_integration_connect" };
+
 export const TEST_ENV = {
   NODE_ENV: "test",
   DATABASE_URL: process.env.TEST_DATABASE_URL ?? "postgres://fettle:fettle@localhost:5432/fettle_test",
   STORAGE_LOCAL_DIR: ".data/test-storage",
   PAYMENTS: "stripe",
   STRIPE_SECRET_KEY: "sk_test_integration",
-  STRIPE_WEBHOOK_SECRET: "whsec_integration_platform",
-  STRIPE_CONNECT_WEBHOOK_SECRET: "whsec_integration_connect",
+  STRIPE_WEBHOOK_SECRETS: "whsec_integration_platform, whsec_integration_accounts,whsec_integration_connect",
   RESEND_API_KEY: "",
-  GOOGLE_MAPS_API_KEY: "",
   AUSPOST_API_KEY: "",
   SHOW_DEMO: "false",
 };

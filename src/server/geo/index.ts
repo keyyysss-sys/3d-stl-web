@@ -5,6 +5,7 @@ import type { State } from "../delivery/calendar";
 import { env } from "../env";
 
 export type Point = { lat: number; lng: number };
+/** "address" is for a street-address lookup, if one is ever connected. See docs/INTEGRATIONS.md. */
 export type Precision = "address" | "device" | "locality";
 export type Place = Point & { suburb: string; state: State; postcode: string };
 
@@ -36,23 +37,10 @@ export function distanceKm(a: Point, b: Point): number {
   return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-type Address = { line1?: string; suburb: string; state: string; postcode: string };
-
-/**
- * Street-level coordinates when a Google key is configured. Without one this returns the
- * suburb's own point and says so, rather than passing a guess off as an address.
- */
-export async function geocode(a: Address): Promise<(Point & { precision: Precision }) | null> {
-  const key = env().GOOGLE_MAPS_API_KEY;
-  if (key && a.line1) {
-    const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
-    url.search = new URLSearchParams({ address: `${a.line1}, ${a.suburb} ${a.state} ${a.postcode}`, components: "country:AU", region: "au", key }).toString();
-    const r = await fetch(url, { signal: AbortSignal.timeout(5000) }).then((x) => x.json() as Promise<{ status: string; results: { geometry: { location: Point; location_type: string } }[] }>).catch(() => null);
-    const hit = r?.status === "OK" ? r.results[0] : undefined;
-    if (hit) return { ...hit.geometry.location, precision: hit.geometry.location_type === "APPROXIMATE" ? "locality" : "address" };
-  }
-  const places = await searchPlaces(`${a.suburb} ${a.state} ${a.postcode}`, 1);
-  return places[0] ? { lat: places[0].lat, lng: places[0].lng, precision: "locality" } : null;
+/** The middle of a suburb. Null when the suburb and the postcode do not belong together. */
+export async function suburbPoint(a: { suburb: string; state: string; postcode: string }): Promise<Point | null> {
+  const [p] = await searchPlaces(`${a.suburb} ${a.state} ${a.postcode}`, 1);
+  return p ? { lat: p.lat, lng: p.lng } : null;
 }
 
 /**

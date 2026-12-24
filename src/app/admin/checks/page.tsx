@@ -44,7 +44,7 @@ async function Checks() {
               </div>
               <Specs rows={[
                 ["Private address", `${m.addressLine1}, ${m.suburb} ${m.state} ${m.postcode}`],
-                ["Located by", m.precision === "address" ? "Street address" : "Suburb only"],
+                ["Distances from", m.precision === "device" ? "The spot their device gave" : "The middle of the suburb"],
                 ["ABN", m.abn ? <a key="abn" className="link" href={`https://abr.business.gov.au/ABN/View?abn=${m.abn}`} rel="noreferrer noopener" target="_blank">{m.abn}</a> : "None given"],
                 ["GST registered", m.gstRegistered ? "Yes" : "No"],
                 ["Works", WEEK.filter(([d]) => m.workdays.includes(d)).map(([, name]) => name.slice(0, 3)).join(", ") || "No days chosen"],

@@ -44,9 +44,8 @@ export const funnel = (days: number) => rows<{ journey: string; event: string; v
 export function connections() {
   const e = env();
   return [
-    { name: "Stripe", on: e.PAYMENTS === "stripe" && !!e.STRIPE_SECRET_KEY, mode: e.PAYMENTS === "simulated" ? "Simulated. No money moves." : e.STRIPE_SECRET_KEY?.startsWith("sk_test") || e.STRIPE_SECRET_KEY?.startsWith("rk_test") ? "Test mode" : e.STRIPE_SECRET_KEY ? "Live" : "Not connected. Nobody can pay.", needs: "PAYMENTS=stripe, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_CONNECT_WEBHOOK_SECRET" },
+    { name: "Stripe", on: e.PAYMENTS === "stripe" && !!e.STRIPE_SECRET_KEY, mode: e.PAYMENTS === "simulated" ? "Simulated. No money moves." : e.STRIPE_SECRET_KEY?.startsWith("sk_test") || e.STRIPE_SECRET_KEY?.startsWith("rk_test") ? "Test mode" : e.STRIPE_SECRET_KEY ? "Live" : "Not connected. Nobody can pay.", needs: "PAYMENTS=stripe, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRETS" },
     { name: "Resend", on: !!e.RESEND_API_KEY, mode: e.RESEND_API_KEY ? "Sending" : "Not connected. Emails are written and held, not sent.", needs: "RESEND_API_KEY, RESEND_WEBHOOK_SECRET, EMAIL_FROM, SUPPORT_EMAIL" },
-    { name: "Google address lookup", on: !!e.GOOGLE_MAPS_API_KEY, mode: e.GOOGLE_MAPS_API_KEY ? "Street addresses are located exactly" : "Not connected. Distances start from the middle of the suburb.", needs: "GOOGLE_MAPS_API_KEY" },
     { name: "Australia Post", on: !!e.AUSPOST_API_KEY, mode: e.AUSPOST_API_KEY ? "Live postage prices are offered next to makers' own" : "Not connected. Only prices makers set themselves are offered.", needs: "AUSPOST_API_KEY" },
     { name: "File storage", on: e.STORAGE_DRIVER === "s3", mode: e.STORAGE_DRIVER === "s3" ? "S3-compatible bucket" : "This server's own disk", needs: "STORAGE_DRIVER=s3 and the S3_ settings" },
   ];

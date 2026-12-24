@@ -45,7 +45,7 @@ export function Specs({ rows, className }: { rows: [ReactNode, ReactNode][]; cla
   );
 }
 
-export type PriceLine = { label: ReactNode; cents: number; note?: ReactNode };
+export type PriceLine = { label: string; cents: number; note?: ReactNode; /** What to say when it comes to nothing. Only postage is ever free. */ zero?: string };
 /** Price lines that always add up, with the total set apart by a heavy rule. */
 export function Docket({ lines, totalCents, totalLabel = "Total", foot }: { lines: PriceLine[]; totalCents: number; totalLabel?: string; foot?: ReactNode }) {
   return (
@@ -53,7 +53,7 @@ export function Docket({ lines, totalCents, totalLabel = "Total", foot }: { line
       {lines.map((l, i) => (
         <div key={i} className="flex items-baseline justify-between gap-6 border-b border-line py-2 leading-snug">
           <div>{l.label}{l.note && <div className="text-xs text-ash">{l.note}</div>}</div>
-          <div className="whitespace-nowrap">{l.cents === 0 ? "Free" : money(l.cents)}</div>
+          <div className="whitespace-nowrap">{l.cents === 0 ? (l.zero ?? "Free") : money(l.cents)}</div>
         </div>
       ))}
       <div className="flex items-baseline justify-between gap-6 border-t-2 border-ink pt-3">

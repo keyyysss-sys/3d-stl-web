@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { disposition } from "@/lib/filename";
 import { getViewer } from "@/server/auth/viewer";
 import { readableFile } from "@/server/files/access";
 import { storage } from "@/server/storage";
@@ -16,7 +17,7 @@ export async function GET(_req: Request, { params }: RouteContext<"/api/files/[i
       "content-type": file.contentType,
       "content-length": String(data.length),
       // Only plain pictures open in the browser. Anything else, including SVG, is a download.
-      "content-disposition": `${PICTURES.includes(file.contentType) ? "inline" : "attachment"}; filename="${file.filename.replace(/[^\w .()-]/g, "_")}"`,
+      "content-disposition": disposition(PICTURES.includes(file.contentType) ? "inline" : "attachment", file.filename),
       "content-security-policy": "default-src 'none'; sandbox",
       "x-content-type-options": "nosniff",
       "cache-control": file.isPublic ? "public, max-age=31536000, immutable" : "private, max-age=3600",

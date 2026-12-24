@@ -8,7 +8,7 @@ import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { checkWaitlist } from "@/server/orders/assign";
 import { cancelOrder, confirmReceived, decideRefund, reportProblem } from "@/server/orders/customer";
 import { acceptOrder, declineOrder, markPosted, startPrinting } from "@/server/orders/maker";
-import { signedEvent } from "./fake-stripe";
+import { disputeEvent } from "./fake-stripe";
 import { bought, emails, history, monthLater, openShop, order } from "./shop";
 import { drain, maker, user } from "./world";
 
@@ -161,8 +161,8 @@ describe("staff on an order", () => {
 describe("a lost dispute", () => {
   const lose = async (o: { checkoutId: string; totalCents: number }) => {
     const p = (await db.select().from(schema.payments).where(eq(schema.payments.checkoutId, o.checkoutId))).find((x) => x.status === "succeeded")!;
-    for (const [type, status] of [["charge.dispute.created", "needs_response"], ["charge.dispute.closed", "lost"]] as const) {
-      const ev = signedEvent(type, { id: "dp_1", object: "dispute", status, reason: "fraudulent", amount: o.totalCents, payment_intent: p.paymentIntentId });
+    for (const [type, status] of [["created", "needs_response"], ["closed", "lost"]] as const) {
+      const ev = disputeEvent(stripe, type, status, o, p.paymentIntentId!);
       await acceptStripeEvent(ev.payload, ev.signature);
     }
     await monthLater((await order()).id);

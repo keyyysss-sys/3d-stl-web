@@ -6,6 +6,7 @@ import { env } from "../env";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { storage, type UploadTarget } from "../storage";
+import { cleanName } from "../../lib/filename";
 import { uuidv7 } from "../../lib/ids";
 import { Refused } from "../errors";
 
@@ -40,11 +41,11 @@ function typeFor(filename: string): string {
 
 /** Step one of an upload: reserve a row and hand back somewhere to send the bytes. */
 export async function startUpload(viewer: Viewer, i: { filename: string; bytes: number; purpose: Purpose }): Promise<{ id: string; upload: UploadTarget }> {
-  checkUpload(i);
+  const filename = cleanName(i.filename);
+  checkUpload({ ...i, filename });
   // A file nobody owns could never be opened or cleaned up.
   if (!viewer.userId && !viewer.visitorId) throw new Refused("Please allow cookies so we can keep your file private to you.");
   const id = uuidv7();
-  const filename = i.filename.replace(/[^\w .()-]/g, "_").slice(-120);
   const contentType = typeFor(filename);
   const storageKey = `${i.purpose}/${id}/${contentType.split("/").pop()}`;
   await db.insert(schema.files).values({ id, ownerId: viewer.userId, visitorId: viewer.visitorId, purpose: i.purpose, filename, contentType, bytes: i.bytes, storageKey });

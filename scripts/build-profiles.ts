@@ -3,7 +3,8 @@
  * OrcaSlicer release, and stores them in the database by content hash.
  *
  *   npm run profiles               fetches the tag from GitHub
- *   npm run profiles -- --from DIR uses an existing checkout of the same commit
+ *   npm run profiles -- --fetch    only fetches it, for building the worker image
+ *   npm run profiles -- --from DIR uses a checkout that is already there
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -30,8 +31,10 @@ function checkout(): string {
 }
 
 const dir = checkout();
-const commit = git(["rev-parse", "HEAD"], dir);
+// A checked-out tag has its commit written here, so this works on a machine without git.
+const commit = readFileSync(join(dir, ".git/HEAD"), "utf8").trim();
 if (commit !== PROFILE_COMMIT) throw new Error(`Expected OrcaSlicer ${PROFILE_COMMIT}, found ${commit}`);
+if (process.argv.includes("--fetch")) process.exit(0);
 
 const cache = new Map<string, Map<string, Json>>();
 function vendorIndex(vendor: string): Map<string, Json> {

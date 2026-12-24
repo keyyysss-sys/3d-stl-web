@@ -7,7 +7,7 @@ import type { ShipTo } from "../db/schema";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
 import type { Viewer } from "../files/service";
-import { geocode } from "../geo";
+import { suburbPoint } from "../geo";
 import { payments, type Line } from "../payments/driver";
 import { getQuote, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
@@ -81,7 +81,7 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
   const before = await Promise.all(i.quoteIds.map((id) => getQuote(viewer, id)));
   const ships = before.some((q) => q.delivery === "ship");
   if (ships && !i.shipTo) throw new Refused("Please add a delivery address.");
-  const point = i.shipTo ? await geocode(i.shipTo) : null;
+  const point = i.shipTo ? await suburbPoint(i.shipTo) : null;
 
   const quotes: Quote[] = [];
   for (const q of before) {
@@ -94,7 +94,7 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
       continue;
     }
     // Keep the printer they chose. The full address may still change postage or dates.
-    const to = q.delivery === "ship" && i.shipTo ? { destSuburb: i.shipTo.suburb, destState: i.shipTo.state as State, destPostcode: i.shipTo.postcode, ...(point && { destLat: point.lat, destLng: point.lng, destPrecision: point.precision }) } : {};
+    const to = q.delivery === "ship" && i.shipTo ? { destSuburb: i.shipTo.suburb, destState: i.shipTo.state as State, destPostcode: i.shipTo.postcode, ...(point && { destLat: point.lat, destLng: point.lng, destPrecision: "locality" as const }) } : {};
     await db.update(schema.quotes).set({ ...to, printerPinned: true, userId: q.userId ?? viewer.userId }).where(eq(schema.quotes.id, q.id));
     quotes.push(await refreshQuote(q.id));
   }

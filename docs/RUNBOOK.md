@@ -1,0 +1,149 @@
+# Running the marketplace
+
+For whoever keeps the site up. [INTEGRATIONS.md](INTEGRATIONS.md) covers each outside account, [ARCHITECTURE.md](ARCHITECTURE.md) how it works inside.
+
+## The first deploy
+
+You need a machine that runs Docker, a domain, and HTTPS in front. Four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once.
+
+1. Copy the settings and fill them in. `.env.example` explains each one. You need at least `APP_URL`, `AUTH_SECRET`, `POSTGRES_PASSWORD` and `SUPPORT_EMAIL`.
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Fill in who runs the business under `LEGAL` in `src/config.ts`, and check the name in `BRAND`. Until `reviewed` is true, the legal pages say they are drafts.
+
+3. Build and start. The `release` step prepares the database and lists the original designs, then the site and the worker start.
+
+   ```bash
+   docker compose up --build -d
+   ```
+
+4. Put HTTPS in front of port 3000 with Caddy, nginx or a load balancer. It must **set** `X-Forwarded-For` to the visitor's address or add it at the end. `TRUSTED_PROXIES` says how many such hops there are. If it is wrong, all visitors share one rate limit, or can fake their way around it.
+
+5. Sign up on the site, then make yourself the first administrator. `--confirmed` is only needed while email is not connected yet. After this, use **People** on the staff pages.
+
+   ```bash
+   docker compose exec worker node dist/grant-role.js you@your.domain admin --confirmed
+   ```
+
+6. Open **System** on the staff pages. The slicer line should name OrcaSlicer 2.5.4 and its profiles, and the list of background tasks that gave up should be empty.
+
+Without Docker, the same steps are `npm ci`, `npm run setup`, `npm run build` and `npm start`, with `npm run build:worker` and `npm run start:worker` for the worker.
+
+## Before real customers
+
+- [ ] The walk-through in [INTEGRATIONS.md](INTEGRATIONS.md#stripe) passes in Stripe's test mode
+- [ ] A real email arrives, and is not in spam
+- [ ] Somebody reads the `SUPPORT_EMAIL` mailbox every working day
+- [ ] A lawyer has been through [LEGAL-CHECKLIST.md](LEGAL-CHECKLIST.md)
+- [ ] You have chosen the commission in `PLATFORM_FEE_BPS`. 10% is a placeholder
+- [ ] `SHOW_DEMO` is `false`
+- [ ] You have restored a backup once, somewhere else
+- [ ] At least one maker near your first customers is live, and has printed a real order from start to finish
+- [ ] You have printed the 18 original designs. They pass every check a computer can do, but nobody has held one yet
+
+## Updating
+
+Take a backup, get the new code, then:
+
+```bash
+docker compose build && docker compose up -d
+```
+
+The release step runs first, and every part of it is safe to repeat. Orders being priced or emailed carry on, because work waits in the database.
+
+To go back, start the images from before. That works as long as the new version's migrations only added things. Keep to that: stop using a column in one release and drop it in a later one.
+
+## Growing
+
+- **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`). Each server remembers lists of designs and makers for a few minutes, so a change can show on one before another.
+- **More slicing:** add workers. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time.
+- **Database connections:** each site server and each worker uses up to ten.
+
+None of this has been load-tested.
+
+## Backups
+
+Three things, and you need all of them: the database, the files, and `AUTH_SECRET`. The database points at the files, and guest links in emails stop working without the secret.
+
+```bash
+docker compose exec -T db pg_dump -U fettle -Fc fettle > fettle-$(date +%F).dump
+```
+
+Do it every day and keep it on another machine. With a managed database and bucket, turn on point-in-time recovery and versioning instead. A backup also holds people's details, so delete old ones on a schedule.
+
+## Is it healthy?
+
+| Ask | Good answer |
+| --- | --- |
+| `GET /api/health` on the site | `200`. It can reach its database |
+| `GET :3001/` on the worker | `200`. It has done something in the last ten minutes |
+| The first staff page | Nothing overdue. It lists everything that needs a person, and how long the oldest has waited |
+
+Point an uptime checker at the first two. The app's own log lines are one line of JSON each, without email addresses or keys. Next.js prints its own in plain text.
+
+## When something is wrong
+
+| What you see | Likely reason | What to do |
+| --- | --- | --- |
+| Prices stay on "Working out your price" | No worker is running, or it has too much to do | Check the worker's health and **System → Everything the worker does**. Add a worker |
+| Every part needs a price by hand | No slicer profiles, or no live printer that suits | **System** says how many profiles there are. If none, run the release step again |
+| Someone paid, and the order still waits for payment | Stripe's messages are not arriving | Stripe's dashboard shows failed deliveries, and **System** shows any we refused. Usually a wrong `STRIPE_WEBHOOK_SECRETS`. Fix it and have Stripe send them again |
+| "Our records do not agree" on **Money** | Money moved in Stripe that the site did not start | Each line says what it found. If a refund there does not match one order, there is no button for it yet: sort it out with the customer, and refund from the order's page next time |
+| No maker takes an order | Nobody suitable is free | **Find another maker** on its staff page, or refund it. An order that ran out of makers is on the first staff page at once, one that is still asking after two days |
+| A transfer to a maker failed | Usually their Stripe account has a problem | **System → Run it again** once it is fixed. It cannot pay twice. If the amount changed in between, Stripe refuses the old request and it stays on the board for a person |
+| Emails say "held" | Resend is not connected | Connect it, then send the ones that still matter from **System** |
+| People are told they tried too often, all at once | The site thinks they are one person | Check `TRUSTED_PROXIES` and the proxy's `X-Forwarded-For` |
+| Uploads stop with "interrupted" | The bucket does not allow browsers to send files | Its CORS rule, in [INTEGRATIONS.md](INTEGRATIONS.md#file-storage) |
+
+Refund from the order's staff page, never from Stripe. That way the maker's share comes back too.
+
+## When someone asks about their data
+
+The privacy page promises an answer within 30 days. Make sure the request comes from the address it is about.
+
+**What do you hold about me?** Find them under **People**. Their page lists their orders, and each order page shows the rest.
+
+**Close my account.** This first shows what it would do:
+
+```bash
+docker compose exec worker node dist/close-account.js person@example.com
+```
+
+Add `--yes` to do it. There is no way back. It refuses while an order, refund or payment to them is open. It also works for guests. Amounts, dates and order codes stay, because tax records have to be kept for five years, and so do the business name and ABN of someone you paid. Tell the person that.
+
+If they paid for something in the last few months, think before you wipe their address: a bank can still ask you to prove it was delivered.
+
+A backup taken before still has their details until it is deleted.
+
+## Changing things
+
+| To change | Look in |
+| --- | --- |
+| The name, how long prices last, when orders finish by themselves | `src/config.ts` |
+| The commission, how long makers have to answer | `.env` |
+| Printer models and what they can do | `db/reference/printers.ts`. Every fact there has a source and a date. Then `npm run setup` |
+| Plastics, categories, licences, where designs come from | `db/reference/catalogue.ts`. Then `npm run setup` |
+| The words in emails | `src/server/email/outbox.ts` |
+| Colours, type and spacing | `src/app/globals.css`, explained in [DESIGN.md](DESIGN.md) |
+| Tables | `src/server/db/schema.ts`, then `npm run db:generate` |
+
+## Tests
+
+```bash
+npm run lint && npm run typecheck && npm test
+```
+
+```bash
+npm run test:integration
+```
+
+```bash
+npm run e2e
+```
+
+The first needs nothing. The second needs Postgres on this machine and OrcaSlicer in `/opt/orcaslicer`: it prices real files with the real slicer, against a stand-in for Stripe. The third builds the site and walks every journey in a browser, on desktop and phone sizes. Its first run prepares a database with sample orders, which takes several minutes. Later runs reuse it.
+
+Both make databases named `fettle_test*` and `fettle_e2e*`, and never delete them. `dropdb NAME` removes one.

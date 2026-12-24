@@ -84,7 +84,7 @@ export async function drain(o: { hurry?: JobKind[]; expectFailures?: boolean } =
 export async function pay(stripe: FakeStripe, checkoutId: string, o: { amount?: number } = {}) {
   const s = [...stripe.sessions.values()].filter((x) => x.checkoutId === checkoutId).at(-1)!;
   s.status = "complete";
-  const ev = signedEvent("checkout.session.completed", { id: s.id, object: "checkout.session", payment_status: "paid", payment_intent: s.id.replace("cs_", "pi_"), amount_total: o.amount ?? s.amount, client_reference_id: checkoutId, livemode: false });
+  const ev = signedEvent("checkout.session.completed", { id: s.id, object: "checkout.session", payment_status: "paid", payment_intent: s.id.replace("cs_", "pi_"), amount_total: o.amount ?? s.amount, client_reference_id: checkoutId, customer_details: { email: s.email, name: "Sam Nguyen" }, livemode: false });
   return { ev, result: await acceptStripeEvent(ev.payload, ev.signature) };
 }
 

@@ -105,7 +105,10 @@ export function describeIssues(r: MeshReport, largest: [number, number, number])
   if (sorted.some((s, i) => s > cap[i])) {
     issues.push({ code: "too_big", severity: "blocking", message: `At ${fmt(r.size)} mm this is larger than any listed printer can make in one piece. A maker can quote for printing it in sections.` });
   }
-  if (!r.watertight) {
+  // Twice the volume over the surface is about how thick it is. A sheet with no thickness comes to nothing, however big or small it is drawn.
+  if (2 * r.volumeMm3 <= longest * r.areaMm2 * 1e-5) {
+    issues.push({ code: "no_volume", severity: "blocking", message: "This file is a flat surface with no thickness, so there is nothing to print." });
+  } else if (!r.watertight) {
     const bad = r.openEdges / (r.triangles * 1.5);
     issues.push(
       bad > 0.02
@@ -113,7 +116,6 @@ export function describeIssues(r: MeshReport, largest: [number, number, number])
         : { code: "small_gaps", severity: "info", message: "The surface has a few small gaps. The slicer repairs these, and the maker will check the result." },
     );
   }
-  if (r.volumeMm3 < 1) issues.push({ code: "no_volume", severity: "blocking", message: "This file is a flat surface with no thickness, so there is nothing to print." });
   if (r.shells > 1) issues.push({ code: "multiple_parts", severity: "info", message: `This file contains ${r.shells} separate pieces. They are quoted and printed together.` });
   return issues;
 }

@@ -126,6 +126,8 @@ export async function mismatches() {
     union all select 'A maker or designer was paid for an order that was refunded in full', o.code, o.title from orders o join transfers t on t.order_id = o.id where o.status = 'refunded' and t.status = 'paid' and t.amount_cents > 0
     union all select 'More was refunded than was paid', null, p.session_id from payments p where p.refunded_cents > p.amount_cents
     union all select 'The refunds do not add up to what the payment shows', null, p.session_id from payments p left join refunds r on r.payment_id = p.id and r.status = 'succeeded' group by p.id having coalesce(sum(r.amount_cents), 0) <> p.refunded_cents
+    union select 'A refund was made in Stripe that is not on any order', null, (w.o->>'id') || ', ' || (w.o->>'amount') || ' cents' from (select payload->'data'->'object' as o from webhook_events where type in ('refund.created','refund.updated') and processed_at is not null) w
+      where w.o->>'status' = 'succeeded' and not exists (select 1 from refunds r where r.provider_refund_id = w.o->>'id')
     limit 50`);
   return rows;
 }

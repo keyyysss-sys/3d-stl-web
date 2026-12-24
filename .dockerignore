@@ -1,0 +1,15 @@
+# Everything here is either made again inside the image or must never end up in one.
+.git
+.github
+.data
+.env*
+.next
+dist
+node_modules
+docs
+e2e
+tests
+test-results
+playwright-report
+*.md
+*.tsbuildinfo

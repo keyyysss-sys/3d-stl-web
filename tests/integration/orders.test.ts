@@ -10,6 +10,7 @@ import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { createQuote, getQuote } from "@/server/quotes/service";
 import { signedEvent } from "./fake-stripe";
+import { SIGNED_BY } from "./settings";
 import { bought, contact, emails, history, home, openShop, order, part, priced } from "./shop";
 import { drain, maker, pay, place, upload, user, visitor } from "./world";
 
@@ -71,7 +72,7 @@ describe("buying a print", () => {
     await startPayoutSetup(near.user, "/maker/payouts");
     const [acct] = await db.select().from(schema.payoutAccounts);
     stripe.accounts.set(acct.providerAccountId, { transfers: "active", payouts: "active" });
-    const ev = signedEvent("v2.core.account[configuration.recipient].capability_status_updated", { id: acct.providerAccountId, type: "v2.core.account" }, { v2: true, secret: "whsec_integration_connect" });
+    const ev = signedEvent("v2.core.account[configuration.recipient].capability_status_updated", { id: acct.providerAccountId, type: "v2.core.account" }, { v2: true, secret: SIGNED_BY.accounts });
     expect(await acceptStripeEvent(ev.payload, ev.signature)).toBe("stored");
     await drain();
     expect(await transfer()).toMatchObject({ status: "paid", providerTransferId: expect.stringMatching(/^tr_/) });

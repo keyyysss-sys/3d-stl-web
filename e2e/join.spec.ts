@@ -17,6 +17,10 @@ test("H: a new printer owner joins, sets up payouts, is checked by staff, and sh
   await p.field("A few words about you").fill("One enclosed printer in a vented shed. I check every part before it leaves.");
   await p.field("Street address").fill("7 Test Lane");
   await p.suburb("Suburb", "Fitzroy");
+  await p.page.context().grantPermissions(["geolocation"]);
+  await p.page.context().setGeolocation({ latitude: -37.79812, longitude: 144.97834, accuracy: 20 });
+  await p.button("Use where I am now").click();
+  await expect(p.text("the spot your device gave us")).toBeVisible();
   await p.field("People can collect from me").check();
   await p.button("Save and go on").click();
 
@@ -69,6 +73,8 @@ test("H: a new printer owner joins, sets up payouts, is checked by staff, and sh
   await c.link(name).click();
   await c.sees(name);
   await expect(c.page.getByRole("main")).not.toContainText("7 Test Lane");
+  // The page and everything sent with it, not only what can be read on screen.
+  expect(await c.page.content()).not.toMatch(/37\.798|144\.978/);
   await expect(c.page.getByRole("main")).toContainText("Fitzroy");
 });
 

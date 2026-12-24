@@ -51,7 +51,7 @@ export function stripeDriver(): PaymentDriver {
       }
     },
     async refund(i) {
-      const r = await stripe().refunds.create({ payment_intent: i.paymentIntentId, amount: i.amountCents }, { idempotencyKey: i.key });
+      const r = await stripe().refunds.create({ payment_intent: i.paymentIntentId, amount: i.amountCents, metadata: { refund: i.key } }, { idempotencyKey: i.key });
       return { id: r.id, status: r.status === "succeeded" ? "succeeded" : r.status === "failed" || r.status === "canceled" ? "failed" : "processing" };
     },
     async transfer(i) {

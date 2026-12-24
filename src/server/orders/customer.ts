@@ -6,7 +6,7 @@ import { Refused } from "../errors";
 import { enqueue } from "../jobs/queue";
 import { finishOrder, openRefund, refundedSoFar } from "../payments/service";
 import { canPartRefund } from "../payments/split";
-import { hasOpenProblem, liveAssignment, lockOrder, logEvent, move, orderLink, site, userEmail, type Order } from "./core";
+import { hasOpenProblem, liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "./core";
 import { resume } from "./finish";
 import { canMove, CUSTOMER_CAN_CANCEL } from "./state";
 
@@ -69,12 +69,38 @@ export async function reportProblem(orderId: string, by: By, i: { problem: strin
 }
 
 /** Everything is being refunded, so nobody should keep working on it. Says whether the order itself was closed. */
-export async function stopWork(tx: Tx, o: Order, staffId: string, message: string): Promise<boolean> {
+export async function stopWork(tx: Tx, o: Order, staffId: string | null, message: string): Promise<boolean> {
   if (["finding_maker", "accepted", "printing", "ready"].includes(o.status)) await releaseMaker(tx, o, "Our team cancelled this order and is refunding the customer. Please stop work on it.");
   await tx.update(schema.reports).set({ status: "actioned" }).where(and(eq(schema.reports.orderId, o.id), eq(schema.reports.status, "open")));
   if (!canMove(o.kind, o.status, "cancelled", "staff")) return false;
-  await move(tx, o, "cancelled", { actor: "staff", userId: staffId, message });
+  await move(tx, o, "cancelled", { actor: "staff", userId: staffId ?? undefined, message });
   return true;
+}
+
+/**
+ * Someone refunded in Stripe's dashboard instead of here. Puts it on the order, so nobody is paid out of money that has
+ * gone. When one payment covered several orders, it only fits if the amount is what is left on exactly one of them.
+ * Anything else shows on the staff money page.
+ */
+export async function adoptRefund(i: { id: string; paymentIntentId: string | null; amountCents: number }): Promise<void> {
+  const R = schema.refunds, P = schema.payments;
+  await db.transaction(async (tx) => {
+    const [p] = await tx.select().from(P).where(eq(P.paymentIntentId, i.paymentIntentId ?? ""));
+    if (!p || (await tx.select({ id: R.id }).from(R).where(eq(R.providerRefundId, i.id))).length) return;
+    const orders = await tx.select({ id: O.id }).from(O).where(eq(O.checkoutId, p.checkoutId));
+    const fits: { o: Order; all: boolean }[] = [];
+    for (const { id } of orders) {
+      const o = await lockOrder(tx, id), left = o.totalCents - (await refundedSoFar(tx, id));
+      if (i.amountCents === left || (orders.length === 1 && i.amountCents < left)) fits.push({ o, all: i.amountCents === left });
+    }
+    if (fits.length !== 1) return;
+    const [{ o, all }] = fits, said = `Our team is refunding ${money(i.amountCents)}.`;
+    const row = { amountCents: i.amountCents, status: "processing" as const, providerRefundId: i.id };
+    // If the customer had asked, this is the answer to it.
+    const answered = await tx.update(R).set({ ...row, decisionNote: said }).where(and(eq(R.orderId, o.id), eq(R.status, "requested"))).returning({ id: R.id });
+    const added = answered.length ? answered : await tx.insert(R).values({ ...row, orderId: o.id, paymentId: p.id, reason: "Refunded in the Stripe dashboard", requestedBy: "staff" }).onConflictDoNothing().returning({ id: R.id });
+    if (added.length && !(all && (await stopWork(tx, o, null, said)))) await logEvent(tx, o.id, { actor: "staff", message: said });
+  });
 }
 
 /** Staff answer to a reported problem. */

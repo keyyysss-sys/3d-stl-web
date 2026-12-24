@@ -26,15 +26,22 @@ const act = (fn: (userId: string, form: FormData) => Promise<string | void>) => 
 const count = (n: number) => (n ? ` ${n} ${n === 1 ? "job" : "jobs"} you had not accepted ${n === 1 ? "has" : "have"} gone to other makers.` : "");
 const orderId = (form: FormData) => read(form, { orderId: f.id() }).orderId;
 
+/** What the device said, null to go back to the suburb, or undefined when it was not touched. */
+const spotOf = (s: string | null) => {
+  if (!s) return undefined;
+  const [lat, lng] = s.split(",").map(Number);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+};
+
 const profile = act(async (userId, form) => {
-  const { place, workdays, abn, ...i } = read(form, {
-    displayName: f.text("a name customers will see", 60, 3), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2),
+  const { place, spot, workdays, abn, ...i } = read(form, {
+    displayName: f.text("a name customers will see", 60, 3), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2), spot: f.maybe(40),
     dailyPrintHours: f.whole("hours", 1, 24), maxOpenJobs: f.whole("a number of jobs", 1, 100), handlingDays: f.whole("how many days", 0, 14), cutoffHour: f.whole("an hour", 0, 23), workdays: z.array(z.coerce.number().int().min(0).max(6)),
     offersShipping: f.tick(), offersCollection: f.tick(), collectionNotes: f.maybe(500), abn: f.maybe(20), gstRegistered: f.tick(),
   });
   const [p] = await searchPlaces(place, 1);
   if (!p) throw new Refused("We could not find that suburb. Choose one from the list as you type.");
-  await saveMakerProfile(userId, { ...i, workdays: workdays.sort(), collectionNotes: i.collectionNotes ?? "", abn: abn?.replace(/\s/g, "") ?? null, suburb: p.suburb, state: p.state, postcode: p.postcode });
+  await saveMakerProfile(userId, { ...i, workdays: workdays.sort(), collectionNotes: i.collectionNotes ?? "", abn: abn?.replace(/\s/g, "") ?? null, suburb: p.suburb, state: p.state, postcode: p.postcode }, spotOf(spot));
   return "Saved.";
 });
 export async function saveProfile(s: State, form: FormData) {

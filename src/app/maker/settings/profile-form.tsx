@@ -5,8 +5,9 @@ import { saveProfile } from "@/app/actions/making";
 import { Choices, Form, SelectField, Submit, TextArea, TextField, Tick } from "@/ui/form";
 import { SuburbField, type Suburb } from "@/ui/suburb";
 import { WEEK } from "@/ui/words";
+import { SpotField } from "./spot-field";
 
-export type Profile = { displayName: string; bio: string; addressLine1: string | null; suburb: string; state: string; postcode: string; dailyPrintHours: number; maxOpenJobs: number; handlingDays: number; cutoffHour: number; workdays: number[]; offersShipping: boolean; offersCollection: boolean; collectionNotes: string; abn: string | null; gstRegistered: boolean };
+export type Profile = { displayName: string; bio: string; addressLine1: string | null; precision: string | null; suburb: string; state: string; postcode: string; dailyPrintHours: number; maxOpenJobs: number; handlingDays: number; cutoffHour: number; workdays: number[]; offersShipping: boolean; offersCollection: boolean; collectionNotes: string; abn: string | null; gstRegistered: boolean };
 const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: h === 0 ? "Midnight" : h === 12 ? "Midday" : h < 12 ? `${h} am` : `${h - 12} pm` }));
 
 export function ProfileForm({ profile: p, setup, place }: { profile?: Profile; setup?: boolean; place?: Suburb | null }) {
@@ -25,6 +26,7 @@ export function ProfileForm({ profile: p, setup, place }: { profile?: Profile; s
           <TextField label="Street address" name="addressLine1" defaultValue={p?.addressLine1 ?? ""} autoComplete="address-line1" maxLength={120} />
           <SuburbField label="Suburb" value={p ? { suburb: p.suburb, state: p.state, postcode: p.postcode } : place} />
         </div>
+        <SpotField exact={p?.precision === "device"} />
       </fieldset>
       <fieldset className="grid gap-5 border-t-2 border-ink pt-5">
         <legend className="float-left w-full text-xl font-extrabold tracking-tight">How do people get their print?</legend>
