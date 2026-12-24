@@ -15,7 +15,7 @@ import { day } from "../../lib/format";
 import { hashToken, move, O, orderToken, site, type Order } from "./core";
 import { add } from "./parcel";
 
-export type Contact = { name: string; email: string };
+export type Contact = { name: string; email: string; /** They asked for one email if they do not finish. */ remind?: boolean };
 
 /** The total moved between the page the customer saw and the moment they pressed pay. */
 export class PriceChanged extends Refused {
@@ -59,7 +59,7 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
   const checkoutId = uuidv7();
   const paymentId = uuidv7();
   await db.transaction(async (tx) => {
-    await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, totalCents, expiresAt });
+    await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, remind: contact.remind, totalCents, expiresAt });
     for (const [n, { line: _line, ...d }] of drafts.entries()) {
       const id = ids[n];
       await tx.insert(O).values({ ...d, id, code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(id)) });

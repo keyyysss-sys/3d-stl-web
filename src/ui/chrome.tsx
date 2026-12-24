@@ -92,7 +92,7 @@ export function Footer() {
         ))}
       </div>
       <div className="wrap text-xs leading-relaxed text-[#b9bdc1]"><p className="border-t border-[#3a3d40] py-6">
-        Suburb locations are from <a className="underline" href="https://www.geonames.org/">GeoNames</a>, used under <a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Prices are worked out with <a className="underline" href="https://github.com/OrcaSlicer/OrcaSlicer">OrcaSlicer</a>. We are independent of the printer makers, design libraries and carriers named here.
+        Suburb locations are from <a className="underline" href="https://www.geonames.org/">GeoNames</a>, used under <a className="underline" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Public holidays are from <a className="underline" href="https://github.com/commenthol/date-holidays">date-holidays</a>, used under <a className="underline" href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Prices are worked out with <a className="underline" href="https://github.com/OrcaSlicer/OrcaSlicer">OrcaSlicer</a>. We are independent of the printer makers, design libraries and carriers named here.
       </p></div>
     </footer>
   );

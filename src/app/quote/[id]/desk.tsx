@@ -8,7 +8,7 @@ import { cx } from "@/lib/cx";
 import { count, dayLong, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
-import { Form, FormMessage, Submit, TextArea, TextField } from "@/ui/form";
+import { Form, FormMessage, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
 import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
 
@@ -258,7 +258,7 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
               <p className="mt-2 text-sm">We read this file as {speck} mm long. If it was drawn in another unit, pick the right one under the picture and the price follows.</p>
               <button type="button" className="btn btn-plain mt-4 w-full" onClick={() => setSure(true)}>It really is {speck} mm long</button>
             </div>
-          ) : <Pay {...{ view, busy, who, mode, look }} />)}
+          ) : <Pay {...{ view, busy, who, mode, emails, look }} />)}
         </>
       )}
       {error && <Notice tone="problem" className="mt-4">{error}</Notice>}
@@ -292,7 +292,7 @@ function Where({ view, wish, place, change }: { view: QuoteView; wish?: Change; 
   );
 }
 
-function Pay({ view, busy, who, mode, look }: { view: QuoteView; busy: boolean; who: Who; mode: Props["mode"]; look: () => void }) {
+function Pay({ view, busy, who, mode, emails, look }: { view: QuoteView; busy: boolean; who: Who; mode: Props["mode"]; emails: boolean; look: () => void }) {
   const ships = view.delivery === "ship";
   const known = !!who.name && !!who.email && (!ships || (!!who.line1 && !!who.suburb && who.suburb.postcode === view.destination?.postcode && who.suburb.suburb === view.destination?.suburb));
   const [open, setOpen] = useState(false);
@@ -308,6 +308,7 @@ function Pay({ view, busy, who, mode, look }: { view: QuoteView; busy: boolean; 
             <div className="mb-5 grid gap-4 border-t-2 border-ink pt-5">
               <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} autoFocus={open} required />
               <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email || view.askedWith || ""} hint="For your receipt and tracking. No account needed." required />
+              {emails && <RemindTick />}
               {ships && (
                 <>
                   <TextField label="Street address" name="line1" autoComplete="shipping address-line1" defaultValue={who.line1} required />

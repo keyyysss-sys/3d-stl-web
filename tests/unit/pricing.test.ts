@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { platformFee, priceManual, priceSliced } from "@/server/quotes/pricing";
+import { platformFee, priceManual, priceSliced, withShipping } from "@/server/quotes/pricing";
 
 const rates = { hourlyRateCents: 400, setupFeeCents: 500, minimumJobCents: 0, pricePerKgCents: 4500 };
 const post = { priceCents: 990, label: "Tracked parcel", source: "maker" as const };
@@ -22,6 +22,13 @@ describe("pricing from slicer output", () => {
   it("charges setup once however many copies are ordered", () => {
     const p = priceSliced({ ...base, quantity: 10 });
     expect(p).toMatchObject({ setupCents: 500, materialCents: 536, machineCents: 1454, printSeconds: 13_090, grams: 119 });
+  });
+
+  it("can swap the postage without touching the work, the commission or the sums", () => {
+    const p = priceSliced({ ...base, gstRegistered: true }), free = withShipping(p, { priceCents: 0, label: "Same parcel as lid", source: "maker" });
+    expect(free).toMatchObject({ itemsCents: p.itemsCents, platformFeeCents: p.platformFeeCents, shippingCents: 0, shippingLabel: "Same parcel as lid", totalCents: p.itemsCents, earningsCents: p.itemsCents - p.platformFeeCents, gstIncludedCents: Math.round(p.itemsCents / 11) });
+    expect(withShipping(free, post)).toEqual(p);
+    expect(withShipping(priceSliced(base), post).gstIncludedCents).toBe(0);
   });
 
   it("tops up to the maker's minimum and shows it as its own line", () => {

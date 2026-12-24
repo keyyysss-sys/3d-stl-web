@@ -10,7 +10,7 @@ import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "../orders/core";
 import { resume, speakUpBy } from "../orders/finish";
-import { askAround } from "../orders/parcel";
+import { askAround, titles } from "../orders/parcel";
 import { journeyOf, track } from "../track";
 import { payments } from "./driver";
 import { split } from "./split";
@@ -52,18 +52,19 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
         await sendEmail(tx, { kind: "quote-accepted", to: who.email, orderId: o.id, dedupeKey: `quote-accepted:${o.id}`, subject: `You are hired: ${o.title}`, body: [`${o.customerName.split(" ")[0]} accepted your quote and has paid. You can start work.`, [["You earn", money(o.totalCents - o.platformFeeCents)]], "You are paid after the customer approves your files."], action: { label: "Open the project", url: site(`/designer/projects/${o.code}`) } });
       }
     }
-    const first = orders[0];
+    // Prints in one parcel are one job for one maker, and one link opens them all.
+    const first = orders[0], jobs = [...Map.groupBy(orders, (o) => o.parcelId ?? o.id).values()], prints = jobs.filter(([o]) => o.kind === "print").length;
     const [q] = first.quoteId ? await tx.select({ designId: schema.quotes.designId, projectId: schema.quotes.projectId }).from(schema.quotes).where(eq(schema.quotes.id, first.quoteId)) : [];
     step = () => track(c.visitorId, "paid", q ? journeyOf(q) : "brief", first.quoteId);
     await sendEmail(tx, {
       kind: "order-paid", to: c.email, orderId: first.id, dedupeKey: `order-paid:${c.id}`, subject: `We have your order${orders.length > 1 ? "s" : ""}`,
       body: [
-        `Thanks, ${c.name.split(" ")[0]}. ${orders.some((o) => o.kind === "print") ? "We have asked the maker to accept the job and will email you as soon as they do." : "Your designer has been told and can start."}`,
+        `Thanks, ${c.name.split(" ")[0]}. ${prints > 1 ? "We have asked the makers to accept your prints, and will email you as each one does." : prints ? "We have asked the maker to accept the job and will email you as soon as they do." : "Your designer has been told and can start."}`,
         [...orders.map((o) => [`${o.title} (${o.code})`, money(o.totalCents)] as [string, string]), ["Total paid", money(c.totalCents)]],
-        ...(orders.length > 1 ? orders.slice(1).map((o) => `${o.title}: ${orderLink(o)}`) : []),
+        ...jobs.slice(1).map((job) => `${titles(job)}: ${orderLink(job[0])}`),
         ...(pay.provider === "simulated" ? ["This is a simulated payment on a test site. No money was taken."] : []),
       ],
-      action: { label: orders.length > 1 ? `See ${first.title}` : "See your order", url: orderLink(first) },
+      action: { label: jobs.length > 1 ? `See ${titles(jobs[0])}` : "See your order", url: orderLink(first) },
     });
     return "paid" as const;
   });

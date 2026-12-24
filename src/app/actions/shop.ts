@@ -127,9 +127,9 @@ export async function pay(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const ships = form.get("ships") === "1";
     const i = read(form, {
-      quoteIds: f.ids(), name: f.text("your name", 80, 2), email: f.email(), agreed: z.coerce.number().int().positive(),
+      quoteIds: f.ids(), name: f.text("your name", 80, 2), email: f.email(), remind: f.tick(), agreed: z.coerce.number().int().positive(),
       ...(ships && { line1: f.text("your street address", 120, 4), line2: f.maybe(120), place: f.text("your suburb", 80, 2) }),
-    }) as { quoteIds: string[]; name: string; email: string; agreed: number; line1?: string; line2?: string | null; place?: string };
+    }) as { quoteIds: string[]; name: string; email: string; remind: boolean; agreed: number; line1?: string; line2?: string | null; place?: string };
     const v = await getViewer();
     await limit(`pay:${v.visitorId ?? v.userId}`, 40, 3600);
     let shipTo = null;
@@ -138,7 +138,7 @@ export async function pay(_: State, form: FormData): Promise<State> {
       await setPlace(p);
       shipTo = { name: i.name, line1: i.line1!, line2: i.line2 ?? null, suburb: p.suburb, state: p.state, postcode: p.postcode };
     }
-    const { url } = await checkoutQuotes(v, { quoteIds: i.quoteIds, contact: { name: i.name, email: i.email }, shipTo, agreedTotalCents: i.agreed });
+    const { url } = await checkoutQuotes(v, { quoteIds: i.quoteIds, contact: { name: i.name, email: i.email, remind: i.remind }, shipTo, agreedTotalCents: i.agreed });
     const q = await getQuote(v, i.quoteIds[0]);
     await track(v.visitorId, "checkout_start", journeyOf(q), q.id);
     redirect(url);

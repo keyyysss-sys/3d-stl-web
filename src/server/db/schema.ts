@@ -927,6 +927,8 @@ export const checkouts = pgTable(
     email: text("email").notNull(),
     name: text("name").notNull(),
     totalCents: cents("total_cents").notNull(),
+    /** They ticked the box asking for one email if they do not finish. */
+    remind: boolean("remind").notNull().default(false),
     expiresAt: at("expires_at").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

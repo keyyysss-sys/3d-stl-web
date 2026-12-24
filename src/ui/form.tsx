@@ -130,6 +130,8 @@ export function Tick({ label, name, hint, className, ...input }: { label: ReactN
     </div>
   );
 }
+/** Consent for one reminder. Never ticked in advance: the law wants the person to do it. */
+export const RemindTick = () => <Tick name="remind" label="Email me once if I do not finish" className="-mt-1" />;
 /** A set of ticks or a set of radios that share a name. */
 export function Choices({ legend, name, hint, options, type = "radio", defaultValue, className, columns, optional }: { legend: ReactNode; name: string; hint?: ReactNode; options: { value: string; label: ReactNode; note?: ReactNode; disabled?: boolean }[]; type?: "radio" | "checkbox"; defaultValue?: string | string[]; className?: string; columns?: string; optional?: boolean }) {
   const { id, error } = useField(name, hint);

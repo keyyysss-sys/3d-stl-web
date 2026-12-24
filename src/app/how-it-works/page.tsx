@@ -6,6 +6,7 @@ import { Suspense, type ReactNode } from "react";
 import { count, date, duration, grams, money } from "@/lib/format";
 import { env } from "@/server/env";
 import { designs, materials, printerFacts, printerSources } from "@/server/public";
+import { deliveryNote } from "@/ui/design-card";
 import { PrinterMatrix } from "@/ui/printer-matrix";
 import { StripMap } from "./strip-map";
 
@@ -46,7 +47,7 @@ async function Costs() {
       {priced.length > 0 && (
         <div>
           <table className="data figures">
-            <caption className="mb-4 text-left text-sm text-ash">The lowest price for one, today, from a maker who is taking orders. Delivery is extra.</caption>
+            <caption className="mb-4 text-left text-sm text-ash">The lowest price for one, today, from a maker who is taking orders. {deliveryNote(priced.flatMap((d) => d.from ?? []))}</caption>
             <thead><tr><th>Design</th><th className="hidden sm:table-cell">Printing time</th><th className="hidden sm:table-cell">Plastic</th><th className="text-right!">From</th></tr></thead>
             <tbody>
               {priced.map((d) => (

@@ -1,17 +1,28 @@
 import Image from "next/image";
 import Link from "next/link";
 import { cx } from "@/lib/cx";
-import { moneyShort } from "@/lib/format";
+import { money, moneyShort } from "@/lib/format";
 import { PrintButton } from "./print-button";
 
-export type CardDesign = { id: string; slug: string; title: string; summary: string; creatorName: string; imagePath: string | null; imageFileId: string | null; tint: string | null; allowsPaidPrinting: boolean; modelFileId: string | null; sourceId: string; from: { cents: number } | null };
+type From = { cents: number; postCents: number | null; collect: boolean };
+export type CardDesign = { id: string; slug: string; title: string; summary: string; creatorName: string; imagePath: string | null; imageFileId: string | null; tint: string | null; allowsPaidPrinting: boolean; modelFileId: string | null; sourceId: string; from: From | null };
 export const pictureOf = (d: Pick<CardDesign, "imagePath" | "imageFileId">) => d.imagePath ?? (d.imageFileId ? `/api/files/${d.imageFileId}` : null);
 
 /** NASA's own pictures are plain renders on white. Dropping the white out lets them sit on our background without cropping the model. */
 export const fitOf = (d: Pick<CardDesign, "sourceId">) => (d.sourceId === "nasa" ? "object-contain mix-blend-multiply" : "object-cover");
 
-/** Goes once above every list of cards, because "from" leaves out delivery. */
-export const PRICES_NOTE = "Prices are for one, from the cheapest maker taking orders. Delivery is added on the next page.";
+/** What a "from" price leaves out. The smallest delivery charge has to stand beside the price, not turn up at the end. */
+export function deliveryNote(from: Omit<From, "cents">[]): string {
+  const post = from.flatMap((f) => f.postCents ?? []), free = from.some((f) => f.collect);
+  if (!post.length) return free ? "Collecting is free, and postage is added on the next page." : "Delivery is added on the next page.";
+  return `Delivery starts at ${money(Math.min(...post))}${free ? ", or collect it for free" : ""}.`;
+}
+
+/** Goes once above every list of cards. */
+export function PricesNote({ items, className }: { items: Pick<CardDesign, "from">[]; className?: string }) {
+  const from = items.flatMap((d) => d.from ?? []);
+  return from.length ? <p className={cx("figures text-sm text-ash", className)}>Prices are for one, from the cheapest maker taking orders. {deliveryNote(from)}</p> : null;
+}
 
 /** Picture first, then the name, what it costs and one way to buy it. */
 export function DesignCard({ d, big, priority, sizes, className }: { d: CardDesign; big?: boolean; priority?: boolean; sizes?: string; className?: string }) {

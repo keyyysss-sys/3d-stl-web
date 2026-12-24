@@ -4,12 +4,12 @@ import { closeReport, refundOrder } from "@/server/admin/service";
 import { db, schema } from "@/server/db";
 import type { Viewer } from "@/server/files/service";
 import { anySize, findPrinters } from "@/server/matching/query";
-import { findForgotten } from "@/server/orders/assign";
+import { findForgotten, shareOut } from "@/server/orders/assign";
 import { checkoutQuotes } from "@/server/orders/checkout";
 import { cancelOrder, confirmReceived, keepWaiting, reportProblem } from "@/server/orders/customer";
 import { acceptOrder, declineOrder, giveUpOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { makerJob, makerJobs, makerWaiting } from "@/server/orders/maker-view";
-import { add } from "@/server/orders/parcel";
+import { add, titles } from "@/server/orders/parcel";
 import { orderView } from "@/server/orders/view";
 import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
@@ -105,6 +105,9 @@ describe("two prints from one maker", () => {
     await declineOrder(a.user.id, lid.id, "Too busy right now");
     await drain();
     expect((await offers()).map((x) => [x.title, x.maker, x.status])).toEqual([["bracket", "Coburg Prints", "declined"], ["lid", "Coburg Prints", "declined"], ["bracket", "Geelong Prints", "offered"], ["lid", "Geelong Prints", "offered"]]);
+    // Geelong charges less, so everything the customer paid beyond our commission goes to them.
+    const kept = [bracket, lid].map((o) => o.totalCents - o.platformFeeCents);
+    expect((await offers()).slice(2).map((x) => x.earns)).toEqual(kept);
     await acceptOrder(b.user.id, bracket.id);
     await startPrinting(b.user.id, bracket.id);
     await giveUpOrder(b.user.id, lid.id, "Printer is out of action");
@@ -316,4 +319,19 @@ it("starts the search again for a paid parcel that went quiet, once", async () =
   expect(await findForgotten(later)).toBe(0); // the search is booked
   await drain();
   expect((await offers()).map((x) => x.status)).toEqual(["offered", "offered"]);
+});
+
+describe("the sums behind a parcel", () => {
+  it("tops a new maker up out of our commission, never past it and never from the customer", () => {
+    const job = [{ totalCents: 3000, platformFeeCents: 200 }, { totalCents: 1000, platformFeeCents: 100 }];
+    expect(shareOut(job, 3500)).toEqual([2800, 900]); // asked for less, so they simply get what is there
+    expect(shareOut(job, 3850)).toEqual([2950, 900]);
+    expect(shareOut(job, 3950)).toEqual([3000, 950]);
+    expect(shareOut(job, 9999)).toEqual([3000, 1000]);
+  });
+
+  it("names a parcel in a sentence", () => {
+    const t = (...names: string[]) => titles(names.map((title) => ({ title })));
+    expect([t("lid"), t("lid", "bracket"), t("lid", "bracket", "hook"), t("a", "b", "c", "d")]).toEqual(["lid", "lid and bracket", "lid and 2 more", "a and 3 more"]);
+  });
 });

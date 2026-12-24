@@ -28,7 +28,7 @@ export async function getQuote(viewer: Viewer, id: string): Promise<Quote> {
   return q;
 }
 
-type Start = { fileId: string } | { designId: string } | { projectId: string };
+type Start = { fileId: string } | { designId: string } | { projectId: string } | { /** An earlier print of an upload or a finished project. Whoever calls has checked that this person may have it. */ again: Quote };
 
 /**
  * Starts a quote from an uploaded file, a library design or a finished design project. No account needed.
@@ -49,6 +49,9 @@ export async function createQuote(viewer: Viewer, from: Start, dest: Destination
     if (!d.pays) throw new Refused("This design's licence does not allow paid printing.", 403);
     if (!d.d.modelFileId) throw new Refused("This listing has no file we can print from.", 409);
     base = { title: d.d.title, designId: d.d.id, modelFileId: d.d.modelFileId, materialId: d.d.defaultMaterialId ?? "pla", strength: d.d.defaultStrength, supports: d.d.needsSupports, autoOrient: false };
+  } else if ("again" in from) {
+    const { title, projectId, modelFileId, materialId, strength, supports, autoOrient } = from.again;
+    base = { title, projectId, modelFileId, materialId, strength, supports, autoOrient };
   } else {
     const [p] = await db.select({ p: schema.projects, r: schema.designRequests }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, from.projectId));
     if (!p || !((viewer.userId && p.r.userId === viewer.userId) || p.r.visitorId === viewer.visitorId)) throw new Refused("We could not find that project.", 404);
@@ -65,6 +68,20 @@ export async function createQuote(viewer: Viewer, from: Start, dest: Destination
   });
   await refreshQuote(q.id);
   return q.id;
+}
+
+/**
+ * The same print with the same settings at today's price, for somebody who may open the order it came from.
+ * If they are still on the price they left, that is where they go. A listed design has to be listed still.
+ */
+export async function repeatQuote(viewer: Viewer, q: Quote, here: Destination | null): Promise<string> {
+  if (ownsQuote(q, viewer) && !["ordered", "expired"].includes(q.status) && q.expiresAt > new Date()) return q.id;
+  const id = await createQuote(viewer, q.designId ? { designId: q.designId } : { again: q }, here);
+  await updateQuote(viewer, id, {
+    quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery,
+    ...(q.destLat !== null && q.destLng !== null && { destination: { suburb: q.destSuburb!, state: q.destState!, postcode: q.destPostcode!, lat: q.destLat, lng: q.destLng, precision: q.destPrecision ?? "locality" } }),
+  });
+  return id;
 }
 
 export type QuotePatch = Partial<Pick<Quote, "quantity" | "materialId" | "colour" | "quality" | "strength" | "supports" | "printerId" | "delivery" | "shippingRateId">> & { destination?: Destination };

@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { categories, designs } from "@/server/public";
 import { PageHead } from "@/ui/bits";
-import { DesignCard, PRICES_NOTE } from "@/ui/design-card";
+import { DesignCard, PricesNote } from "@/ui/design-card";
 import { UploadButton } from "@/ui/drop";
 import { one, Searched } from "@/ui/searched";
 
@@ -49,7 +49,7 @@ async function Catalogue({ params }: { params: PageProps<"/designs">["searchPara
             </ul>
           </nav>
           <div>
-            {items.length > 0 && <p className="mb-5 text-sm text-ash">{PRICES_NOTE}</p>}
+            <PricesNote items={items} className="mb-5" />
             {items.length ? (
               <ul className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6">{items.map((d, i) => <li key={d.id} className="flex"><DesignCard d={d} className="w-full" priority={i < 3} sizes="(min-width: 66rem) 24vw, (min-width: 52rem) 33vw, 50vw" /></li>)}</ul>
             ) : (
@@ -66,7 +66,7 @@ async function Catalogue({ params }: { params: PageProps<"/designs">["searchPara
                 {page * PER_PAGE < total ? <Link className="link font-bold" href={to({ page: String(page + 1) })}>Next page</Link> : <span />}
               </nav>
             )}
-            <p className="figures mt-10 text-sm text-ash">{count(total, "design")}. Prices are for one, from the cheapest maker taking orders. Delivery is added on the next page.</p>
+            <p className="figures mt-10 text-sm text-ash">{count(total, "design")}</p>
           </div>
         </div>
         <Elsewhere />

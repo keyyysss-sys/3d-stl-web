@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
-import { BRAND } from "../../config";
+import { BRAND, LEGAL } from "../../config";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
 import { enqueue } from "../jobs/queue";
@@ -23,6 +23,8 @@ export type EmailContent = {
   /** Plain paragraphs. A `[label, value]` pair becomes a row in a small table. */
   body: (string | [string, string][])[];
   action?: { label: string; url: string };
+  /** Small print: why they got this, and a way to make it stop. */
+  foot?: { text: string; link: { label: string; url: string } };
   /** One email per key, however many times the code that sends it runs. */
   dedupeKey: string;
   orderId?: string;
@@ -30,10 +32,14 @@ export type EmailContent = {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function render(c: Pick<EmailContent, "subject" | "body" | "action">): { html: string; text: string } {
+/** Who is writing, and where to reach them. */
+const sender = () => [LEGAL.name || BRAND.name, LEGAL.abn && `ABN ${LEGAL.abn}`, LEGAL.address, env().SUPPORT_EMAIL].filter(Boolean).join(", ");
+
+export function render(c: Pick<EmailContent, "subject" | "body" | "action" | "foot">): { html: string; text: string } {
+  const small = "color:#555;font-size:14px;margin:0 0 8px";
   const rows = (r: [string, string][]) => `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 20px;border-top:1px solid #111">${r.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-bottom:1px solid #d9d9d6;color:#555">${esc(k)}</td><td style="padding:8px 0;border-bottom:1px solid #d9d9d6;text-align:right">${esc(v)}</td></tr>`).join("")}</table>`;
-  const html = `<!doctype html><html lang="en-AU"><body style="margin:0;background:#fff;color:#111;font:16px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif"><div style="max-width:560px;margin:0 auto;padding:32px 20px"><p style="font-weight:700;font-size:20px;margin:0 0 28px">${BRAND.name}</p><h1 style="font-size:24px;line-height:1.25;margin:0 0 16px">${esc(c.subject)}</h1>${c.body.map((b) => (typeof b === "string" ? `<p style="margin:0 0 16px">${esc(b)}</p>` : rows(b))).join("")}${c.action ? `<p style="margin:24px 0"><a href="${esc(c.action.url)}" style="display:inline-block;background:#ffc800;color:#111;font-weight:700;text-decoration:none;padding:13px 20px;border-radius:5px">${esc(c.action.label)}</a></p><p style="color:#555;font-size:14px;margin:0;word-break:break-all">Or open ${esc(c.action.url)}</p>` : ""}</div></body></html>`;
-  const text = [c.subject, ...c.body.map((b) => (typeof b === "string" ? b : b.map(([k, v]) => `${k}: ${v}`).join("\n"))), ...(c.action ? [`${c.action.label}: ${c.action.url}`] : [])].join("\n\n");
+  const html = `<!doctype html><html lang="en-AU"><body style="margin:0;background:#fff;color:#111;font:16px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif"><div style="max-width:560px;margin:0 auto;padding:32px 20px"><p style="font-weight:700;font-size:20px;margin:0 0 28px">${BRAND.name}</p><h1 style="font-size:24px;line-height:1.25;margin:0 0 16px">${esc(c.subject)}</h1>${c.body.map((b) => (typeof b === "string" ? `<p style="margin:0 0 16px">${esc(b)}</p>` : rows(b))).join("")}${c.action ? `<p style="margin:24px 0"><a href="${esc(c.action.url)}" style="display:inline-block;background:#ffc800;color:#111;font-weight:700;text-decoration:none;padding:13px 20px;border-radius:5px">${esc(c.action.label)}</a></p><p style="${small};word-break:break-all">Or open ${esc(c.action.url)}</p>` : ""}<div style="margin-top:36px;padding-top:16px;border-top:1px solid #d9d9d6">${c.foot ? `<p style="${small}">${esc(c.foot.text)} <a href="${esc(c.foot.link.url)}" style="color:#111">${esc(c.foot.link.label)}</a></p>` : ""}<p style="${small}">Sent by ${esc(sender())}</p></div></div></body></html>`;
+  const text = [c.subject, ...c.body.map((b) => (typeof b === "string" ? b : b.map(([k, v]) => `${k}: ${v}`).join("\n"))), ...(c.action ? [`${c.action.label}: ${c.action.url}`] : []), ...(c.foot ? [`${c.foot.text} ${c.foot.link.label}: ${c.foot.link.url}`] : []), `Sent by ${sender()}`].join("\n\n");
   return { html, text };
 }
 

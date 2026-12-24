@@ -6,7 +6,7 @@ import { moneyShort } from "@/lib/format";
 import { savedThings } from "@/server/account";
 import { requireUser } from "@/server/auth/viewer";
 import { DemoTag, Empty, Status } from "@/ui/bits";
-import { DesignCard, PRICES_NOTE } from "@/ui/design-card";
+import { DesignCard, PricesNote } from "@/ui/design-card";
 import { SaveButton } from "@/ui/save-button";
 import { AVAILABLE } from "@/ui/words";
 
@@ -26,7 +26,7 @@ async function Saved() {
       {designs.length > 0 && (
         <section className="mt-8" aria-labelledby="designs">
           <h2 id="designs" className="border-t-2 border-ink pt-4 text-xl">Designs</h2>
-          <p className="mt-1.5 text-sm text-ash">{PRICES_NOTE}</p>
+          <PricesNote items={designs} className="mt-1.5" />
           <ul className="mt-5 grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">{designs.map((d, i) => <li key={d.id} className="flex flex-col"><DesignCard d={d} className="flex-1" priority={i < 4} /><SaveButton kind="design" id={d.id} saved remove="Remove" className="mt-1 text-sm" /></li>)}</ul>
         </section>
       )}

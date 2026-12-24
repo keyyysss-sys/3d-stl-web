@@ -50,7 +50,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
         <h1 className="mt-1 text-3xl break-words">{fresh && o.status === "finding_maker" ? "Thank you. It is ordered." : o.title}</h1>
         {fresh && <p className="mt-2 text-lg">{o.title}. {emailLive() ? <>Your receipt is on its way to {o.email}.</> : "This test site does not send email. To come back, open this page’s address again in this browser."}</p>}
       </header>
-      {v.simulated && <Notice className="mb-6">This order was made with a simulated payment. No money was taken and nobody will really print it.</Notice>}
+      {v.simulated && o.placedAt && <Notice className="mb-6">This order was made with a simulated payment. No money was taken and nobody will really print it.</Notice>}
       {v.testMode && <Notice className="mb-6">This order was paid with a Stripe test card. No money was taken.</Notice>}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0">
@@ -58,12 +58,12 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
             <Now v={v} />
             {v.parcel.length > 0 && <p className="mt-6 border-t border-line pt-4 text-sm">In the same parcel: {v.parcel.map((x, i) => <span key={x.code}>{i > 0 && ", "}<Link href={`/orders/${x.code}`} className="link font-bold">{x.title}</Link> ({STATUS_LABEL[x.status].toLowerCase()})</span>)}.{o.status === "dispatched" && " Check each one when it arrives, and confirm it on its own page."}</p>}
           </section>
-          {!["awaiting_payment"].includes(o.status) && <Steps className="mt-9" steps={printSteps(o, v.events)} />}
+          {o.placedAt && <Steps className="mt-9" steps={printSteps(o, v.events)} />}
           {v.can.review && <Section title={`How did ${v.maker!.name} do?`}><ReviewForm code={o.code} /></Section>}
           {v.review && <Section title="Your review"><p><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></Section>}
-          <Section id="messages" title={v.maker ? `Messages with ${v.maker.name}` : "Messages"}>
+          {o.placedAt && <Section id="messages" title={v.maker ? `Messages with ${v.maker.name}` : "Messages"}>
             {v.threadId ? <Thread threadId={v.threadId} empty="Nothing yet. Ask about fit, finish or timing here, and it stays with your order." /> : <p className="text-ash">You can message the maker as soon as one accepts the job.</p>}
-          </Section>
+          </Section>}
           <Section title="What has happened">
             <ol className="border-t border-line">{v.events.map((e) => <li key={e.id} className="grid gap-x-6 border-b border-line py-3 text-sm sm:grid-cols-[9rem_1fr]"><time className="figures text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time><span>{e.message}</span></li>)}</ol>
           </Section>
@@ -79,11 +79,11 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
             ...(v.printer ? [["Printer", v.printer] as [string, ReactNode]] : []),
             ...(v.price.printSeconds ? [["Print time", duration(v.price.printSeconds)] as [string, ReactNode], ["Plastic", grams(v.price.grams)] as [string, ReactNode]] : []),
           ]} />}
-          <div className="mt-8"><Docket totalLabel={o.status === "awaiting_payment" ? "To pay" : "Paid"} lines={[{ label: "Printing", cents: v.price.itemsCents }, { label: o.delivery === "collect" ? "Collection" : "Delivery", cents: v.price.shippingCents, note: v.price.shippingLabel, zero: o.delivery === "ship" ? "Included" : undefined }]} totalCents={o.totalCents} foot={v.price.gstIncludedCents ? `Includes ${money(v.price.gstIncludedCents)} GST` : undefined} /></div>
+          <div className="mt-8"><Docket totalLabel={o.placedAt ? "Paid" : o.status === "awaiting_payment" ? "To pay" : "Not paid"} lines={[{ label: "Printing", cents: v.price.itemsCents }, { label: o.delivery === "collect" ? "Collection" : "Delivery", cents: v.price.shippingCents, note: v.price.shippingLabel, zero: o.delivery === "ship" ? "Included" : undefined }]} totalCents={o.totalCents} foot={v.price.gstIncludedCents ? `Includes ${money(v.price.gstIncludedCents)} GST` : undefined} /></div>
           {v.refunds.map((r) => <p key={r.id} className="mt-3 border-l-[6px] border-ink bg-road px-4 py-2.5 text-sm">{r.status === "succeeded" ? `Refunded ${money(r.amountCents)}.` : r.status === "declined" ? "Your refund request was not approved." : r.status === "requested" ? "Your problem report is with our team." : r.status === "failed" ? "The refund hit a problem and our team is on it." : `Refund of ${money(r.amountCents)} on its way. Banks usually take 5 to 10 days.`}{r.note && ` ${r.note}`}</p>)}
           {o.shipTo && <address className="mt-8 text-sm not-italic"><b>Posting to</b><br />{o.shipTo.name}<br />{o.shipTo.line1}{o.shipTo.line2 && <>, {o.shipTo.line2}</>}<br />{o.shipTo.suburb} {o.shipTo.state} {o.shipTo.postcode}</address>}
           <div className="mt-8 grid justify-items-start gap-1">
-            {v.can.again && <AgainButton code={o.code} />}
+            {v.can.again && o.placedAt && <AgainButton code={o.code} />}
             {v.can.cancel && <CancelButton code={o.code} total={money(v.cancelCents)} stays={v.cancelCents < o.totalCents ? `The ${money(o.totalCents - v.cancelCents)} postage stays with ${titles(v.parcel)}, still to be posted.` : undefined} />}
             {v.can.report && <ProblemForm code={o.code} />}
           </div>
@@ -106,7 +106,7 @@ function Now({ v }: { v: OrderView }) {
   // One maker has to be able to make everything in a parcel, so fewer prints are easier to place.
   const fewer = v.parcel.length > 0 && <p className="mt-2">It goes in one parcel with {titles(v.parcel)}, so one maker has to be able to print it all. If you cancel one of them, we ask again for the rest.</p>;
   switch (o.status) {
-    case "awaiting_payment": return say("Not paid yet", "This order starts once it is paid. If you closed the payment page, go back to the price and try again.");
+    case "awaiting_payment": return say("Not paid yet", "This order starts once it is paid. If you closed the payment page, you can go back to it from here.", <AgainButton code={o.code} label="Go back and pay" look="go" />);
     case "finding_maker": return say("Waiting for a maker to accept", v.asked
       ? <><p>We asked <b>{v.asked.name}</b> in {v.asked.suburb}, {v.asked.state}. They have until {when(v.asked.respondBy)} to answer. If they cannot take it, it goes to the next nearest maker{emailLive() ? " and we email you" : ", and this page says who"}.</p>{by && <p className="mt-2">{by}</p>}</>
       : `We are asking the nearest maker now. If they cannot take it, it goes to the next one${emailLive() ? " and we email you" : ", and this page says who"}.`);
@@ -118,7 +118,7 @@ function Now({ v }: { v: OrderView }) {
     case "dispatched": return say("On its way", <><p>{who} posted it{o.carrier && ` with ${o.carrier}`}.{o.arriveFrom && o.arriveTo && <> It should arrive <b>{dayRange(o.arriveFrom, o.arriveTo)}</b>.</>}</p>{o.trackingNumber && <p className="mt-2">Tracking number <b className="figures">{o.trackingNumber}</b>{o.trackingUrl && <>. <a className="link" href={o.trackingUrl} rel="noreferrer">Track the parcel</a></>}</p>}</>, v.can.confirm && <ReceivedButton code={o.code} label="It arrived and it is fine" />);
     case "delivered": return say("Check it over", <>If everything is right, say so and {who} is paid. If something is wrong, report it{v.checkBy && <> before <b>{when(v.checkBy)}</b></>} and they are not paid until it is sorted out.</>, v.can.confirm && <ReceivedButton code={o.code} label="Everything is fine" />);
     case "completed": return say("Finished", <>Thank you. {who} has been paid.{v.can.review && " A short review helps the next person choose."}</>);
-    case "cancelled": return say("Cancelled", <>This order will not be made. {v.refunds.some((r) => r.status === "succeeded") ? "Your money has been refunded." : v.refunds.length ? "Your refund is on its way." : "Nothing was charged."}</>);
+    case "cancelled": return !o.placedAt ? say("You did not finish ordering this", "Nothing was charged, and nobody is making it. Your settings are saved.", <AgainButton code={o.code} label="Carry on ordering" look="go" />) : say("Cancelled", <>This order will not be made. {v.refunds.some((r) => r.status === "succeeded") ? "Your money has been refunded." : v.refunds.length ? "Your refund is on its way." : "Nothing was charged."}</>);
     case "refunded": return say("Refunded", "Your money has been sent back to the card you paid with. Banks usually take 5 to 10 days to show it.");
     default: return say(o.title, "");
   }

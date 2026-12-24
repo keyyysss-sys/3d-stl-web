@@ -6,7 +6,7 @@ import { count, km, moneyShort } from "@/lib/format";
 import { getPlace } from "@/server/place";
 import { categories, designers, designs, makers, near, newServices } from "@/server/public";
 import { DemoTag, Rating } from "@/ui/bits";
-import { DesignCard, PRICES_NOTE } from "@/ui/design-card";
+import { DesignCard, PricesNote } from "@/ui/design-card";
 import { KnobDrawing } from "@/ui/drawing";
 import { UploadButton } from "@/ui/drop";
 import { MakerMap } from "@/ui/map";
@@ -85,7 +85,7 @@ async function Ready() {
     <section className="wrap pt-14 md:pt-20" aria-labelledby="ready">
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
         <h2 id="ready" className="text-3xl">Ready to print</h2>
-        <p className="max-w-sm text-sm text-ash">{PRICES_NOTE}</p>
+        <PricesNote items={items} className="max-w-sm" />
       </div>
       <div className="mt-8 grid grid-cols-2 gap-x-4 gap-y-9 md:gap-x-6 lg:grid-cols-4">
         <DesignCard d={first} big className="col-span-2 lg:row-span-2" sizes="(min-width: 66rem) 50vw, 100vw" />

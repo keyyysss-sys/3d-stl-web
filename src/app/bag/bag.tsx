@@ -8,7 +8,7 @@ import { changeQuote, pay, toggleBag } from "@/app/actions/shop";
 import { count, day, dayRange, money } from "@/lib/format";
 import type { QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, PageHead } from "@/ui/bits";
-import { Form, FormMessage, Submit, TextField } from "@/ui/form";
+import { Form, FormMessage, RemindTick, Submit, TextField } from "@/ui/form";
 import { SuburbField, suburbText } from "@/ui/suburb";
 import { plain } from "@/ui/words";
 
@@ -17,7 +17,7 @@ type Who = { name: string; email: string; line1: string; line2: string };
 type Parcel = { prints: QuoteView[]; timing: QuoteView["timing"] };
 
 /** Several prints, one payment. What one maker posts together shares one delivery, so the bag is laid out by parcel. */
-export function Bag({ parcels, stuck, payFor, who, mode }: { parcels: Parcel[]; stuck: QuoteView[]; /** In the order the total was worked out. */ payFor: string[]; who: Who; mode: "stripe" | "simulated" | "off" }) {
+export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Parcel[]; stuck: QuoteView[]; /** In the order the total was worked out. */ payFor: string[]; who: Who; mode: "stripe" | "simulated" | "off"; /** Emails really go out. */ emails: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -91,6 +91,7 @@ export function Bag({ parcels, stuck, payFor, who, mode }: { parcels: Parcel[]; 
               <input type="hidden" name="agreed" value={items + post} /><input type="hidden" name="ships" value={posted.length ? "1" : "0"} />
               <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} />
               <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={who.email} hint="For your receipt and tracking. No account needed." />
+              {emails && <RemindTick />}
               {posted.length > 0 && <><TextField label="Street address" name="line1" autoComplete="shipping address-line1" defaultValue={who.line1} /><TextField label="Unit or company" name="line2" autoComplete="shipping address-line2" defaultValue={who.line2} optional /><SuburbField label="Suburb" value={to} /></>}
               <div><Submit className="w-full" busy="Opening payment">{`Pay ${money(items + post)}`}</Submit><FormMessage /><p className="mt-3 text-sm text-ash">{mode === "simulated" ? "Test site. No card is asked for and no money moves." : "You pay on Stripe’s secure page. Each maker is paid after your print arrives."}</p></div>
             </Form>

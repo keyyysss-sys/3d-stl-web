@@ -43,6 +43,9 @@ async function canRead(viewer: Reader, file: FileRow): Promise<boolean> {
       select 1 from design_request_files rf join design_requests r on r.id = rf.request_id join request_invites i on i.request_id = rf.request_id join designers d on d.id = i.designer_id
         where rf.file_id = ${file.id} and d.user_id = ${u} and i.declined_at is null and (r.status = 'open' or exists (select 1 from projects p where p.request_id = r.id and p.designer_id = d.id))
       union all
+      -- somebody who ordered a print of their own file
+      select 1 from orders o join quotes q on q.id = o.quote_id where q.model_file_id = ${file.id} and q.design_id is null and o.user_id = ${u}
+      union all
       -- either side of a design project
       select 1 from project_deliveries pd join projects p on p.id = pd.project_id join design_requests r on r.id = p.request_id join designers d on d.id = p.designer_id
         where pd.file_id = ${file.id} and (r.user_id = ${u} or d.user_id = ${u})
@@ -55,8 +58,15 @@ async function canRead(viewer: Reader, file: FileRow): Promise<boolean> {
     if (mine) return true;
   }
 
-  // Customers without an account: files on their own brief, project or conversation, by browser or by emailed link.
+  // A price somebody is looking at. Only their own upload, their own project or an order of theirs can start one, apart from
+  // listed designs, whose files have their own rule above.
+  const { rows: [priced] } = await db.execute(sql`select 1 from quotes q where q.model_file_id = ${file.id} and q.design_id is null and (q.visitor_id = ${viewer.visitorId ?? null} or q.user_id = ${u ?? null}::uuid) limit 1`);
+  if (priced) return true;
+
+  // Customers without an account: files on their own order, brief, project or conversation, by browser or by emailed link.
   const { rows: subjects } = await db.execute<{ code: string; visitor_id: string; access_token_hash: string }>(sql`
+    select o.code, o.visitor_id, o.access_token_hash from orders o join quotes q on q.id = o.quote_id where q.model_file_id = ${file.id} and q.design_id is null
+    union all
     select r.code, r.visitor_id, r.access_token_hash from project_deliveries pd join projects p on p.id = pd.project_id join design_requests r on r.id = p.request_id where pd.file_id = ${file.id}
     union all
     select r.code, r.visitor_id, r.access_token_hash from design_request_files rf join design_requests r on r.id = rf.request_id where rf.file_id = ${file.id}

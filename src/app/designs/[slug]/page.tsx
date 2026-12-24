@@ -9,7 +9,7 @@ import { getViewer } from "@/server/auth/viewer";
 import { design, designs } from "@/server/public";
 import { isSaved } from "@/server/saved";
 import { Prose, Specs } from "@/ui/bits";
-import { DesignCard, fitOf, pictureOf } from "@/ui/design-card";
+import { deliveryNote, DesignCard, fitOf, pictureOf } from "@/ui/design-card";
 import { PrintButton } from "@/ui/print-button";
 import { ReportForm } from "@/ui/report-form";
 import { SaveButton } from "@/ui/save-button";
@@ -49,7 +49,7 @@ async function Listing({ params }: { params: Props["params"] }) {
               {printable ? (
                 <>
                   {d.from ? <p className="figures flex items-baseline justify-between gap-4"><span>From</span><span className="text-3xl font-extrabold tracking-tight">{moneyShort(d.from.cents)}</span></p> : <p className="text-lg font-bold">Priced on the next page</p>}
-                  <p className="mt-1.5 mb-5 text-sm text-ash">{d.from ? "One print, before delivery. " : ""}Next you see the maker, the material and the full price with delivery.</p>
+                  <p className="mt-1.5 mb-5 text-sm text-ash">{d.from ? `The cheapest maker’s price for one. ${deliveryNote([d.from])} Next you choose the maker and see the full price.` : "Next you see the maker, the material and the full price with delivery."}</p>
                   <PrintButton designId={d.id} />
                 </>
               ) : (

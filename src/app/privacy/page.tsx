@@ -37,7 +37,7 @@ async function Policy() {
   const items: Clause[] = [
     { id: "collect", title: "What we collect, and why", body: <Rows rows={[
       ["When you make an account", "Your name, your email and a password. The password is stored scrambled, so nobody here can read it."],
-      ["When you order", "Your name, email and delivery address. We need them to make your part, send it and tell you how it is going."],
+      ["When you order", "Your name, email and delivery address. We need them to make your part, send it and tell you how it is going. If you tick a box at the payment step, we also send one reminder when you do not finish. Every reminder has a link that stops them."],
       ["When you look for somebody near you", "Your suburb. If you press “Use my location”, your browser sends us a position rounded to about a kilometre, and we keep only the suburb it falls in."],
       ["When you upload or write something", "Your 3D files and photos, and what you put in briefs, messages, reviews and problem reports."],
       ["When you work with us", "Makers give us a street address, their printers and their prices. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. An ABN is optional."],

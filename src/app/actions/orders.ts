@@ -2,9 +2,9 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { attempt, f, read, type State } from "@/server/action";
-import { getViewer } from "@/server/auth/viewer";
+import { clientIp, getViewer } from "@/server/auth/viewer";
 import { db, schema } from "@/server/db";
 import { Refused } from "@/server/errors";
 import { limit } from "@/server/limits";
@@ -12,7 +12,8 @@ import { sendMessage } from "@/server/messages/service";
 import { getOrderFor } from "@/server/orders/core";
 import { cancelOrder, confirmReceived, DESIGN_PROBLEMS, keepWaiting, PROBLEMS, reportProblem } from "@/server/orders/customer";
 import { getPlace } from "@/server/place";
-import { createQuote, updateQuote } from "@/server/quotes/service";
+import { pickUp, stopReminding } from "@/server/orders/unfinished";
+import { repeatQuote } from "@/server/quotes/service";
 import { leaveReview, reportContent } from "@/server/reviews/service";
 import { track } from "@/server/track";
 
@@ -73,14 +74,28 @@ export async function orderAgain(_: State, form: FormData): Promise<State> {
     const { v, order } = await mine(form);
     const [q] = order.quoteId ? await db.select().from(schema.quotes).where(eq(schema.quotes.id, order.quoteId)) : [];
     if (!q) throw new Refused("This order cannot be repeated.");
-    const [listed] = q.designId ? await db.select({ id: schema.designs.id }).from(schema.designs).where(and(eq(schema.designs.id, q.designId), eq(schema.designs.status, "published"))) : [];
-    const from = q.projectId ? { projectId: q.projectId } : listed ? { designId: listed.id } : { fileId: q.modelFileId };
-    const id = await createQuote(v, from, await getPlace());
-    await updateQuote(v, id, {
-      quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery,
-      ...(q.destLat !== null && q.destLng !== null && { destination: { suburb: q.destSuburb!, state: q.destState!, postcode: q.destPostcode!, lat: q.destLat, lng: q.destLng, precision: q.destPrecision ?? "locality" } }),
-    });
+    const id = await repeatQuote(v, q, await getPlace());
     await track(v.visitorId, "print_design", "none", id);
     redirect(`/quote/${id}`);
+  });
+}
+
+const fromEmail = (form: FormData) => read(form, { id: f.id("This link is missing a piece."), key: f.text("the link", 64) });
+
+/** From the link in a reminder: back to the prints, on whichever device this is. */
+export async function carryOn(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = fromEmail(form), v = await getViewer();
+    await limit(`carry-on:${v.visitorId ?? v.userId}`, 20, 3600);
+    redirect(await pickUp(v, i.id, i.key, await getPlace()));
+  });
+}
+
+export async function stopReminders(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = fromEmail(form);
+    await limit(`stop-reminders:${await clientIp()}`, 60, 3600);
+    await stopReminding(i.id, i.key);
+    refresh();
   });
 }

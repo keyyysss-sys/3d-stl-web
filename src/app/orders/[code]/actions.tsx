@@ -12,8 +12,8 @@ export function ReceivedButton({ code, label }: { code: string; label: string })
 export function WaitButton({ code }: { code: string }) {
   return <Form action={wait} quiet><Code code={code} /><Submit busy="Saving">Wait for a maker</Submit><FormMessage /></Form>;
 }
-export function AgainButton({ code, label = "Order this again" }: { code: string; label?: string }) {
-  return <Form action={orderAgain} quiet><Code code={code} /><Submit look="quiet" className="text-sm" busy="Pricing">{label}</Submit><FormMessage /></Form>;
+export function AgainButton({ code, label = "Order this again", look = "quiet" }: { code: string; label?: string; look?: "quiet" | "go" }) {
+  return <Form action={orderAgain} quiet><Code code={code} /><Submit look={look} className={look === "quiet" ? "text-sm" : undefined} busy="Pricing">{label}</Submit><FormMessage /></Form>;
 }
 export function CancelButton({ code, total, stays }: { code: string; total: string; /** What does not come back, and why. */ stays?: string }) {
   const [sure, setSure] = useState(false);

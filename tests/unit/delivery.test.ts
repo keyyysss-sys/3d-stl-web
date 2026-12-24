@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addWorkdays, arrivalWindow, dispatchDay, isHoliday, localClock, type MakerHours } from "@/server/delivery/calendar";
+import { addWorkdays, arrivalWindow, dispatchDay, isHoliday, localClock, readyDay, type MakerHours } from "@/server/delivery/calendar";
 import { PACKING, parcelFor } from "@/server/delivery/parcel";
 
 const maker: MakerHours = { state: "VIC", workdays: [1, 2, 3, 4, 5], cutoffHour: 12, handlingDays: 1, dailyPrintHours: 10 };
@@ -53,6 +53,15 @@ describe("dispatch dates", () => {
 
   it("uses a maker's own production time for hand-priced work", () => {
     expect(dispatchDay(tueMorning, maker, { productionDays: 5 })).toEqual({ day: "2027-02-09", productionDays: 5 });
+  });
+
+  it("waits for the slowest print in a parcel, and only makes prints on the same printer queue up", () => {
+    const six = { queueHours: 0, printSeconds: 6 * 3600 };
+    // Twelve hours on one printer is two of this maker's ten-hour days. Side by side it is one.
+    expect(readyDay(tueMorning, maker, [{ printerId: "a", ...six }, { printerId: "a", ...six }])).toMatchObject({ day: "2027-02-04", productionDays: 2 });
+    expect(readyDay(tueMorning, maker, [{ printerId: "a", ...six }, { printerId: "b", ...six }])).toMatchObject({ day: "2027-02-03", productionDays: 1 });
+    // The busier printer decides: 31 hours is Tuesday to Friday, and Monday packs.
+    expect(readyDay(tueMorning, maker, [{ printerId: "a", ...six }, { printerId: "b", ...six, queueHours: 25 }])).toMatchObject({ day: "2027-02-08", productionDays: 4, queueHours: 25 });
   });
 });
 
