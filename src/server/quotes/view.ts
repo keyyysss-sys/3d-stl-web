@@ -1,0 +1,113 @@
+import { and, desc, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { db, schema } from "../db";
+import type { PriceBreakdown, Timing } from "../db/schema";
+import type { Viewer } from "../files/service";
+import { findPrinters, materialAvailability, type Candidate } from "../matching/query";
+import { destOf, getQuote, offerFrom, ratesFor, sizeOf, sliceFor, type Quote } from "./service";
+
+export type PrinterCard = {
+  printerId: string; model: string; nickname: string; usable: [number, number, number];
+  makerName: string; makerSlug: string; suburb: string; state: string; distanceKm: number | null; ratingSum: number; ratingCount: number; isDemo: boolean;
+  offersShipping: boolean; offersCollection: boolean; queueHours: number; limitations: string;
+  /** Null while the slicer is still working out this printer's price. */
+  offer: { itemsCents: number; shippingCents: number; totalCents: number; shippingLabel: string; dispatchBy: string; arriveFrom: string | null; arriveTo: string | null; printSeconds: number } | null;
+};
+export type DeliveryChoice = { id: string; method: "ship" | "collect"; label: string; priceCents: number; transit: { min: number; max: number } | null; source: string };
+/** The customer's side of a price. What the maker earns and what we keep stay on the server. */
+export type CustomerPrice = Omit<PriceBreakdown, "platformFeeCents" | "earningsCents">;
+
+export type QuoteView = {
+  id: string; status: Quote["status"]; basis: Quote["basis"]; title: string; problem: string | null; expired: boolean; expiresAt: string; inBag: boolean; orderCode: string | null;
+  quantity: number; materialId: string; colour: string | null; quality: Quote["quality"]; strength: Quote["strength"]; supports: boolean; delivery: Quote["delivery"]; shippingId: string | null; pinned: boolean;
+  destination: { suburb: string; state: string; postcode: string } | null;
+  price: CustomerPrice | null; timing: Timing | null;
+  part: { size: [number, number, number]; volumeCm3: number; meshId: string | null; issues: { severity: string; message: string }[]; pieces: number } | null;
+  origin: { kind: "upload" } | { kind: "design"; slug: string; imagePath: string | null; imageFileId: string | null; creator: string; licence: string } | { kind: "project"; code: string };
+  printer: PrinterCard | null; others: PrinterCard[]; deliveries: DeliveryChoice[];
+  materials: { id: string; name: string; goodFor: string; watchOut: string; makers: number; why: string | null }[];
+  colours: { name: string; hex: string }[];
+  slicer: { version: string; machine: string; process: string; filament: string; layers: number } | null;
+  hand: { id: string; maker: string; suburb: string; state: string; itemsCents: number; shippingCents: number; productionDays: number; note: string }[]; handAsked: number;
+};
+
+const card = (c: Candidate, offer: PrinterCard["offer"]): PrinterCard => ({
+  printerId: c.printerId, model: c.modelName, nickname: c.printerName, usable: c.usable, makerName: c.makerName, makerSlug: c.makerSlug, suburb: c.suburb, state: c.state, distanceKm: c.distanceKm,
+  ratingSum: c.ratingSum, ratingCount: c.ratingCount, isDemo: c.isDemo, offersShipping: c.offersShipping, offersCollection: c.offersCollection, queueHours: Math.round(c.queueHours * 10) / 10, limitations: c.limitations, offer,
+});
+
+/**
+ * Everything the quote page shows. Other printers are priced with their own slicer run, not by scaling this
+ * one, so comparing them is fair. Runs that do not exist yet are queued and appear on a later refresh.
+ */
+export async function quoteView(viewer: Viewer, id: string, others = 5): Promise<QuoteView> {
+  const q = await getQuote(viewer, id);
+  const [[a], design, project, materials, slicer, hand, order] = await Promise.all([
+    db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId)),
+    q.designId ? db.select({ slug: schema.designs.slug, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
+    q.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, q.projectId)) : [],
+    db.select().from(schema.materials).orderBy(schema.materials.position),
+    q.sliceId ? slicerFacts(q.sliceId) : null,
+    db.select({ id: schema.manualQuotes.id, itemsCents: schema.manualQuotes.itemsCents, shippingCents: schema.manualQuotes.shippingCents, productionDays: schema.manualQuotes.productionDays, note: schema.manualQuotes.note, answeredAt: schema.manualQuotes.answeredAt, declinedAt: schema.manualQuotes.declinedAt, maker: schema.makers.displayName, suburb: schema.makers.suburb, state: schema.makers.state })
+      .from(schema.manualQuotes).innerJoin(schema.printers, eq(schema.printers.id, schema.manualQuotes.printerId)).innerJoin(schema.makers, eq(schema.makers.id, schema.printers.makerId)).where(eq(schema.manualQuotes.quoteId, q.id)),
+    q.status === "ordered" ? db.select({ code: schema.orders.code }).from(schema.orders).where(eq(schema.orders.quoteId, q.id)).orderBy(desc(schema.orders.createdAt)).limit(1) : [],
+  ]);
+  const ready = a?.status === "ready", size = ready ? sizeOf(a) : null, dest = destOf(q);
+  const need = size && { size, materialId: q.materialId, autoOrient: q.autoOrient };
+  const open = need && !["ordered", "expired"].includes(q.status);
+
+  let mine: PrinterCard | null = null, rest: PrinterCard[] = [], colours: QuoteView["colours"] = [], deliveries: DeliveryChoice[] = [], able = new Map<string, { count: number; why: string | null }>();
+  if (open) {
+    const base = { need, from: dest, excludeUserId: q.userId };
+    const [near, same, made] = await Promise.all([
+      findPrinters({ ...base, method: q.delivery, limit: others + 1 }),
+      q.printerId ? findPrinters({ ...base, printerId: q.printerId, ignoreCapacity: true, limit: 1 }) : [],
+      materialAvailability({ size, autoOrient: q.autoOrient }, q.delivery, q.userId),
+    ]);
+    able = made;
+    const list = [...same, ...near.filter((c) => c.printerId !== q.printerId)].slice(0, others + 1);
+    const rates = await ratesFor(list.map((c) => c.makerId));
+    const priced = await Promise.all(list.map(async (c) => {
+      const slice = q.basis === "manual" ? null : await sliceFor(db, q, a, c);
+      if (slice?.status === "failed") return null;
+      const o = slice?.status === "done" ? await offerFrom({ candidate: c, slice, size, quantity: q.quantity, method: q.delivery, shippingId: c.printerId === q.printerId ? q.shippingRateId : null, dest, rates: rates.get(c.makerId) ?? [] }) : null;
+      if (slice?.status === "done" && !o) return null;
+      return { c, o, card: card(c, o && { itemsCents: o.price.itemsCents, shippingCents: o.price.shippingCents, totalCents: o.price.totalCents, shippingLabel: o.price.shippingLabel, dispatchBy: o.timing.dispatchBy, arriveFrom: o.timing.arriveFrom, arriveTo: o.timing.arriveTo, printSeconds: o.price.printSeconds }) };
+    }));
+    const me = priced.find((p) => p?.c.printerId === q.printerId);
+    mine = me?.card ?? null;
+    colours = me?.c.colours ?? [];
+    deliveries = me?.o?.options.map(({ id: k, method, label, priceCents, transit, source }) => ({ id: k, method, label, priceCents, transit, source })) ?? [];
+    rest = priced.filter((p) => !!p && p.c.printerId !== q.printerId).map((p) => p!.card);
+  }
+  const { platformFeeCents: _f, earningsCents: _e, ...price } = q.price ?? ({} as PriceBreakdown);
+  return {
+    id: q.id, status: q.status, basis: q.basis, title: q.title, problem: q.problem, expired: q.expiresAt < new Date(), expiresAt: q.expiresAt.toISOString(), inBag: !!q.baggedAt, orderCode: order[0]?.code ?? null,
+    quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery, shippingId: q.shippingRateId, pinned: q.printerPinned,
+    destination: dest && { suburb: dest.suburb, state: dest.state, postcode: dest.postcode },
+    price: q.price ? price : null, timing: q.timing,
+    part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: a.meshFileId, issues: a.issues.map(({ severity, message }) => ({ severity, message })), pieces: a.shells ?? 1 } : null,
+    origin: design[0] ? { kind: "design", ...design[0] } : project[0] ? { kind: "project", code: project[0].code } : { kind: "upload" },
+    printer: mine, others: rest, deliveries, colours,
+    materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: able.get(m.id)?.count ?? 0, why: able.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
+    slicer, handAsked: hand.filter((h) => !h.declinedAt).length,
+    hand: hand.filter((h) => h.answeredAt && !h.declinedAt).map((h) => ({ id: h.id, maker: h.maker, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note })),
+  };
+}
+
+async function slicerFacts(sliceId: string): Promise<QuoteView["slicer"]> {
+  const S = schema.slices, P = schema.slicerProfiles;
+  const [s] = await db.select().from(S).where(eq(S.id, sliceId));
+  if (!s?.slicerVersion) return null;
+  const names = await db.select({ id: P.id, name: P.name }).from(P).where(or(eq(P.id, s.machineProfileId), eq(P.id, s.processProfileId), eq(P.id, s.filamentProfileId)));
+  const name = (id: string) => names.find((n) => n.id === id)?.name ?? "";
+  return { version: s.slicerVersion, machine: name(s.machineProfileId), process: name(s.processProfileId), filament: name(s.filamentProfileId), layers: s.layers ?? 0 };
+}
+
+/** The last address this person had something posted to, so ordering again needs no typing. */
+export async function lastDelivery(viewer: Viewer) {
+  const O = schema.orders;
+  const who = or(viewer.userId ? eq(O.userId, viewer.userId) : undefined, viewer.visitorId ? and(eq(O.visitorId, viewer.visitorId), isNull(O.userId)) : undefined);
+  if (!viewer.userId && !viewer.visitorId) return null;
+  const [o] = await db.select({ shipTo: O.shipTo, email: O.email, name: O.customerName }).from(O).where(and(who, isNotNull(O.shipTo), isNotNull(O.placedAt))).orderBy(desc(O.createdAt)).limit(1);
+  return o ?? null;
+}

@@ -1,0 +1,56 @@
+import { sql } from "drizzle-orm";
+import { db } from "../db";
+import { demoVisible } from "../matching/query";
+import { priceSliced } from "../quotes/pricing";
+import { ensureSlice } from "../slicing/service";
+
+export type FromPrice = { cents: number; grams: number; printSeconds: number; makers: number };
+
+const live = () => sql`m.status = 'active' and m.paused_at is null and p.status = 'active' and p.verification = 'verified' ${demoVisible() ? sql`` : sql`and not m.is_demo`}`;
+
+/**
+ * The lowest price a maker taking orders right now would charge for one, before delivery. Worked out from
+ * finished slicer runs and makers' own rates, so a design nobody can print yet has no price rather than a guess.
+ */
+export async function fromPrices(designIds: string[]): Promise<Record<string, FromPrice>> {
+  if (!designIds.length) return {};
+  const { rows } = await db.execute<Record<"id" | "maker_id", string> & Record<"grams" | "seconds" | "hourly" | "setup" | "minimum" | "per_kg", number>>(sql`
+    select d.id, m.id as maker_id, s.filament_grams as grams, s.print_seconds as seconds, p.hourly_rate_cents as hourly, p.setup_fee_cents as setup, p.minimum_job_cents as minimum, pm.price_per_kg_cents as per_kg
+    from designs d
+    join model_analyses a on a.file_id = d.model_file_id
+    join slices s on s.mesh_file_id = a.mesh_file_id and s.status = 'done' and s.strength = d.default_strength and s.supports = d.needs_supports and not s.auto_orient
+    join slicer_profiles mp on mp.id = s.machine_profile_id and mp.is_current
+    join slicer_profiles pp on pp.id = s.process_profile_id and pp.is_current and pp.quality = 'standard'
+    join slicer_profiles fp on fp.id = s.filament_profile_id and fp.is_current and fp.material_id = coalesce(d.default_material_id, 'pla')
+    join printers p on p.model_id = mp.model_id join makers m on m.id = p.maker_id
+    join printer_materials pm on pm.printer_id = p.id and pm.material_id = fp.material_id and pm.in_stock
+    where ${live()} and d.id in (${sql.join(designIds.map((i) => sql`${i}::uuid`), sql`, `)})`);
+  const out: Record<string, FromPrice> = {};
+  for (const [id, offers] of Map.groupBy(rows, (r) => r.id)) {
+    const priced = offers.map((r) => ({
+      maker: r.maker_id, grams: Number(r.grams), printSeconds: Number(r.seconds),
+      cents: priceSliced({ grams: Number(r.grams), printSeconds: Number(r.seconds), quantity: 1, rates: { hourlyRateCents: Number(r.hourly), setupFeeCents: Number(r.setup), minimumJobCents: Number(r.minimum), pricePerKgCents: Number(r.per_kg) }, shipping: { priceCents: 0, label: "", source: "collect" }, feeBps: 0, gstRegistered: false }).itemsCents,
+    }));
+    const best = priced.reduce((a, b) => (b.cents < a.cents ? b : a));
+    out[id] = { cents: best.cents, grams: best.grams, printSeconds: best.printSeconds, makers: new Set(priced.map((x) => x.maker)).size };
+  }
+  return out;
+}
+
+/** Slices published designs ahead of time for every printer model a live maker runs, so prices show at once. */
+export async function sliceAhead(limit = 40): Promise<number> {
+  const { rows } = await db.execute<{ mesh: string; model: string; material: string; strength: "display" | "everyday" | "strong"; supports: boolean }>(sql`
+    select distinct a.mesh_file_id as mesh, p.model_id as model, coalesce(d.default_material_id, 'pla') as material, d.default_strength as strength, d.needs_supports as supports
+    from designs d join licences l on l.id = d.licence_id and l.allows_paid_printing
+    join model_analyses a on a.file_id = d.model_file_id and a.status = 'ready' and a.mesh_file_id is not null
+    join printer_materials pm on pm.material_id = coalesce(d.default_material_id, 'pla') and pm.in_stock
+    join printers p on p.id = pm.printer_id join makers m on m.id = p.maker_id join printer_models md on md.id = p.model_id
+    join slicer_profiles mp on mp.model_id = p.model_id and mp.kind = 'machine' and mp.is_current
+    where ${live()} and d.status = 'published' and a.size_z <= md.usable_z and not exists (
+      select 1 from slices s join slicer_profiles sp on sp.id = s.process_profile_id and sp.quality = 'standard' and sp.is_current join slicer_profiles sf on sf.id = s.filament_profile_id and sf.is_current and sf.material_id = coalesce(d.default_material_id, 'pla')
+      where s.mesh_file_id = a.mesh_file_id and s.machine_profile_id = mp.id and s.strength = d.default_strength and s.supports = d.needs_supports and not s.auto_orient)
+    limit ${limit}`);
+  let queued = 0;
+  for (const r of rows) if (await ensureSlice(db, { meshFileId: r.mesh, modelId: r.model, materialId: r.material, quality: "standard", strength: r.strength, supports: r.supports, autoOrient: false })) queued++;
+  return queued;
+}

@@ -814,6 +814,8 @@ export const quotes = pgTable(
     price: jsonb("price").$type<PriceBreakdown>(),
     timing: jsonb("timing").$type<Timing>(),
     problem: text("problem"),
+    /** Set while the quote is in the customer's bag. Kept in the database so a bag survives closing the browser and signing in. */
+    baggedAt: at("bagged_at"),
     expiresAt: at("expires_at").notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

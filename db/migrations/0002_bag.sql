@@ -1,0 +1,1 @@
+ALTER TABLE "quotes" ADD COLUMN "bagged_at" timestamp with time zone;
