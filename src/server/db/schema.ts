@@ -695,6 +695,8 @@ export const designs = pgTable(
     sourceId: text("source_id").notNull().references(() => designSources.id, { onDelete: "restrict" }),
     /** Identifier in the source system, for idempotent sync. */
     sourceRef: text("source_ref").notNull(),
+    /** Upstream version this row reflects, so an unchanged item is skipped on the next sync. */
+    sourceRevision: text("source_revision"),
     sourceUrl: text("source_url"),
     status: designStatus("status").notNull().default("draft"),
     title: text("title").notNull(),
@@ -953,8 +955,8 @@ export const orders = pgTable(
     title: text("title").notNull(),
     /** sha256 of the token in the guest link. The token itself is only ever emailed. */
     accessTokenHash: text("access_token_hash").notNull(),
-    quoteId: uuid("quote_id").unique().references(() => quotes.id, { onDelete: "restrict" }),
-    projectId: uuid("project_id").unique().references((): AnyPgColumn => projects.id, { onDelete: "restrict" }),
+    quoteId: uuid("quote_id").references(() => quotes.id, { onDelete: "restrict" }),
+    projectId: uuid("project_id").references((): AnyPgColumn => projects.id, { onDelete: "restrict" }),
     makerId: uuid("maker_id").references(() => makers.id, { onDelete: "restrict" }),
     printerId: uuid("printer_id").references(() => printers.id, { onDelete: "restrict" }),
     designerId: uuid("designer_id").references(() => designers.id, { onDelete: "restrict" }),
@@ -979,6 +981,9 @@ export const orders = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    // Backing out of the payment page cancels the order, and the same quote can then be tried again.
+    uniqueIndex("orders_one_live_per_quote").on(t.quoteId).where(sql`${t.status} <> 'cancelled'`),
+    uniqueIndex("orders_one_live_per_project").on(t.projectId).where(sql`${t.status} <> 'cancelled'`),
     index("orders_checkout_idx").on(t.checkoutId),
     index("orders_user_idx").on(t.userId, t.createdAt),
     index("orders_email_idx").on(sql`lower(${t.email})`),

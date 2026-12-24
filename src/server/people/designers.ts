@@ -1,0 +1,91 @@
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { db, schema } from "../db";
+import type { State } from "../delivery/calendar";
+import { Refused } from "../errors";
+import { getFile, ownsFile } from "../files/service";
+import { freeSlug } from "./makers";
+
+const { designers: D, designerSpecialisations: DS, designerServices: SV, portfolioItems: PI } = schema;
+export type Designer = typeof D.$inferSelect;
+export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headline" | "bio" | "yearsExperience" | "software" | "hourlyRateCents" | "minimumProjectCents" | "availability" | "suburb" | "state" | "postcode" | "links"> & { specialisationIds: string[] };
+
+/** Only plain web links, so a profile cannot carry a script or a tracking scheme. */
+export function cleanLinks(links: { label: string; url: string }[]) {
+  return links.filter((l) => l.url.trim()).map((l) => {
+    const u = URL.parse(l.url.trim());
+    if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) throw new Refused(`${l.url} is not a web address. It should start with https://`);
+    return { label: l.label.trim().slice(0, 40) || u.hostname.replace(/^www\./, ""), url: u.toString() };
+  }).slice(0, 6);
+}
+
+export async function saveDesignerProfile(userId: string, i: DesignerProfile): Promise<Designer> {
+  if (!i.specialisationIds.length) throw new Refused("Choose at least one thing you do.");
+  const { specialisationIds, ...rest } = i;
+  const values = { ...rest, links: cleanLinks(i.links) };
+  return db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(D).where(eq(D.userId, userId));
+    const [d] = existing ? await tx.update(D).set(values).where(eq(D.id, existing.id)).returning() : await tx.insert(D).values({ ...values, userId, slug: await freeSlug(D, i.displayName, tx) }).returning();
+    await tx.delete(DS).where(eq(DS.designerId, d.id));
+    await tx.insert(DS).values([...new Set(specialisationIds)].map((specialisationId) => ({ designerId: d.id, specialisationId })));
+    return d;
+  });
+}
+
+async function own(userId: string): Promise<Designer> {
+  const [d] = await db.select().from(D).where(eq(D.userId, userId));
+  if (!d) throw new Refused("Fill in your designer profile first.");
+  return d;
+}
+
+export async function saveService(userId: string, id: string | null, i: { title: string; description: string; pricing: "fixed" | "hourly"; priceCents: number; deliveryDays: number }): Promise<void> {
+  const d = await own(userId);
+  if (id) await db.update(SV).set(i).where(and(eq(SV.id, id), eq(SV.designerId, d.id)));
+  else await db.insert(SV).values({ ...i, designerId: d.id });
+}
+export async function removeService(userId: string, id: string): Promise<void> {
+  await db.update(SV).set({ active: false }).where(and(eq(SV.id, id), eq(SV.designerId, (await own(userId)).id)));
+}
+
+export async function addPortfolioItem(userId: string, i: { title: string; description: string; imageFileId: string | null; externalUrl: string | null }): Promise<void> {
+  const d = await own(userId);
+  if (!i.imageFileId && !i.externalUrl) throw new Refused("Add a picture or a link.");
+  if (i.imageFileId) {
+    const f = await getFile(i.imageFileId);
+    if (!f || f.purpose !== "portfolio" || f.status !== "stored" || !ownsFile(f, { userId, visitorId: null })) throw new Refused("That picture did not finish uploading. Please add it again.");
+    await db.update(schema.files).set({ isPublic: true }).where(eq(schema.files.id, f.id));
+  }
+  const externalUrl = i.externalUrl ? cleanLinks([{ label: "", url: i.externalUrl }])[0].url : null;
+  await db.insert(PI).values({ ...i, externalUrl, designerId: d.id, position: sql`(select coalesce(max(position), 0) + 1 from portfolio_items where designer_id = ${d.id})` });
+}
+export async function removePortfolioItem(userId: string, id: string): Promise<void> {
+  await db.delete(PI).where(and(eq(PI.id, id), eq(PI.designerId, (await own(userId)).id)));
+}
+
+export async function submitDesigner(userId: string): Promise<void> {
+  const d = await own(userId);
+  if (d.status === "draft") await db.update(D).set({ status: "pending_review" }).where(eq(D.id, d.id));
+}
+export async function setDesignerPaused(userId: string, paused: boolean): Promise<void> {
+  await db.update(D).set({ pausedAt: paused ? new Date() : null }).where(eq(D.id, (await own(userId)).id));
+}
+
+export async function detailsOf(designerIds: string[]) {
+  if (!designerIds.length) return { specs: [], services: [], portfolio: [] };
+  const [specs, services, portfolio] = await Promise.all([
+    db.select({ designerId: DS.designerId, id: schema.specialisations.id, name: schema.specialisations.name }).from(DS).innerJoin(schema.specialisations, eq(schema.specialisations.id, DS.specialisationId)).where(inArray(DS.designerId, designerIds)).orderBy(schema.specialisations.position),
+    db.select().from(SV).where(and(inArray(SV.designerId, designerIds), eq(SV.active, true))).orderBy(SV.priceCents),
+    db.select().from(PI).where(inArray(PI.designerId, designerIds)).orderBy(PI.position),
+  ]);
+  return { specs, services, portfolio };
+}
+
+/** Designers taking work. Ranked by fit first, then by availability, then by earned reviews. */
+export async function listDesigners(f: { specialisationId?: string | null; state?: State | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
+  const rows = await db.select().from(D).where(and(
+    eq(D.status, "active"), isNull(D.pausedAt), f.includeDemo ? undefined : eq(D.isDemo, false), f.state ? eq(D.state, f.state) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
+    f.specialisationId ? sql`exists (select 1 from designer_specialisations ds where ds.designer_id = ${D.id} and ds.specialisation_id = ${f.specialisationId})` : undefined,
+  )).orderBy(sql`${D.availability}`, sql`case when ${D.ratingCount} > 0 then ${D.ratingSum}::float8 / ${D.ratingCount} else 0 end desc`, D.createdAt).limit(f.limit ?? 40);
+  const { specs, services, portfolio } = await detailsOf(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, specs: specs.filter((s) => s.designerId === r.id), services: services.filter((s) => s.designerId === r.id), portfolio: portfolio.filter((p) => p.designerId === r.id) }));
+}
+export type ListedDesigner = Awaited<ReturnType<typeof listDesigners>>[number];

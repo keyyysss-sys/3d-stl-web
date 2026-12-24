@@ -1,0 +1,118 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { POLICY } from "../../config";
+import { humanCode, uuidv7 } from "../../lib/ids";
+import { db, schema, type Conn } from "../db";
+import type { ShipTo } from "../db/schema";
+import type { State } from "../delivery/calendar";
+import { Refused } from "../errors";
+import type { Viewer } from "../files/service";
+import { geocode } from "../geo";
+import { payments, type Line } from "../payments/driver";
+import { getQuote, refreshQuote, type Quote } from "../quotes/service";
+import { day } from "../../lib/format";
+import { hashToken, move, O, orderToken, site, type Order } from "./core";
+
+export type Contact = { name: string; email: string; phone?: string | null };
+
+/** The total moved between the page the customer saw and the moment they pressed pay. */
+export class PriceChanged extends Refused {
+  constructor(public totalCents: number) {
+    super("The total has changed since you opened this page. Please check it and confirm again.", 409);
+  }
+}
+
+export const PAYMENTS_OFF = "Card payments are not connected on this site yet, so nothing can be ordered or charged.";
+
+/** Closes earlier unpaid attempts for the same thing, so nobody can pay twice. */
+async function closeEarlierAttempts(where: { quoteIds: string[] } | { projectId: string }): Promise<void> {
+  const rows = await db.selectDistinct({ checkoutId: O.checkoutId }).from(O).where(and(eq(O.status, "awaiting_payment"), "quoteIds" in where ? inArray(O.quoteId, where.quoteIds) : eq(O.projectId, where.projectId)));
+  for (const r of rows) await closeCheckout(r.checkoutId, "The payment page was closed before paying.");
+}
+
+/** Expires the payment page first. If the customer had in fact just paid, that wins. */
+export async function closeCheckout(checkoutId: string, message: string): Promise<void> {
+  const [pay] = await db.select().from(schema.payments).where(and(eq(schema.payments.checkoutId, checkoutId), eq(schema.payments.status, "pending")));
+  if (pay?.sessionId && (await payments()?.expireSession(pay.sessionId)) === "complete") throw new Refused("This has just been paid. Your order page will update in a moment.", 409);
+  await db.transaction(async (tx) => {
+    const [c] = await tx.select().from(schema.checkouts).where(eq(schema.checkouts.id, checkoutId)).for("update");
+    if (c?.status !== "open") return;
+    await tx.update(schema.checkouts).set({ status: "expired" }).where(eq(schema.checkouts.id, checkoutId));
+    await tx.update(schema.payments).set({ status: "expired" }).where(and(eq(schema.payments.checkoutId, checkoutId), eq(schema.payments.status, "pending")));
+    for (const o of await tx.select().from(O).where(and(eq(O.checkoutId, checkoutId), eq(O.status, "awaiting_payment")))) await move(tx, o, "cancelled", { actor: "system", message });
+  });
+}
+
+type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCents" | "platformFeeCents" | "quoteId" | "projectId" | "designerId" | "delivery" | "shipTo" | "destLat" | "destLng" | "dispatchBy" | "arriveFrom" | "arriveTo"> & { line: Line };
+
+/** Saves the unpaid order, then opens a payment page for exactly that amount. */
+export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Draft[], back: string): Promise<{ url: string }> {
+  const driver = payments();
+  if (!driver) throw new Refused(PAYMENTS_OFF, 503);
+  if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your order.");
+  const totalCents = drafts.reduce((s, d) => s + d.totalCents, 0);
+  const expiresAt = new Date(Date.now() + POLICY.checkoutMinutes * 60_000);
+  const checkoutId = uuidv7();
+  const paymentId = uuidv7();
+  await db.transaction(async (tx) => {
+    await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, phone: contact.phone, totalCents, expiresAt });
+    for (const { line: _line, ...d } of drafts) {
+      const id = uuidv7();
+      await tx.insert(O).values({ ...d, id, code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(id)) });
+    }
+    await tx.insert(schema.payments).values({ id: paymentId, checkoutId, provider: driver.name, amountCents: totalCents });
+  });
+  try {
+    const s = await driver.createSession({ checkoutId, email: contact.email, lines: drafts.map((d) => d.line), successUrl: site(`/checkout/done?c=${checkoutId}`), cancelUrl: site(back), expiresAt, attempt: paymentId });
+    await db.update(schema.payments).set({ sessionId: s.sessionId }).where(eq(schema.payments.id, paymentId));
+    return { url: s.url };
+  } catch (e) {
+    await closeCheckout(checkoutId, "The payment page could not be opened.").catch(() => {});
+    console.error(JSON.stringify({ level: "error", msg: "payment session failed", checkoutId, error: String(e) }));
+    throw new Refused("We could not open the payment page. You have not been charged. Please try again.", 502);
+  }
+}
+
+/** Turns the bag into one payment. Prices are worked out again on the server first. */
+export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; contact: Contact; shipTo: ShipTo | null; agreedTotalCents: number }): Promise<{ url: string }> {
+  if (!i.quoteIds.length) throw new Refused("Your bag is empty.");
+  if (!payments()) throw new Refused(PAYMENTS_OFF, 503);
+  await closeEarlierAttempts({ quoteIds: i.quoteIds });
+  const before = await Promise.all(i.quoteIds.map((id) => getQuote(viewer, id)));
+  const ships = before.some((q) => q.delivery === "ship");
+  if (ships && !i.shipTo) throw new Refused("Please add a delivery address.");
+  const point = i.shipTo ? await geocode(i.shipTo) : null;
+
+  const quotes: Quote[] = [];
+  for (const q of before) {
+    if (q.status === "ordered") throw new Refused(`${q.title} has already been ordered.`, 409);
+    if (q.expiresAt < new Date()) throw new Refused(`The price for ${q.title} has expired. Open it to get a new one.`, 409);
+    if (q.basis === "manual") {
+      quotes.push(q);
+      continue;
+    }
+    // Keep the printer they chose. The full address may still change postage or dates.
+    const to = q.delivery === "ship" && i.shipTo ? { destSuburb: i.shipTo.suburb, destState: i.shipTo.state as State, destPostcode: i.shipTo.postcode, ...(point && { destLat: point.lat, destLng: point.lng, destPrecision: point.precision }) } : {};
+    await db.update(schema.quotes).set({ ...to, printerPinned: true, userId: q.userId ?? viewer.userId }).where(eq(schema.quotes.id, q.id));
+    quotes.push(await refreshQuote(q.id));
+  }
+  const stuck = quotes.find((q) => q.status !== "priced");
+  if (stuck) throw new Refused(`${stuck.title}: ${stuck.problem ?? "we are still working out the price."}`, 409);
+  const total = quotes.reduce((s, q) => s + q.price!.totalCents, 0);
+  if (total !== i.agreedTotalCents) throw new PriceChanged(total);
+
+  const materials = new Map((await db.select().from(schema.materials)).map((m) => [m.id, m.name]));
+  return openCheckout(viewer, i.contact, quotes.map((q) => ({
+    kind: "print" as const, title: q.title, quoteId: q.id, price: q.price!, totalCents: q.price!.totalCents, platformFeeCents: q.price!.platformFeeCents, delivery: q.delivery,
+    shipTo: q.delivery === "ship" ? i.shipTo : null, destLat: q.destLat, destLng: q.destLng, dispatchBy: q.timing?.dispatchBy, arriveFrom: q.timing?.arriveFrom, arriveTo: q.timing?.arriveTo,
+    line: {
+      name: `${q.quantity > 1 ? `${q.quantity} × ` : ""}${q.title}`, amountCents: q.price!.totalCents,
+      detail: `${materials.get(q.materialId)}${q.colour ? `, ${q.colour}` : ""}. ${q.price!.shippingLabel}${q.price!.shippingCents ? " included" : ""}.${q.timing?.arriveTo && q.delivery === "ship" ? ` Expected by ${day(q.timing.arriveTo)}.` : ""}`,
+    },
+  })), "/bag");
+}
+
+export type { Draft, Order };
+export async function closeAttemptsForProject(projectId: string) {
+  await closeEarlierAttempts({ projectId });
+}
+export const ordersInCheckout = (conn: Conn, checkoutId: string) => conn.select().from(O).where(eq(O.checkoutId, checkoutId));

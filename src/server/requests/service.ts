@@ -1,0 +1,209 @@
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { POLICY } from "../../config";
+import { date, money } from "../../lib/format";
+import { humanCode, uuidv7 } from "../../lib/ids";
+import { db, schema, type Tx } from "../db";
+import { notify, sendEmail } from "../email/outbox";
+import { env } from "../env";
+import { Refused } from "../errors";
+import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
+import { enqueue } from "../jobs/queue";
+import { formatFromName } from "../mesh/types";
+import { closeAttemptsForProject, openCheckout } from "../orders/checkout";
+import { hashToken, lockOrder, move, O, orderToken, site, tokenMatches, userEmail } from "../orders/core";
+import { finishOrder } from "../payments/service";
+import { platformFee } from "../quotes/pricing";
+
+const { designRequests: Req, requestInvites: Inv, proposals: Prop, projects: Proj, designers: D } = schema;
+export type DesignRequest = typeof Req.$inferSelect;
+
+export type NewRequest = {
+  kind: DesignRequest["kind"]; specialisationId: string; title: string; description: string; name: string; email: string;
+  whatBroke?: string | null; productModel?: string | null; measurements?: string | null; budgetCents?: number | null; urgency: DesignRequest["urgency"];
+  fileIds: string[]; designerIds: string[];
+};
+
+export const MAX_INVITES = 5;
+export const requestLink = (r: Pick<DesignRequest, "id" | "code">) => `${env().APP_URL}/r/${r.code}/${orderToken(r.id)}`;
+
+/** Saves a brief and sends it to the designers the customer picked. Nobody else can read it. */
+export async function createRequest(viewer: Viewer, i: NewRequest): Promise<DesignRequest> {
+  if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your request.");
+  if (i.designerIds.length > MAX_INVITES) throw new Refused(`You can ask up to ${MAX_INVITES} designers at once.`);
+  for (const id of i.fileIds) {
+    const f = await getFile(id);
+    if (!f || f.status !== "stored" || !ownsFile(f, viewer)) throw new Refused("One of your files did not finish uploading. Please add it again.");
+  }
+  const id = uuidv7();
+  return db.transaction(async (tx) => {
+    const { fileIds, designerIds, ...fields } = i;
+    const [r] = await tx.insert(Req).values({ ...fields, id, code: humanCode("R"), visitorId: viewer.visitorId!, userId: viewer.userId, accessTokenHash: hashToken(orderToken(id)) }).returning();
+    if (fileIds.length) await tx.insert(schema.designRequestFiles).values(fileIds.map((fileId) => ({ requestId: r.id, fileId })));
+    if (designerIds.length) await invite(tx, r, designerIds);
+    await sendEmail(tx, {
+      kind: "request-received", to: r.email, dedupeKey: `request-received:${r.id}`, subject: `We have your brief for ${r.title}`,
+      body: [designerIds.length ? `We sent it to ${designerIds.length === 1 ? "the designer" : `the ${designerIds.length} designers`} you chose. We will email you when a quote arrives.` : "It is saved. Choose the designers you would like to ask from the page below.", "You only pay when you accept a quote."],
+      action: { label: "See your brief", url: requestLink(r) },
+    });
+    return r;
+  });
+}
+
+async function invite(tx: Tx, r: DesignRequest, designerIds: string[]): Promise<void> {
+  const rows = await tx.select().from(D).where(and(inArray(D.id, designerIds), eq(D.status, "active"), isNull(D.pausedAt)));
+  if (rows.length !== new Set(designerIds).size) throw new Refused("One of those designers is no longer taking work. Please choose again.", 409);
+  for (const d of rows) {
+    if (d.userId === r.userId) throw new Refused("You cannot send a brief to yourself.");
+    const [added] = await tx.insert(Inv).values({ requestId: r.id, designerId: d.id }).onConflictDoNothing().returning();
+    if (!added) continue;
+    await tx.insert(schema.threads).values({ requestId: r.id, designerId: d.id }).onConflictDoNothing();
+    const who = await userEmail(tx, d.userId);
+    await notify(tx, d.userId, { title: `New brief: ${r.title}`, body: r.budgetCents ? `Budget around ${money(r.budgetCents)}.` : "", href: `/designer/requests/${r.code}` });
+    await sendEmail(tx, {
+      kind: "designer-invited", to: who.email, dedupeKey: `designer-invited:${r.id}:${d.id}`, subject: `New brief: ${r.title}`,
+      body: [r.description.slice(0, 400), [["Budget", r.budgetCents ? money(r.budgetCents) : "Not given"], ["When", URGENCY[r.urgency]]]],
+      action: { label: "Read it and quote", url: site(`/designer/requests/${r.code}`) },
+    });
+  }
+}
+
+export const URGENCY: Record<DesignRequest["urgency"], string> = { flexible: "No rush", month: "Within a month", week: "Within a week", urgent: "As soon as possible" };
+
+export async function inviteDesigners(viewer: ReqViewer, code: string, designerIds: string[]): Promise<void> {
+  const r = await getRequestFor(viewer, code);
+  if (r.status !== "open") throw new Refused("You have already hired a designer for this.", 409);
+  await db.transaction(async (tx) => {
+    const now = await tx.select().from(Inv).where(eq(Inv.requestId, r.id)).for("update");
+    if (now.length + designerIds.filter((d) => !now.some((n) => n.designerId === d)).length > MAX_INVITES) throw new Refused(`You can ask up to ${MAX_INVITES} designers for one brief.`);
+    await invite(tx, r, designerIds);
+  });
+}
+
+type ReqViewer = Viewer & { orderKeys?: Record<string, string> };
+
+export async function getRequestFor(viewer: ReqViewer, code: string): Promise<DesignRequest> {
+  const [r] = await db.select().from(Req).where(eq(Req.code, code.toUpperCase()));
+  const key = viewer.orderKeys?.[code.toUpperCase()];
+  if (!r || !((viewer.userId && r.userId === viewer.userId) || (viewer.visitorId && r.visitorId === viewer.visitorId) || (key && tokenMatches(r, key)) || viewer.staff)) throw new Refused("We could not find that brief. Open it from the link in your email, or sign in.", 404);
+  return r;
+}
+
+export async function designerForUser(userId: string) {
+  return (await db.select().from(D).where(eq(D.userId, userId)))[0];
+}
+
+/** A designer can read a brief only if the customer sent it to them. */
+export async function getRequestForDesigner(userId: string, code: string) {
+  const designer = await designerForUser(userId);
+  const [row] = designer ? await db.select({ r: Req, i: Inv }).from(Req).innerJoin(Inv, and(eq(Inv.requestId, Req.id), eq(Inv.designerId, designer.id))).where(eq(Req.code, code.toUpperCase())) : [];
+  if (!designer || !row) throw new Refused("We could not find that brief.", 404);
+  return { designer, request: row.r, invite: row.i };
+}
+
+export async function submitProposal(userId: string, code: string, i: { priceCents: number; deliveryDays: number; scope: string; revisions: number }): Promise<void> {
+  const { designer, request: r } = await getRequestForDesigner(userId, code);
+  if (r.status !== "open") throw new Refused("The customer has already chosen a designer for this.", 409);
+  await db.transaction(async (tx) => {
+    await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), eq(Prop.status, "submitted")));
+    const [p] = await tx.insert(Prop).values({ requestId: r.id, designerId: designer.id, ...i }).returning();
+    await notify(tx, r.userId, { title: `${designer.displayName} quoted ${money(i.priceCents)}`, body: r.title, href: `/requests/${r.code}` });
+    await sendEmail(tx, { kind: "quote-received", to: r.email, dedupeKey: `quote-received:${p.id}`, subject: `${designer.displayName} quoted ${money(i.priceCents)}`, body: [[["For", r.title], ["Price", money(i.priceCents)], ["Ready in", `${i.deliveryDays} days`], ["Rounds of changes", String(i.revisions)]], i.scope.slice(0, 600)], action: { label: "Compare your quotes", url: requestLink(r) } });
+  });
+}
+
+export async function declineInvite(userId: string, code: string): Promise<void> {
+  const { designer, request: r } = await getRequestForDesigner(userId, code);
+  await db.update(Inv).set({ declinedAt: new Date() }).where(and(eq(Inv.requestId, r.id), eq(Inv.designerId, designer.id)));
+}
+
+/** Hiring: agree the scope, then pay. The project starts only once payment is confirmed. */
+export async function acceptProposal(viewer: ReqViewer, code: string, proposalId: string): Promise<{ url: string }> {
+  const r = await getRequestFor(viewer, code);
+  const [p] = await db.select().from(Prop).where(and(eq(Prop.id, proposalId), eq(Prop.requestId, r.id)));
+  if (!p || p.status === "withdrawn" || p.status === "declined") throw new Refused("That quote is no longer available.", 409);
+  const [existing] = await db.select().from(Proj).where(eq(Proj.requestId, r.id));
+  if (existing && existing.stage !== "awaiting_payment") throw new Refused("You have already hired a designer for this.", 409);
+  if (existing) await closeAttemptsForProject(existing.id);
+  const [d] = await db.select().from(D).where(eq(D.id, p.designerId));
+  const project = await db.transaction(async (tx) => {
+    // Choosing a different quote before paying replaces the first choice.
+    await tx.update(Prop).set({ status: "submitted" }).where(and(eq(Prop.requestId, r.id), eq(Prop.status, "accepted")));
+    await tx.update(Prop).set({ status: "accepted" }).where(eq(Prop.id, p.id));
+    const values = { requestId: r.id, proposalId: p.id, designerId: p.designerId };
+    const [row] = await tx.insert(Proj).values(values).onConflictDoUpdate({ target: Proj.requestId, set: values }).returning();
+    return row;
+  });
+  const fee = platformFee(p.priceCents, env().PLATFORM_FEE_BPS);
+  return openCheckout({ userId: viewer.userId ?? r.userId, visitorId: viewer.visitorId ?? r.visitorId }, { name: r.name, email: r.email }, [{
+    kind: "design", title: r.title, projectId: project.id, designerId: p.designerId, totalCents: p.priceCents, platformFeeCents: fee,
+    price: { materialCents: 0, machineCents: 0, setupCents: 0, minimumTopUpCents: 0, itemsCents: p.priceCents, shippingCents: 0, shippingLabel: "", shippingSource: "manual", totalCents: p.priceCents, platformFeeCents: fee, earningsCents: p.priceCents - fee, gstIncludedCents: 0, grams: 0, printSeconds: 0 },
+    line: { name: `Design work: ${r.title}`, detail: `By ${d.displayName}, ready in ${p.deliveryDays} days, ${p.revisions} rounds of changes`, amountCents: p.priceCents },
+  }], `/requests/${r.code}`);
+}
+
+async function projectOrder(tx: Tx, code: string) {
+  const [found] = await tx.select({ id: O.id }).from(O).where(and(eq(O.code, code.toUpperCase()), eq(O.kind, "design")));
+  if (!found) throw new Refused("We could not find that project.", 404);
+  const o = await lockOrder(tx, found.id);
+  const [row] = await tx.select({ p: Proj, r: Req, prop: Prop }).from(Proj).innerJoin(Req, eq(Req.id, Proj.requestId)).innerJoin(Prop, eq(Prop.id, Proj.proposalId)).where(eq(Proj.id, o.projectId!));
+  return { o, project: row.p, request: row.r, proposal: row.prop };
+}
+
+/** The designer hands over files. Each hand-over is a numbered version and older ones stay available. */
+export async function deliverDesign(userId: string, code: string, i: { fileIds: string[]; note: string }): Promise<void> {
+  const designer = await designerForUser(userId);
+  if (!i.fileIds.length) throw new Refused("Add at least one file.");
+  await db.transaction(async (tx) => {
+    const { o, project, request } = await projectOrder(tx, code);
+    if (!designer || project.designerId !== designer.id) throw new Refused("We could not find that project.", 404);
+    const files = await tx.select().from(schema.files).where(and(inArray(schema.files.id, i.fileIds), eq(schema.files.ownerId, userId), eq(schema.files.status, "stored")));
+    if (files.length !== i.fileIds.length) throw new Refused("One of your files did not finish uploading. Please add it again.");
+    if (!files.some((f) => formatFromName(f.filename))) throw new Refused("Include at least one STL, 3MF, OBJ or STEP file, so it can be printed.");
+    const past = await tx.select().from(schema.projectDeliveries).where(eq(schema.projectDeliveries.projectId, project.id));
+    const version = Math.max(0, ...past.map((p) => p.version)) + 1;
+    await tx.insert(schema.projectDeliveries).values(files.map((f) => ({ projectId: project.id, version, fileId: f.id, note: i.note })));
+    for (const f of files) await startAnalysis(tx, f);
+    await move(tx, o, "delivered", { actor: "designer", userId, message: `${designer.displayName} sent version ${version} for you to check.` }, { deliveredAt: new Date() });
+    await tx.update(Proj).set({ stage: "delivered" }).where(eq(Proj.id, project.id));
+    await enqueue(tx, "order.auto-complete", { orderId: o.id }, { runAt: new Date(Date.now() + POLICY.designReviewDays * 86_400_000), dedupeKey: `finish:${o.id}:v${version}` });
+    await notify(tx, o.userId, { title: `${designer.displayName} sent your design`, body: o.title, href: `/requests/${request.code}` });
+    await sendEmail(tx, { kind: "design-delivered", to: o.email, orderId: o.id, dedupeKey: `design-delivered:${project.id}:${version}`, subject: `Your design is ready to check`, body: [`${designer.displayName} has sent version ${version} of ${o.title}.`, ...(i.note ? [i.note] : []), `Approve it, or ask for changes, by ${date(new Date(Date.now() + POLICY.designReviewDays * 86_400_000))}. After that it counts as approved.`], action: { label: "Check the design", url: requestLink(request) } });
+  });
+}
+
+export async function askForChanges(viewer: ReqViewer, code: string, note: string): Promise<void> {
+  if (note.trim().length < 10) throw new Refused("Please say what needs to change, in a sentence or two.");
+  await db.transaction(async (tx) => {
+    const { o, project, request, proposal } = await projectOrder(tx, code);
+    await assertCustomer(viewer, request);
+    if (project.revisionsUsed >= proposal.revisions) throw new Refused(`This quote included ${proposal.revisions} rounds of changes and they have been used. Message your designer to agree on more.`, 409);
+    await move(tx, o, "in_progress", { actor: "customer", userId: viewer.userId, message: `You asked for changes: ${note}` });
+    await tx.update(Proj).set({ stage: "changes_requested", revisionsUsed: project.revisionsUsed + 1 }).where(eq(Proj.id, project.id));
+    const [d] = await tx.select().from(D).where(eq(D.id, project.designerId));
+    const who = await userEmail(tx, d.userId);
+    await notify(tx, d.userId, { title: `Changes asked for on ${o.title}`, body: note.slice(0, 200), href: `/designer/projects/${o.code}` });
+    await sendEmail(tx, { kind: "design-changes", to: who.email, orderId: o.id, dedupeKey: `design-changes:${project.id}:${project.revisionsUsed + 1}`, subject: `Changes asked for on ${o.title}`, body: [note, `This is round ${project.revisionsUsed + 1} of ${proposal.revisions}.`], action: { label: "Open the project", url: site(`/designer/projects/${o.code}`) } });
+  });
+}
+
+/** Approval finishes the project, pays the designer, and unlocks printing the file. */
+export async function approveDesign(viewer: ReqViewer, code: string, fileId: string): Promise<string> {
+  return db.transaction(async (tx) => {
+    const { o, project, request } = await projectOrder(tx, code);
+    await assertCustomer(viewer, request);
+    const [del] = await tx.select({ f: schema.files }).from(schema.projectDeliveries).innerJoin(schema.files, eq(schema.files.id, schema.projectDeliveries.fileId)).where(and(eq(schema.projectDeliveries.projectId, project.id), eq(schema.projectDeliveries.fileId, fileId)));
+    if (!del || !formatFromName(del.f.filename)) throw new Refused("Choose which 3D file to approve.");
+    await finishOrder(tx, o, { actor: "customer", userId: viewer.userId, message: "You approved the design. Your designer has been paid." });
+    await tx.update(Proj).set({ stage: "approved", approvedFileId: fileId, approvedAt: new Date() }).where(eq(Proj.id, project.id));
+    const [d] = await tx.select().from(D).where(eq(D.id, project.designerId));
+    const who = await userEmail(tx, d.userId);
+    await notify(tx, d.userId, { title: `${o.title} was approved`, href: `/designer/projects/${o.code}` });
+    await sendEmail(tx, { kind: "design-approved", to: who.email, orderId: o.id, dedupeKey: `design-approved:${project.id}`, subject: `${o.title} was approved`, body: [`The customer approved your files. ${money(o.totalCents - o.platformFeeCents)} is on its way to your payout balance.`], action: { label: "See your payouts", url: site("/designer/payouts") } });
+    return project.id;
+  });
+}
+
+async function assertCustomer(viewer: ReqViewer, r: DesignRequest): Promise<void> {
+  await getRequestFor({ ...viewer, staff: false }, r.code);
+}
+

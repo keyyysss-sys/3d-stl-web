@@ -1,0 +1,65 @@
+import { sql } from "drizzle-orm";
+import { db } from "../db";
+import { tokenMatches } from "../orders/core";
+import { getFile, ownsFile, type FileRow, type Viewer } from "./service";
+
+type Reader = Viewer & { orderKeys?: Record<string, string> };
+
+/**
+ * Decides who may open a file. The default is nobody. Each clause below is one reason someone
+ * outside the uploader needs to see it, and nothing else opens it.
+ */
+export async function readableFile(viewer: Reader, id: string): Promise<FileRow | null> {
+  const file = await getFile(id);
+  if (!file || file.status !== "stored") return null;
+  return (await canRead(viewer, file)) ? file : null;
+}
+
+async function canRead(viewer: Reader, file: FileRow): Promise<boolean> {
+  if (file.isPublic || viewer.staff || ownsFile(file, viewer)) return true;
+
+  // A normalised mesh is as private as the upload it was made from.
+  const { rows: [origin] } = await db.execute<{ file_id: string }>(sql`select file_id from model_analyses where mesh_file_id = ${file.id} and file_id <> ${file.id}`);
+  if (origin) {
+    const source = await getFile(origin.file_id);
+    if (source && (await canRead(viewer, source))) return true;
+  }
+
+  const { rows: [open] } = await db.execute(sql`select 1 from designs d join licences l on l.id = d.licence_id where d.model_file_id = ${file.id} and d.status = 'published' and l.id <> 'authorised'`);
+  if (open) return true;
+
+  const u = viewer.userId;
+  if (u) {
+    const { rows: [mine] } = await db.execute(sql`
+      -- a maker who has been offered, or is making, or has made this part
+      select 1 from assignments a join makers m on m.id = a.maker_id and m.user_id = ${u} join orders o on o.id = a.order_id join quotes q on q.id = o.quote_id left join slices s on s.id = a.slice_id
+        where a.status in ('offered', 'accepted', 'fulfilled') and (q.model_file_id = ${file.id} or s.project_file_id = ${file.id})
+      union all
+      -- a maker asked to price it by hand
+      select 1 from manual_quotes mq join quotes q on q.id = mq.quote_id join printers p on p.id = mq.printer_id join makers m on m.id = p.maker_id
+        where m.user_id = ${u} and mq.declined_at is null and q.model_file_id = ${file.id}
+      union all
+      -- a designer the customer sent the brief to
+      select 1 from design_request_files rf join request_invites i on i.request_id = rf.request_id join designers d on d.id = i.designer_id
+        where rf.file_id = ${file.id} and d.user_id = ${u} and i.declined_at is null
+      union all
+      -- either side of a design project
+      select 1 from project_deliveries pd join projects p on p.id = pd.project_id join design_requests r on r.id = p.request_id join designers d on d.id = p.designer_id
+        where pd.file_id = ${file.id} and (r.user_id = ${u} or d.user_id = ${u})
+      union all
+      -- either side of a conversation
+      select 1 from message_files mf join messages msg on msg.id = mf.message_id join threads t on t.id = msg.thread_id left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id
+        left join makers m on m.id = t.maker_id left join designers d on d.id = t.designer_id
+        where mf.file_id = ${file.id} and ${u} in (o.user_id, r.user_id, m.user_id, d.user_id)
+      limit 1`);
+    if (mine) return true;
+  }
+
+  // Customers without an account: the same two customer-side reasons, by browser or by emailed link.
+  const { rows: subjects } = await db.execute<{ code: string; visitor_id: string; access_token_hash: string }>(sql`
+    select r.code, r.visitor_id, r.access_token_hash from project_deliveries pd join projects p on p.id = pd.project_id join design_requests r on r.id = p.request_id where pd.file_id = ${file.id}
+    union all
+    select coalesce(o.code, r.code), coalesce(o.visitor_id, r.visitor_id), coalesce(o.access_token_hash, r.access_token_hash) from message_files mf join messages msg on msg.id = mf.message_id join threads t on t.id = msg.thread_id
+      left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id where mf.file_id = ${file.id}`);
+  return subjects.some((s) => (!!viewer.visitorId && s.visitor_id === viewer.visitorId) || (!!viewer.orderKeys?.[s.code] && tokenMatches({ accessTokenHash: s.access_token_hash }, viewer.orderKeys[s.code])));
+}

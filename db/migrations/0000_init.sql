@@ -231,6 +231,7 @@ CREATE TABLE "designs" (
 	"slug" text NOT NULL,
 	"source_id" text NOT NULL,
 	"source_ref" text NOT NULL,
+	"source_revision" text,
 	"source_url" text,
 	"status" "design_status" DEFAULT 'draft' NOT NULL,
 	"title" text NOT NULL,
@@ -539,8 +540,6 @@ CREATE TABLE "orders" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "orders_code_unique" UNIQUE("code"),
-	CONSTRAINT "orders_quote_id_unique" UNIQUE("quote_id"),
-	CONSTRAINT "orders_project_id_unique" UNIQUE("project_id"),
 	CONSTRAINT "orders_kind_shape" CHECK (("orders"."kind" = 'print' and "orders"."quote_id" is not null and "orders"."project_id" is null and "orders"."delivery" is not null) or ("orders"."kind" = 'design' and "orders"."project_id" is not null and "orders"."quote_id" is null)),
 	CONSTRAINT "orders_money_ck" CHECK ("orders"."total_cents" > 0 and "orders"."platform_fee_cents" >= 0 and "orders"."platform_fee_cents" <= "orders"."total_cents"),
 	CONSTRAINT "orders_ship_has_address" CHECK ("orders"."delivery" is distinct from 'ship' or "orders"."ship_to" is not null),
@@ -1122,6 +1121,8 @@ CREATE INDEX "model_analyses_mesh_idx" ON "model_analyses" USING btree ("mesh_fi
 CREATE INDEX "model_materials_material_idx" ON "model_materials" USING btree ("material_id");--> statement-breakpoint
 CREATE INDEX "notifications_user_idx" ON "notifications" USING btree ("user_id","created_at");--> statement-breakpoint
 CREATE INDEX "order_events_order_idx" ON "order_events" USING btree ("order_id","created_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "orders_one_live_per_quote" ON "orders" USING btree ("quote_id") WHERE "orders"."status" <> 'cancelled';--> statement-breakpoint
+CREATE UNIQUE INDEX "orders_one_live_per_project" ON "orders" USING btree ("project_id") WHERE "orders"."status" <> 'cancelled';--> statement-breakpoint
 CREATE INDEX "orders_checkout_idx" ON "orders" USING btree ("checkout_id");--> statement-breakpoint
 CREATE INDEX "orders_user_idx" ON "orders" USING btree ("user_id","created_at");--> statement-breakpoint
 CREATE INDEX "orders_email_idx" ON "orders" USING btree (lower("email"));--> statement-breakpoint

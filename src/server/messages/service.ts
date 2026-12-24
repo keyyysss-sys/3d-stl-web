@@ -1,0 +1,87 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { db, schema } from "../db";
+import { notify, sendEmail } from "../email/outbox";
+import { Refused } from "../errors";
+import { getFile, ownsFile, type Viewer } from "../files/service";
+import { orderLink, site, tokenMatches, userEmail } from "../orders/core";
+import { requestLink } from "../requests/service";
+
+const { threads: T, messages: M } = schema;
+type ThreadViewer = Viewer & { orderKeys?: Record<string, string> };
+
+async function context(threadId: string) {
+  const [t] = await db.select({ t: T, o: schema.orders, r: schema.designRequests, m: schema.makers, d: schema.designers }).from(T)
+    .leftJoin(schema.orders, eq(schema.orders.id, T.orderId)).leftJoin(schema.designRequests, eq(schema.designRequests.id, T.requestId))
+    .leftJoin(schema.makers, eq(schema.makers.id, T.makerId)).leftJoin(schema.designers, eq(schema.designers.id, T.designerId)).where(eq(T.id, threadId));
+  if (!t) throw new Refused("We could not find that conversation.", 404);
+  const subject = (t.o ?? t.r)!;
+  return { thread: t.t, subject, order: t.o, request: t.r, provider: { userId: (t.m ?? t.d)!.userId, name: (t.m ?? t.d)!.displayName, kind: t.m ? ("maker" as const) : ("designer" as const) } };
+}
+
+/** A conversation has exactly two sides. Staff can read it but not write as either. */
+export async function sideOf(viewer: ThreadViewer, threadId: string) {
+  const c = await context(threadId);
+  if (viewer.userId && viewer.userId === c.provider.userId) return { ...c, side: "provider" as const };
+  const s = c.subject;
+  const key = viewer.orderKeys?.[s.code];
+  if ((viewer.userId && s.userId === viewer.userId) || (viewer.visitorId && s.visitorId === viewer.visitorId) || (key && tokenMatches(s, key))) return { ...c, side: "customer" as const };
+  if (viewer.staff) return { ...c, side: "staff" as const };
+  throw new Refused("We could not find that conversation.", 404);
+}
+
+export async function readThread(viewer: ThreadViewer, threadId: string) {
+  const c = await sideOf(viewer, threadId);
+  const rows = await db.select().from(M).where(eq(M.threadId, threadId)).orderBy(asc(M.createdAt)).limit(500);
+  const files = rows.length ? await db.select({ messageId: schema.messageFiles.messageId, id: schema.files.id, filename: schema.files.filename, contentType: schema.files.contentType, bytes: schema.files.bytes }).from(schema.messageFiles).innerJoin(schema.files, eq(schema.files.id, schema.messageFiles.fileId)).where(inArray(schema.messageFiles.messageId, rows.map((r) => r.id))) : [];
+  return { ...c, messages: rows.map((r) => ({ id: r.id, sender: r.sender, body: r.body, at: r.createdAt, mine: (r.sender === "customer") === (c.side === "customer") && c.side !== "staff", files: files.filter((f) => f.messageId === r.id) })) };
+}
+
+export async function markRead(viewer: ThreadViewer, threadId: string): Promise<void> {
+  const c = await sideOf(viewer, threadId);
+  if (c.side !== "staff") await db.update(T).set(c.side === "customer" ? { customerReadAt: new Date() } : { providerReadAt: new Date() }).where(eq(T.id, threadId));
+}
+
+export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { body: string; fileIds: string[] }): Promise<void> {
+  const c = await sideOf(viewer, threadId);
+  if (c.side === "staff") throw new Refused("Staff can read conversations but not write in them.", 403);
+  const body = i.body.trim();
+  if (!body && !i.fileIds.length) throw new Refused("Write a message or add a file first.");
+  if (body.length > 5000) throw new Refused("That message is too long. Please keep it under 5,000 characters.");
+  for (const id of i.fileIds) {
+    const f = await getFile(id);
+    if (!f || f.status !== "stored" || !ownsFile(f, viewer)) throw new Refused("One of your files did not finish uploading. Please add it again.");
+  }
+  await db.transaction(async (tx) => {
+    const [m] = await tx.insert(M).values({ threadId, sender: c.side === "customer" ? "customer" : c.provider.kind, senderUserId: viewer.userId, body }).returning();
+    if (i.fileIds.length) await tx.insert(schema.messageFiles).values(i.fileIds.map((fileId) => ({ messageId: m.id, fileId })));
+    await tx.update(T).set({ lastMessageAt: new Date(), ...(c.side === "customer" ? { customerReadAt: new Date() } : { providerReadAt: new Date() }) }).where(eq(T.id, threadId));
+    // At most one email per person per conversation every half hour, so a chat does not flood an inbox.
+    const slot = Math.floor(Date.now() / 1800_000);
+    const toCustomer = c.side !== "customer";
+    const from = toCustomer ? c.provider.name : ("customerName" in c.subject ? c.subject.customerName : c.subject.name).split(" ")[0];
+    const to = toCustomer ? c.subject.email : (await userEmail(tx, c.provider.userId)).email;
+    const inApp = toCustomer ? (c.order ? `/orders/${c.order.code}` : `/requests/${c.request!.code}`) : c.order ? `/maker/jobs/${c.order.code}` : `/designer/requests/${c.request!.code}`;
+    await notify(tx, toCustomer ? c.subject.userId : c.provider.userId, { title: `${from} sent you a message`, body: body.slice(0, 140), href: `${inApp}#messages` });
+    await sendEmail(tx, { kind: "new-message", to, orderId: c.order?.id, dedupeKey: `new-message:${threadId}:${toCustomer ? "c" : "p"}:${slot}`, subject: `${from} sent you a message about ${c.subject.title}`, body: [body ? body.slice(0, 600) : "They sent you a file."], action: { label: "Reply", url: toCustomer ? (c.order ? orderLink(c.order) : requestLink(c.request!)) : site(inApp) } });
+  });
+}
+
+/** Conversations for a signed-in person, on either side, newest first. */
+export async function inbox(userId: string) {
+  const { rows } = await db.execute<{ id: string; title: string; code: string; kind: string; side: string; other: string; last_at: Date; preview: string | null; unread: boolean }>(sql`
+    select t.id, coalesce(o.title, r.title) as title, coalesce(o.code, r.code) as code, case when o.id is null then 'request' else 'order' end as kind,
+      case when coalesce(m.user_id, d.user_id) = ${userId} then 'provider' else 'customer' end as side,
+      case when coalesce(m.user_id, d.user_id) = ${userId} then split_part(coalesce(o.customer_name, r.name), ' ', 1) else coalesce(m.display_name, d.display_name) end as other,
+      coalesce(t.last_message_at, t.created_at) as last_at, lm.body as preview,
+      t.last_message_at is not null and t.last_message_at > coalesce(case when coalesce(m.user_id, d.user_id) = ${userId} then t.provider_read_at else t.customer_read_at end, 'epoch') as unread
+    from threads t left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id left join makers m on m.id = t.maker_id left join designers d on d.id = t.designer_id
+    left join lateral (select body from messages where thread_id = t.id order by created_at desc limit 1) lm on true
+    where (o.user_id = ${userId} or r.user_id = ${userId} or m.user_id = ${userId} or d.user_id = ${userId}) and t.last_message_at is not null
+    order by last_at desc limit 100`);
+  return rows;
+}
+
+export async function threadFor(where: { orderId: string; makerId: string } | { requestId: string; designerId: string }) {
+  const [t] = await db.select().from(T).where("orderId" in where ? and(eq(T.orderId, where.orderId), eq(T.makerId, where.makerId)) : and(eq(T.requestId, where.requestId), eq(T.designerId, where.designerId)));
+  return t;
+}

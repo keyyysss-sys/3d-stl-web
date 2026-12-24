@@ -1,0 +1,47 @@
+import { env } from "../env";
+import type { Parcel } from "./parcel";
+
+export type AusPostService = { code: string; name: string; priceCents: number; transit: { min: number; max: number } | null };
+
+const BASE = "https://digitalapi.auspost.com.au/postage/parcel/domestic";
+const WANTED = ["AUS_PARCEL_REGULAR", "AUS_PARCEL_EXPRESS"];
+const cache = new Map<string, { at: number; value: AusPostService[] }>();
+
+export const auspostEnabled = () => !!env().AUSPOST_API_KEY;
+
+/** "Delivered in 2-4 business days" becomes 2 and 4. Anything else means we do not claim a date. */
+export function parseTransit(text: string | undefined): { min: number; max: number } | null {
+  const range = /(\d+)\s*(?:-|to)\s*(\d+)\s*business day/i.exec(text ?? "");
+  if (range) return { min: Number(range[1]), max: Number(range[2]) };
+  const single = /(\d+)\s*business day/i.exec(text ?? "") ?? (/next business day/i.test(text ?? "") ? ["", "1"] : null);
+  return single ? { min: Number(single[1]), max: Number(single[1]) } : null;
+}
+
+/** Live Australia Post prices. Returns nothing without a key or when the service is down, never a made-up figure. */
+export async function auspostRates(from: string, to: string, p: Parcel): Promise<AusPostService[]> {
+  const key = env().AUSPOST_API_KEY;
+  if (!key || p.grams > 22_000 || p.lengthMm > 1050) return [];
+  const cm = (mm: number) => String(Math.ceil(mm / 10));
+  const params = { from_postcode: from, to_postcode: to, length: cm(p.lengthMm), width: cm(p.widthMm), height: cm(p.heightMm), weight: (p.grams / 1000).toFixed(3) };
+  const cacheKey = Object.values(params).join("|");
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.value;
+  const get = async (path: string, extra: Record<string, string> = {}) => {
+    const r = await fetch(`${BASE}/${path}.json?${new URLSearchParams({ ...params, ...extra })}`, { headers: { "AUTH-KEY": key }, signal: AbortSignal.timeout(4000) });
+    if (!r.ok) throw new Error(`Australia Post returned ${r.status}`);
+    return r.json();
+  };
+  try {
+    const list = (await get("service")) as { services: { service: { code: string; name: string }[] } };
+    const value = (await Promise.all(list.services.service.filter((s) => WANTED.includes(s.code)).map(async (s) => {
+      const c = (await get("calculate", { service_code: s.code })) as { postage_result: { total_cost: string; delivery_time?: string } };
+      const priceCents = Math.round(Number(c.postage_result.total_cost) * 100);
+      return priceCents > 0 ? { code: s.code, name: s.name, priceCents, transit: parseTransit(c.postage_result.delivery_time) } : null;
+    }))).filter((x): x is AusPostService => !!x);
+    cache.set(cacheKey, { at: Date.now(), value });
+    return value;
+  } catch (e) {
+    console.warn(JSON.stringify({ level: "warn", msg: "auspost rates unavailable", error: String(e) }));
+    return [];
+  }
+}

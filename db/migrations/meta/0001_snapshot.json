@@ -1,6 +1,6 @@
 {
-  "id": "13b49248-1bb7-4d3b-ba5e-96bad736e2ad",
-  "prevId": "fc1cdd77-294c-4321-ad2d-03230ab7d020",
+  "id": "7902df71-510f-416b-8b22-7b92812c3d3e",
+  "prevId": "529d1fcf-f7fd-4029-aec1-8328c0af68bd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1737,6 +1737,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "source_revision": {
+          "name": "source_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "source_url": {
           "name": "source_url",
@@ -4460,6 +4466,38 @@
         }
       },
       "indexes": {
+        "orders_one_live_per_quote": {
+          "name": "orders_one_live_per_quote",
+          "columns": [
+            {
+              "expression": "quote_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"orders\".\"status\" <> 'cancelled'",
+          "concurrently": false
+        },
+        "orders_one_live_per_project": {
+          "name": "orders_one_live_per_project",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"orders\".\"status\" <> 'cancelled'",
+          "concurrently": false
+        },
         "orders_checkout_idx": {
           "name": "orders_checkout_idx",
           "columns": [
@@ -4695,20 +4733,6 @@
           "name": "orders_code_unique",
           "columns": [
             "code"
-          ],
-          "nullsNotDistinct": false
-        },
-        "orders_quote_id_unique": {
-          "name": "orders_quote_id_unique",
-          "columns": [
-            "quote_id"
-          ],
-          "nullsNotDistinct": false
-        },
-        "orders_project_id_unique": {
-          "name": "orders_project_id_unique",
-          "columns": [
-            "project_id"
           ],
           "nullsNotDistinct": false
         }

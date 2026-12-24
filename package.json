@@ -13,7 +13,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "db:seed": "tsx scripts/seed-reference.ts"
+    "db:seed": "tsx scripts/seed-reference.ts",
+    "worker": "tsx worker/index.ts",
+    "build:worker": "esbuild worker/index.ts worker/analyse-child.ts --bundle --platform=node --format=esm --packages=external --outdir=dist --log-level=warning",
+    "start:worker": "NODE_ENV=production node dist/index.js"
   },
   "dependencies": {
     "aws4fetch": "^1.0.20",
