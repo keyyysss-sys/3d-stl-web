@@ -6,6 +6,8 @@ export const BRAND = {
 } as const;
 
 export const POLICY = {
+  /** Days a price stays good, as long as the maker keeps their rates. */
+  quoteDays: 14,
   /** Days after delivery before an order finishes by itself and the maker is paid. */
   daysToCheck: 3,
   /** Extra days after the latest expected arrival before we treat a posted parcel as delivered. */
@@ -16,7 +18,27 @@ export const POLICY = {
   maxOffers: 6,
   /** Basket payments left open this long are closed. */
   checkoutMinutes: 60,
+  /** Uploads, prices and unfinished payments nobody came back to are deleted after this. */
+  keepUnusedDays: 60,
+  /** What an email said is deleted after this. That it was sent stays on record. */
+  keepEmailDays: 365,
+  /** Anonymous counts of which step people reached. */
+  keepStepsDays: 400,
 } as const;
+
+/**
+ * Who runs the site. Fill these in, have a lawyer check the terms, privacy and prohibited pages, then set `reviewed`.
+ * Until then all three say they are drafts.
+ */
+export const LEGAL: { reviewed: boolean; name: string; abn: string; address: string; law: string; updated: string } = {
+  reviewed: false,
+  name: "",
+  abn: "",
+  address: "",
+  /** The state or territory whose courts hear a dispute. */
+  law: "",
+  updated: "2026-12-24",
+};
 
 /** Why a maker passes on a job. The customer never sees which one. */
 export const DECLINE_REASONS = ["Too busy right now", "Out of this material or colour", "Printer is out of action", "I do not think this will print well", "This should not be printed", "Something else"] as const;

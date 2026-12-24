@@ -9,7 +9,17 @@ import { cx } from "@/lib/cx";
 export function WorkTabs({ label, items }: { label: string; items: { href: string; label: string; n?: number }[] }) {
   const path = usePathname(), box = useRef<HTMLElement>(null);
   const at = items.filter((i) => path === i.href || path.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
-  useEffect(() => { box.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [at]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // Watching the size also catches the moment the strip appears, because it can still be hidden while the page streams in.
+    const watch = new ResizeObserver(() => {
+      const tab = el.querySelector<HTMLElement>("[aria-current]");
+      if (tab) el.scrollLeft = tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [at]);
   return (
     <nav ref={box} aria-label={label} className="wrap relative flex overflow-x-auto bg-[linear-gradient(#000,#000)] bg-[length:100%_2px] bg-bottom bg-no-repeat bg-origin-content [scrollbar-width:none]">
       {items.map((i) => (

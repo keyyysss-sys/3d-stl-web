@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { POLICY } from "../../config";
 import { closest } from "../../lib/colour";
 import { db, schema, type Conn } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
@@ -18,7 +19,6 @@ import { priceSliced } from "./pricing";
 export type Quote = typeof schema.quotes.$inferSelect;
 export type Destination = { suburb: string; state: State; postcode: string; lat: number; lng: number; precision: "address" | "device" | "locality" };
 const Q = schema.quotes;
-const VALID_DAYS = 14;
 
 export const ownsQuote = (q: Pick<Quote, "userId" | "visitorId">, v: Viewer) => (!!v.userId && q.userId === v.userId) || (!!v.visitorId && q.visitorId === v.visitorId);
 
@@ -59,7 +59,7 @@ export async function createQuote(viewer: Viewer, from: Start, dest: Destination
     const file = await getFile(base.modelFileId, tx);
     await startAnalysis(tx, file!);
     return tx.insert(Q).values({
-      ...base, visitorId: viewer.visitorId!, userId: viewer.userId, ...(printerId && { printerId, printerPinned: true }), expiresAt: new Date(Date.now() + VALID_DAYS * 86_400_000),
+      ...base, visitorId: viewer.visitorId!, userId: viewer.userId, ...(printerId && { printerId, printerPinned: true }), expiresAt: new Date(Date.now() + POLICY.quoteDays * 86_400_000),
       ...(dest && { destSuburb: dest.suburb, destState: dest.state, destPostcode: dest.postcode, destLat: dest.lat, destLng: dest.lng, destPrecision: dest.precision }),
     }).returning({ id: Q.id });
   });
@@ -85,7 +85,7 @@ export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch)
     // A new address means the nearest printer may have changed.
     ...(d && { destSuburb: d.suburb, destState: d.state, destPostcode: d.postcode, destLat: d.lat, destLng: d.lng, destPrecision: d.precision, shippingRateId: null }),
     basis: null, price: null, timing: null, sliceId: null, status: "slicing", problem: null,
-    expiresAt: new Date(Date.now() + VALID_DAYS * 86_400_000),
+    expiresAt: new Date(Date.now() + POLICY.quoteDays * 86_400_000),
   }).where(eq(Q.id, id));
   return refreshQuote(id);
 }

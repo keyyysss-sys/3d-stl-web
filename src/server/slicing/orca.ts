@@ -25,6 +25,8 @@ const BED_TYPE = "Textured PEI Plate";
 
 /** The slicer looked at the part and said no. Retrying will not help. */
 export class SliceRejected extends Error {}
+/** The slicer fell over instead of answering. */
+export class SlicerCrashed extends Error {}
 
 export function overridesFor(i: Pick<SliceInput, "strength" | "supports" | "overrides">): Record<string, string> {
   return {
@@ -64,12 +66,12 @@ export async function runOrca(input: SliceInput): Promise<SliceOutput> {
       "--export-3mf", "job.3mf",
       join(dir, "part.stl"),
     ];
-    const { code, timedOut, log } = await run(e.ORCA_BIN, args, dir, {
+    const { code, signal, timedOut, log } = await run(e.ORCA_BIN, args, dir, {
       HOME: home, XDG_CONFIG_HOME: home, XDG_RUNTIME_DIR: home, LC_ALL: "C", PATH: "/usr/bin:/bin", LD_LIBRARY_PATH: e.ORCA_LIB_DIR,
     }, e.SLICE_TIMEOUT_SECONDS * 1000);
     if (timedOut) throw new SliceRejected(`Slicing took longer than ${e.SLICE_TIMEOUT_SECONDS} seconds.`);
     const result = await readFile(join(out, "result.json"), "utf8").then((t) => JSON.parse(t) as { return_code: number; error_string: string; sliced_plates?: { warning_message?: string }[] }, () => null);
-    if (!result) throw new Error(`OrcaSlicer exited with ${code} and no result: ${log.slice(-400)}`);
+    if (!result) throw new SlicerCrashed(`OrcaSlicer ${signal ? `was stopped by ${signal}` : `exited with ${code}`} and gave no result. ${log.slice(-400)}`.trim());
     if (result.return_code !== 0) throw new SliceRejected(result.error_string || `OrcaSlicer returned ${result.return_code}`);
     const plates = (await readdir(out)).filter((f) => f.endsWith(".gcode"));
     if (plates.length !== 1) throw new SliceRejected("The part does not fit on one build plate.");
@@ -87,7 +89,7 @@ export async function runOrca(input: SliceInput): Promise<SliceOutput> {
 }
 
 function run(bin: string, args: string[], cwd: string, childEnv: Record<string, string>, timeoutMs: number) {
-  return new Promise<{ code: number | null; timedOut: boolean; log: string }>((resolve, reject) => {
+  return new Promise<{ code: number | null; signal: string | null; timedOut: boolean; log: string }>((resolve, reject) => {
     const child = spawn(bin, args, { cwd, env: childEnv as NodeJS.ProcessEnv, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     let timedOut = false;
@@ -96,6 +98,6 @@ function run(bin: string, args: string[], cwd: string, childEnv: Record<string, 
     child.stderr.on("data", keep);
     const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
     child.on("error", (err) => { clearTimeout(timer); reject(err); });
-    child.on("close", (code) => { clearTimeout(timer); resolve({ code, timedOut, log }); });
+    child.on("close", (code, signal) => { clearTimeout(timer); resolve({ code, signal, timedOut, log }); });
   });
 }

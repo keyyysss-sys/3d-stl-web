@@ -96,7 +96,7 @@ function Check({ page: { studio: s, services, work }, email, confirmed }: { page
     <>
       <p className="max-w-prose">This is what customers will see. We look over every new designer by hand and let you know when you are live.</p>
       <div className="sign sign-flush mt-6 p-6 sm:p-7">
-        {pics.length > 0 && <div className="mb-6 grid h-44 grid-flow-col gap-2 sm:h-56">{pics.slice(0, 3).map((w) => <span key={w.id} className="relative overflow-hidden rounded-picture bg-bed"><Image src={w.image!} alt={w.title} fill sizes="20rem" className="object-cover" /></span>)}</div>}
+        {pics.length > 0 && <div className="mb-6 grid h-44 grid-flow-col gap-2 sm:h-56">{pics.slice(0, 3).map((w) => <span key={w.id} className="relative overflow-hidden rounded-picture bg-bed"><Image src={w.image!} alt={w.title} fill loading="eager" sizes="20rem" className="object-cover" /></span>)}</div>}
         <h2 className="text-2xl">{s.displayName}</h2>
         <p className="mt-1.5 font-text text-xl leading-snug">{s.headline}</p>
         <p className="mt-2 text-sm">{s.suburb}, {s.state}. {AVAILABLE[s.availability]}. Projects from {moneyShort(s.minimumProjectCents)}.</p>

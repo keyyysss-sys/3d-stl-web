@@ -13,7 +13,7 @@ import { getQuote, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
 import { hashToken, move, O, orderToken, site, type Order } from "./core";
 
-export type Contact = { name: string; email: string; phone?: string | null };
+export type Contact = { name: string; email: string };
 
 /** The total moved between the page the customer saw and the moment they pressed pay. */
 export class PriceChanged extends Refused {
@@ -55,7 +55,7 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
   const checkoutId = uuidv7();
   const paymentId = uuidv7();
   await db.transaction(async (tx) => {
-    await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, phone: contact.phone, totalCents, expiresAt });
+    await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, totalCents, expiresAt });
     for (const { line: _line, ...d } of drafts) {
       const id = uuidv7();
       await tx.insert(O).values({ ...d, id, code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(id)) });

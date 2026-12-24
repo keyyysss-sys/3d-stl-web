@@ -7,7 +7,9 @@ import { checkWaitlist, expireOffer, offerOrder } from "../orders/assign";
 import { autoComplete, runRefund, runTransfer } from "../payments/service";
 import { processStripeEvent } from "../payments/webhooks";
 import { refreshWaitingQuotes } from "../quotes/service";
+import { forgetUnused } from "../retention";
 import { giveUpOnSlice, runSlice } from "../slicing/service";
+import { storage } from "../storage";
 import type { Job, JobKind, JobPayloads } from "./queue";
 
 type Handler<K extends JobKind> = { run: (p: JobPayloads[K]) => Promise<unknown>; /** Runs once when retries are used up. */ dead?: (p: JobPayloads[K], error: string) => Promise<void> };
@@ -51,6 +53,8 @@ export const HANDLERS: { [K in JobKind]: Handler<K> } = {
   "webhook.process": { run: ({ eventId }) => processStripeEvent(eventId) },
   "design.sync": { run: ({ sourceId }) => syncSource(sourceId) },
   "waitlist.check": { run: () => checkWaitlist() },
+  "data.tidy": { run: () => forgetUnused() },
+  "storage.remove": { run: ({ key }) => storage().remove(key) },
 };
 
 export async function runJob(job: Job): Promise<void> {

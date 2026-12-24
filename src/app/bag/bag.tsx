@@ -10,6 +10,7 @@ import type { QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, PageHead } from "@/ui/bits";
 import { Form, FormMessage, Submit, TextField } from "@/ui/form";
 import { SuburbField, suburbText } from "@/ui/suburb";
+import { plain } from "@/ui/words";
 
 type Who = { name: string; email: string; line1: string; line2: string };
 
@@ -49,7 +50,7 @@ export function Bag({ items, who, mode }: { items: QuoteView[]; who: Who; mode: 
                 <Link href={`/quote/${i.id}`} aria-hidden tabIndex={-1} className="relative grid aspect-square place-items-center overflow-hidden rounded-picture bg-bed text-xs text-ash">{pic ? <Image src={pic} alt="" fill sizes="8rem" className="object-cover" /> : "Your file"}</Link>
                 <div className="min-w-0">
                   <h2 className="text-lg"><Link href={`/quote/${i.id}`} className="hover:underline">{i.title}</Link></h2>
-                  <p className="mt-1 text-sm">{i.materials.find((m) => m.id === i.materialId)?.name}{i.colour && `, ${i.colour.toLowerCase()}`}</p>
+                  <p className="mt-1 text-sm">{plain(i.materials.find((m) => m.id === i.materialId)?.name ?? "")}{i.colour && `, ${i.colour.toLowerCase()}`}</p>
                   {i.printer && <p className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-ash">Printed by {i.printer.makerName}, {i.printer.suburb}{i.printer.isDemo && <DemoTag />}</p>}
                   {i.status !== "priced" && <p className="mt-1 text-sm font-bold">{["analysing", "slicing"].includes(i.status) ? "Working out the price" : "Needs your attention before you can order it"}</p>}
                   <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
@@ -76,7 +77,6 @@ export function Bag({ items, who, mode }: { items: QuoteView[]; who: Who; mode: 
               <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} />
               <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={who.email} hint="For your receipt and tracking. No account needed." />
               {ships && <><TextField label="Street address" name="line1" autoComplete="shipping address-line1" defaultValue={who.line1} /><TextField label="Unit or company" name="line2" autoComplete="shipping address-line2" defaultValue={who.line2} optional /><SuburbField label="Suburb" value={to} /></>}
-              <TextField label="Phone" name="phone" type="tel" autoComplete="tel" optional />
               <div><Submit className="w-full" busy="Opening payment">{`Pay ${money(items_ + post)}`}</Submit><FormMessage /><p className="mt-3 text-sm text-ash">{mode === "simulated" ? "Test site. No card is asked for and no money moves." : "You pay on Stripe’s secure page. Each maker is paid after your print arrives."}</p></div>
             </Form>
           )}

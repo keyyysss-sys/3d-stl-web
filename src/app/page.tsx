@@ -12,6 +12,7 @@ import { UploadButton } from "@/ui/drop";
 import { MakerMap } from "@/ui/map";
 import { PlaceForm } from "@/ui/place-form";
 import { Track } from "@/ui/track";
+import { AVAILABLE, plain } from "@/ui/words";
 
 export default function Home() {
   return (
@@ -123,7 +124,7 @@ async function Nearby() {
                   <Link href={`/printers/${m.slug}`} className="grid grid-cols-[1fr_auto] items-baseline gap-x-6 py-3.5 hover:bg-ink hover:px-3 hover:text-paper motion-safe:transition-[padding]">
                     <span className="text-2xl leading-none font-extrabold tracking-tight">{m.suburb}</span>
                     <span className="figures row-span-2 self-center text-2xl font-extrabold tracking-tight whitespace-nowrap">{m.distanceKm === null ? m.state : km(m.distanceKm).replace("About ", "")}</span>
-                    <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-sm">{m.displayName}{m.isDemo && <DemoTag />}<span className="opacity-70">{[...new Set(m.printers.flatMap((p) => p.materials.map((x) => x.name.replace(", flexible", ""))))].slice(0, 5).join(", ")}</span></span>
+                    <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-sm">{m.displayName}{m.isDemo && <DemoTag />}<span className="opacity-70">{[...new Set(m.printers.flatMap((p) => p.materials.map((x) => plain(x.name))))].slice(0, 5).join(", ")}</span></span>
                   </Link>
                 </li>
               ))}
@@ -157,7 +158,6 @@ function FixIt() {
 
 /* -------------------------------------------------------------------------- */
 
-const WHEN = { now: "Free now", two_weeks: "Free within two weeks", booked: "Booked out for now" };
 
 async function People() {
   await io();
@@ -173,7 +173,7 @@ async function People() {
               <div>
                 <h3 className="text-xl"><Link href={`/designers/${d.slug}`} className="hover:underline">{d.displayName}</Link> {d.isDemo && <span className="align-middle"><DemoTag /></span>}</h3>
                 <p className="mt-1.5 max-w-sm font-text text-lg leading-snug">{d.headline}</p>
-                <p className="mt-3 text-sm text-ash">{d.suburb}, {d.state}. {WHEN[d.availability]}. <Rating sum={d.ratingSum} count={d.ratingCount} /></p>
+                <p className="mt-3 text-sm text-ash">{d.suburb}, {d.state}. {AVAILABLE[d.availability]}. <Rating sum={d.ratingSum} count={d.ratingCount} /></p>
                 <p className="mt-3 text-sm">{d.services[0] ? <>{d.services[0].title}, <b className="figures">{moneyShort(d.services[0].priceCents)}{d.services[0].pricing === "hourly" ? " an hour" : ""}</b></> : <>Projects from <b className="figures">{moneyShort(d.minimumProjectCents)}</b></>}</p>
               </div>
               <Link href={`/designers/${d.slug}`} tabIndex={-1} aria-hidden className="grid grid-cols-3 gap-2 md:gap-3">
@@ -193,7 +193,7 @@ async function People() {
           <h2 id="services" className="text-2xl">Recently added services</h2>
           <div className="mt-5 border-t-2 border-ink">
             {services.map((s) => (
-              <Link key={s.id} href={`/designers/${s.slug}`} className="grid grid-cols-[1fr_auto] items-baseline gap-x-6 gap-y-0.5 border-b border-line py-3.5 hover:underline md:grid-cols-[3fr_2fr_1fr_auto]">
+              <Link key={s.id} href={`/designers/${s.slug}`} className="grid grid-cols-[1fr_auto] items-baseline gap-x-6 gap-y-0.5 border-b border-line py-3.5 hover:underline md:grid-cols-[3fr_2fr_1fr_9rem]">
                 <span className="font-bold">{s.title}</span>
                 <span className="row-start-2 text-sm text-ash md:row-start-auto">{s.designer}, {s.suburb}</span>
                 <span className="figures hidden text-sm text-ash md:block">{count(s.deliveryDays, "day")}</span>
@@ -213,7 +213,7 @@ const STEPS = [
   ["Pick a design or send a file", "Choose something ready-made, upload your own model, or have one drawn for you."],
   ["See the whole price", "Our slicer works out the real print time and plastic. The nearest maker who can do it is already chosen, and delivery is on the same page."],
   ["A maker prints it", "They have a set time to accept. If they cannot, the job moves to the next nearest maker and you are told."],
-  ["Check it, then they are paid", "The maker’s money is released after your print arrives and you have had time to look it over."],
+  ["Check it, then they are paid", "The maker is paid after your print arrives and you have had time to look it over."],
 ];
 function Steps() {
   return (

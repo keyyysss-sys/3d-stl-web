@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const d = await design((await params).slug);
   if (!d) return { title: "Design not found" };
   const src = pictureOf(d);
-  return { title: d.title, description: d.summary, openGraph: { title: d.title, description: d.summary, ...(src && { images: [src] }) } };
+  return { title: d.title, description: d.summary, openGraph: { siteName: BRAND.name, locale: "en_AU", type: "website", title: d.title, description: d.summary, ...(src && { images: [src] }) } };
 }
 
 export default function Page({ params }: Props) {

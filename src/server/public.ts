@@ -66,6 +66,38 @@ export async function printerModels() {
   return db.select().from(schema.printerModels).orderBy(schema.printerModels.manufacturer, schema.printerModels.model);
 }
 
+/** Every public page about a real listing, for search engines. Demo listings stay out. */
+export async function listedPages() {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("designs", "makers", "designers");
+  const { designs: D, makers: M, designers: G } = schema;
+  const [ds, ms, gs] = await Promise.all([
+    db.select({ slug: D.slug, at: D.updatedAt }).from(D).where(eq(D.status, "published")),
+    db.select({ slug: M.slug, at: M.updatedAt }).from(M).where(and(eq(M.status, "active"), eq(M.isDemo, false))),
+    db.select({ slug: G.slug, at: G.updatedAt }).from(G).where(and(eq(G.status, "active"), eq(G.isDemo, false))),
+  ]);
+  return [...ds.map((x) => ({ path: `/designs/${x.slug}`, at: x.at })), ...ms.map((x) => ({ path: `/printers/${x.slug}`, at: x.at })), ...gs.map((x) => ({ path: `/designers/${x.slug}`, at: x.at }))];
+}
+
+/** Where designs come from, and what each place allows. */
+export async function sources() {
+  "use cache";
+  cacheLife("hours");
+  const S = schema.designSources;
+  return db.select({ id: S.id, name: S.name, kind: S.kind, homepage: S.homepage, termsUrl: S.termsUrl, permission: S.permission }).from(S).orderBy(sql`${S.kind} = 'link_only'`, S.name);
+}
+
+/** Every fact behind a printer's entry, with the page it came from. */
+export async function printerSources() {
+  "use cache";
+  cacheLife("hours");
+  const F = schema.printerModelFacts, M = schema.printerModels;
+  const rows = await db.select({ id: F.id, modelId: M.id, model: sql<string>`${M.manufacturer} || ' ' || ${M.model}`, limitations: M.limitations, field: F.field, value: F.value, from: F.sourceType, url: F.sourceUrl, checkedOn: F.checkedOn, note: F.note, conflicts: F.conflicts })
+    .from(F).innerJoin(M, eq(M.id, F.modelId)).orderBy(M.manufacturer, M.model, F.field, F.sourceType);
+  return [...Map.groupBy(rows, (x) => x.modelId).values()].map((facts) => ({ id: facts[0].modelId, name: facts[0].model, limitations: facts[0].limitations, facts }));
+}
+
 /** What each printer model can take, from the manufacturers' own documents. */
 export async function printerFacts() {
   "use cache";

@@ -294,7 +294,6 @@ function Pay({ view, busy, who, mode, look }: { view: QuoteView; busy: boolean; 
                   <SuburbField key={view.destination ? suburbText(view.destination) : "none"} label="Suburb" value={view.destination} />
                 </>
               )}
-              <TextField label="Phone" name="phone" type="tel" autoComplete="tel" optional hint={ships ? "Only for the courier." : "Only so the maker can reach you."} />
             </div>
           ) : (
             <div className="mb-5 flex items-baseline justify-between gap-4 border-t-2 border-ink pt-4 text-sm">

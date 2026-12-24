@@ -50,6 +50,13 @@
       "when": 1798100969654,
       "tag": "0006_resized_files",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798102978567,
+      "tag": "0007_drop_phone",
+      "breakpoints": true
     }
   ]
 }

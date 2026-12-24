@@ -35,13 +35,13 @@ async function Directory({ params }: { params: PageProps<"/designers">["searchPa
         </nav>
         {list.length ? (
           <ul>
-            {list.map((d) => {
+            {list.map((d, row) => {
               const work = d.portfolio.filter((w) => w.imagePath || w.imageFileId).slice(0, 4);
               return (
                 <li key={d.id} className="mt-12">
                   {work.length > 0 && (
                     <Link href={`/designers/${d.slug}`} tabIndex={-1} aria-hidden className={cx("grid h-52 gap-2 sm:h-72 md:h-[22rem]", work.length > 3 ? "grid-cols-[2fr_1fr] md:grid-cols-[2.2fr_1fr_1fr_1fr]" : work.length === 3 ? "grid-cols-[2fr_1fr] md:grid-cols-[2fr_1fr_1fr]" : work.length === 2 ? "grid-cols-[2fr_1fr]" : "")}>
-                      {work.map((w, i) => <span key={w.id} className={cx("relative overflow-hidden rounded-picture bg-bed", i > 1 && "hidden md:block")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt="" fill sizes={i ? "(min-width: 52rem) 20vw, 33vw" : "(min-width: 52rem) 45vw, 66vw"} className="object-cover" /></span>)}
+                      {work.map((w, i) => <span key={w.id} className={cx("relative overflow-hidden rounded-picture bg-bed", i > 1 && "hidden md:block")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt="" fill priority={row === 0 && i < 2} sizes={i ? "(min-width: 52rem) 20vw, 33vw" : "(min-width: 52rem) 45vw, 66vw"} className="object-cover" /></span>)}
                     </Link>
                   )}
                   <div className="grid gap-x-10 gap-y-4 pt-5 md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_auto]">

@@ -1,15 +1,15 @@
 import type { schema } from "../../src/server/db";
 
 /**
- * Heat figures are the softening temperatures in OrcaSlicer 2.5.4's generic filament profiles,
- * which are on the cautious side. Left empty where the slicer uses the field for something else.
+ * Heat figures are the softening temperatures in the OrcaSlicer 2.5.4 filament profiles we price with. Printers differ,
+ * so each is the lowest of them. Left empty where the slicer uses the field for something else.
  */
 export const MATERIALS: (typeof schema.materials.$inferInsert)[] = [
   { id: "pla", position: 1, name: "PLA", heatC: 45, goodFor: "Most indoor things. Stiff, crisp detail, widest choice of colour.", watchOut: "Goes soft in a hot car or on a sunny windowsill." },
   { id: "petg", position: 2, name: "PETG", heatC: 70, goodFor: "Brackets, clips and anything that gets knocked, wet or warm.", watchOut: "Slightly glossier, with a little less fine detail than PLA." },
   { id: "tpu", position: 3, name: "TPU, flexible", heatC: null, flexible: true, goodFor: "Bumpers, feet, seals and grips. It bends and springs back.", watchOut: "Not for parts that need to hold their shape under load." },
-  { id: "asa", position: 4, name: "ASA", heatC: 110, outdoors: true, needsEnclosure: true, needsFiltration: true, goodFor: "Outdoor parts that sit in full sun for years.", watchOut: "Needs an enclosed, ventilated printer, so fewer makers offer it." },
-  { id: "abs", position: 5, name: "ABS", heatC: 110, needsEnclosure: true, needsFiltration: true, goodFor: "Tough parts near heat, and matching old moulded plastic.", watchOut: "Fades in sunlight. Needs an enclosed, ventilated printer." },
+  { id: "asa", position: 4, name: "ASA", heatC: 100, outdoors: true, needsEnclosure: true, needsFiltration: true, goodFor: "Outdoor parts that sit in full sun for years.", watchOut: "Needs an enclosed, ventilated printer, so fewer makers offer it." },
+  { id: "abs", position: 5, name: "ABS", heatC: 100, needsEnclosure: true, needsFiltration: true, goodFor: "Tough parts near heat, and matching old moulded plastic.", watchOut: "Fades in sunlight. Needs an enclosed, ventilated printer." },
   { id: "pc", position: 6, name: "Polycarbonate", heatC: 120, goodFor: "Strong parts that have to survive heat.", watchOut: "Harder to print well, so expect a longer wait." },
   { id: "pla-cf", position: 7, name: "PLA with carbon fibre", heatC: 45, needsHardenedNozzle: true, goodFor: "A stiff part with a matt finish that hides layer lines.", watchOut: "Brittle. It softens at the same heat as ordinary PLA." },
   { id: "petg-cf", position: 8, name: "PETG with carbon fibre", heatC: 70, needsHardenedNozzle: true, goodFor: "Stiffer brackets and jigs with a matt finish.", watchOut: "Dark colours only." },
@@ -54,9 +54,9 @@ export const LICENCES: (typeof schema.licences.$inferInsert)[] = [
 ];
 
 export const SOURCES: (typeof schema.designSources.$inferInsert)[] = [
-  { id: "originals", name: "Marketplace originals", kind: "first_party", homepage: "/designs", enabled: true, permission: "Models drawn for this marketplace. The files, renders and slicer output are all ours." },
-  { id: "creators", name: "Creator uploads", kind: "creator", homepage: "/sell-designs", enabled: true, permission: "The creator uploads the file and states the licence. Staff review each listing before it is published." },
-  { id: "nasa", name: "NASA 3D Resources", kind: "git", homepage: "https://github.com/nasa/NASA-3D-Resources", termsUrl: "https://www.nasa.gov/nasa-brand-center/images-and-media/", enabled: true, syncEveryHours: 24, permission: "Public repository. NASA media is generally not copyrighted in the United States; its status elsewhere is not stated. Must not imply NASA endorsement, and logos and insignia are excluded." },
-  { id: "thingiverse", name: "Thingiverse", kind: "link_only", homepage: "https://www.thingiverse.com", termsUrl: "https://www.thingiverse.com/legal/api", enabled: false, permission: "Has an official API, but its terms bar selling users' content without their permission and redistributing it on another platform. Creators can list their own designs here and link to their Thingiverse page." },
-  { id: "makerworld", name: "MakerWorld and Bambu Handy", kind: "link_only", homepage: "https://makerworld.com", termsUrl: "https://makerworld.com/en/user-agreement", enabled: false, permission: "Terms bar scraping, robots and deep links, and we found no public API. Customers can download a file they have the right to print and upload it here." },
+  { id: "originals", name: "Marketplace originals", kind: "first_party", homepage: "/designs", enabled: true, permission: "We drew these ourselves, so you can order as many as you like." },
+  { id: "creators", name: "Creator uploads", kind: "creator", homepage: "/sell-designs", enabled: true, permission: "The person who drew the design uploads it and chooses its licence. We check each one before it appears." },
+  { id: "nasa", name: "NASA 3D Resources", kind: "git", homepage: "https://github.com/nasa/NASA-3D-Resources", termsUrl: "https://www.nasa.gov/nasa-brand-center/images-and-media/", enabled: true, syncEveryHours: 24, permission: "NASA’s own models, from its public collection. NASA material is generally free of copyright in the United States, and NASA does not say how that applies elsewhere. We leave out its logos, and it does not endorse us." },
+  { id: "thingiverse", name: "Thingiverse", kind: "link_only", homepage: "https://www.thingiverse.com", termsUrl: "https://www.thingiverse.com/legal/api", enabled: false, permission: "Its rules do not let us copy other people’s designs or sell prints of them. If you published something on Thingiverse, you can list it here yourself and link back to it." },
+  { id: "makerworld", name: "MakerWorld and Bambu Handy", kind: "link_only", homepage: "https://makerworld.com", termsUrl: "https://makerworld.com/en/user-agreement", enabled: false, permission: "Its rules do not allow automated copying or links to single designs, and we found no public way to connect to it. You can download a file you have the right to print and upload it here." },
 ];

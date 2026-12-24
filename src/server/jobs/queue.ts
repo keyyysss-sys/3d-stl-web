@@ -15,6 +15,8 @@ export type JobPayloads = {
   "webhook.process": { eventId: string };
   "design.sync": { sourceId: string };
   "waitlist.check": { makerId: string };
+  "data.tidy": Record<string, never>;
+  "storage.remove": { key: string };
 };
 export type JobKind = keyof JobPayloads;
 export type Job = typeof schema.jobs.$inferSelect;

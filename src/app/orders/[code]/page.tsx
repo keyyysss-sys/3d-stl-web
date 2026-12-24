@@ -18,6 +18,7 @@ import { Steps } from "@/ui/steps";
 import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
 import { Seen } from "@/ui/seen";
+import { plain } from "@/ui/words";
 import { AgainButton, CancelButton, ProblemForm, ReceivedButton, ReviewForm, WaitButton } from "./actions";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false }, referrer: "no-referrer" };
@@ -67,7 +68,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           ) : v.part?.meshId && v.part.size && <Viewer className="aspect-[4/3] rounded-picture" meshId={v.part.meshId} size={v.part.size} label={`3D view of ${o.title}`} />}
           {v.part?.image && v.part.colour && v.part.otherColour && <p className="mt-2 text-sm text-ash">Yours will be {v.part.colour.toLowerCase()}, not the colour in the picture.</p>}
           {v.part && <Specs className="mt-3" rows={[
-            ["Quantity", String(v.part.quantity)], ["Material", `${v.part.material}${v.part.colour ? `, ${v.part.colour.toLowerCase()}` : ""}`],
+            ["Quantity", String(v.part.quantity)], ["Material", `${plain(v.part.material)}${v.part.colour ? `, ${v.part.colour.toLowerCase()}` : ""}`],
             ...(v.maker ? [["Maker", <span key="m" className="inline-flex items-center gap-2"><Link className="link" href={`/printers/${v.maker.slug}`}>{v.maker.name}</Link>{v.maker.isDemo && <DemoTag />}</span>] as [string, ReactNode]] : []),
             ...(v.printer ? [["Printer", v.printer] as [string, ReactNode]] : []),
             ...(v.price.printSeconds ? [["Print time", duration(v.price.printSeconds)] as [string, ReactNode], ["Plastic", grams(v.price.grams)] as [string, ReactNode]] : []),

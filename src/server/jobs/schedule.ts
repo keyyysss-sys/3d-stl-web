@@ -35,6 +35,10 @@ export async function tick(now = new Date()): Promise<void> {
     if (items.length) await sendEmail(db, { kind: "bag-reminder", to: c.email, dedupeKey: `bag-reminder:${c.email.toLowerCase()}:${now.toISOString().slice(0, 10)}`, subject: "Your print is still in your bag", body: [`You were part way through ordering ${items.map((i) => i.title).join(" and ")}. The price is saved, so you can finish whenever you like.`, "This is the only reminder we will send."], action: { label: "Open your bag", url: site("/bag") } });
   }
 
+  // Once a day. Finished jobs are kept long enough to tell when the last one ran.
+  const [tidied] = await db.select({ id: schema.jobs.id }).from(schema.jobs).where(and(eq(schema.jobs.kind, "data.tidy"), gt(schema.jobs.createdAt, new Date(now.getTime() - day)))).limit(1);
+  if (!tidied) await enqueue(db, "data.tidy", {}, { dedupeKey: "tidy", maxAttempts: 3 });
+
   // Finished jobs are only useful for a while.
   if (now.getMinutes() === 7) await db.delete(schema.jobs).where(and(inArray(schema.jobs.status, ["done"]), lt(schema.jobs.finishedAt, new Date(now.getTime() - 14 * day))));
 }

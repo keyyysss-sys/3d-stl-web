@@ -11,6 +11,7 @@ import { Filter, FilterForm } from "@/ui/filter-form";
 import { MakerMap } from "@/ui/map";
 import { PlaceForm } from "@/ui/place-form";
 import { one, Searched } from "@/ui/searched";
+import { plain } from "@/ui/words";
 
 export const metadata: Metadata = { title: "Find a printer", description: "People and workshops around Australia who will print your part, nearest first." };
 
@@ -66,7 +67,7 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
                   <p className="figures text-right text-xl font-extrabold tracking-tight md:order-last">{m.distanceKm === null ? "" : km(m.distanceKm).replace("About ", "")}</p>
                   <ul className="col-span-2 text-sm md:col-span-1">{m.printers.map((x) => <li key={x.id}>{x.model.manufacturer} {x.model.model}</li>)}</ul>
                   <div className="col-span-2 text-sm md:col-span-1">
-                    <p>{[...new Set(m.printers.flatMap((x) => x.materials.filter((y) => y.inStock).map((y) => y.name)))].join(", ")}</p>
+                    <p>{[...new Set(m.printers.flatMap((x) => x.materials.filter((y) => y.inStock).map((y) => plain(y.name))))].join(", ")}</p>
                     <p className="mt-1 text-ash">{m.offersShipping && m.offersCollection ? "Posts, or you can collect" : m.offersShipping ? "Posts only" : "Collection only"}</p>
                   </div>
                 </li>

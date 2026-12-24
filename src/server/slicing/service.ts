@@ -5,7 +5,7 @@ import { getFile, storeDerived } from "../files/service";
 import { enqueue } from "../jobs/queue";
 import { storage } from "../storage";
 import { NOZZLE_MM } from "./manifest";
-import { overridesFor, runOrca, SliceRejected } from "./orca";
+import { overridesFor, runOrca, SliceRejected, SlicerCrashed } from "./orca";
 
 export type Slice = typeof schema.slices.$inferSelect;
 export type SliceConfig = {
@@ -58,9 +58,14 @@ export async function runSlice(sliceId: string): Promise<void> {
   const content = (id: string) => profiles.find((p) => p.id === id)!.content;
   const mesh = await getFile(slice.meshFileId);
   try {
-    const r = await runOrca({
+    const job = {
       stl: await storage().get(mesh!.storageKey), machine: content(slice.machineProfileId), process: content(slice.processProfileId), filament: content(slice.filamentProfileId),
       strength: slice.strength, supports: slice.supports, autoOrient: slice.autoOrient,
+    };
+    const r = await runOrca(job).catch((e) => {
+      // OrcaSlicer can build supports in two ways, and a part that crashes one is often fine with the other. What was used is saved with the result.
+      if (!(e instanceof SlicerCrashed) || !slice.supports) throw e;
+      return runOrca({ ...job, overrides: { support_type: String(job.process.support_type).startsWith("tree") ? "normal(auto)" : "tree(auto)" } });
     });
     // The maker downloads this project, so they print exactly what was quoted.
     const project = await storeDerived({ data: r.project, filename: "print-job.3mf", contentType: "model/3mf" });
