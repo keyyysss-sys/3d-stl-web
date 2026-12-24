@@ -10,6 +10,7 @@ import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "../orders/core";
 import { resume, speakUpBy } from "../orders/finish";
+import { askAround } from "../orders/parcel";
 import { journeyOf, track } from "../track";
 import { payments } from "./driver";
 import { split } from "./split";
@@ -41,7 +42,7 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
       if (o.kind === "print") {
         await tx.update(schema.quotes).set({ status: "ordered" }).where(eq(schema.quotes.id, o.quoteId!));
         await move(tx, o, "finding_maker", { actor: "system", message: "Payment received." }, { placedAt: new Date() });
-        await enqueue(tx, "order.offer", { orderId: o.id }, { dedupeKey: `offer:${o.id}` });
+        await askAround(tx, o);
       } else {
         await move(tx, o, "in_progress", { actor: "system", message: "Payment received. Your designer can start." }, { placedAt: new Date() });
         await openProject(tx, o.projectId!);

@@ -328,16 +328,16 @@ function Pay({ view, busy, who, mode, look }: { view: QuoteView; busy: boolean; 
           <p className="mt-3 text-sm text-ash">{mode === "simulated" ? "Test site. No card is asked for and no money moves." : "You pay on Stripe’s secure page. The maker is paid after your print arrives."}</p>
         </Form>
       )}
-      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-5"><Bagged view={view} look={look} /></div>
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-5"><Bagged {...{ view, changing: busy, look }} /></div>
     </div>
   );
 }
 
-function Bagged({ view, look }: { view: QuoteView; look: () => void }) {
+function Bagged({ view, changing, look }: { view: QuoteView; changing: boolean; look: () => void }) {
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   if (view.inBag) return <p className="text-sm">In your bag. <Link href="/bag" className="link font-bold">Open your bag</Link></p>;
-  return <><button type="button" className="btn-quiet text-sm" disabled={busy} onClick={async () => { setBusy(true); const r = await toggleBag(view.id, true); setSaid(r.error ?? ""); setBusy(false); look(); }}>{busy ? "Adding" : "Add to bag and keep looking"}</button>{said && <p role="alert" className="text-sm text-stop">{said}</p>}</>;
+  return <><button type="button" className="btn-quiet text-sm" disabled={busy || changing} onClick={async () => { setBusy(true); const r = await toggleBag(view.id, true); setSaid(r.error ?? ""); setBusy(false); look(); }}>{busy ? "Adding" : "Add to bag and keep looking"}</button>{said && <p role="alert" className="text-sm text-stop">{said}</p>}</>;
 }
 
 /** Who gave the price, for a part a person priced. */

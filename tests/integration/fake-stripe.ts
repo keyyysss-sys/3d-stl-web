@@ -113,6 +113,9 @@ export function disputeEvent(stripe: FakeStripe, type: "created" | "updated" | "
   return signedEvent(`charge.dispute.${type}`, d);
 }
 
+/** Someone sent a refund from Stripe's dashboard, or Stripe tells us about one of ours. */
+export const refundEvent = (type: string, o: { id: string; amount: number; intent: string }) => signedEvent(type, { id: o.id, object: "refund", status: "succeeded", amount: o.amount, payment_intent: o.intent, metadata: {} });
+
 const sdk = new Stripe(TEST_ENV.STRIPE_SECRET_KEY);
 let e = 0;
 /** A webhook exactly as Stripe would sign it. */

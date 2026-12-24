@@ -15,13 +15,13 @@ export function WaitButton({ code }: { code: string }) {
 export function AgainButton({ code, label = "Order this again" }: { code: string; label?: string }) {
   return <Form action={orderAgain} quiet><Code code={code} /><Submit look="quiet" className="text-sm" busy="Pricing">{label}</Submit><FormMessage /></Form>;
 }
-export function CancelButton({ code, total }: { code: string; total: string }) {
+export function CancelButton({ code, total, stays }: { code: string; total: string; /** What does not come back, and why. */ stays?: string }) {
   const [sure, setSure] = useState(false);
   if (!sure) return <button type="button" className="btn-quiet text-sm" onClick={() => setSure(true)}>Cancel this order</button>;
   return (
     <Form action={cancel} quiet className="border-l-[6px] border-ink bg-road p-4 text-sm">
       <Code code={code} />
-      <p>Cancel and get {total} back? This cannot be undone.</p>
+      <p>Cancel and get {total} back? {stays && `${stays} `}This cannot be undone.</p>
       <div className="mt-3 flex flex-wrap gap-3"><Submit look="stop" small busy="Cancelling">Yes, cancel it</Submit><button type="button" className="btn btn-sm btn-plain" onClick={() => setSure(false)}>Keep it</button></div>
       <FormMessage />
     </Form>

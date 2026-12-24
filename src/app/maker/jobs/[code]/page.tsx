@@ -7,6 +7,8 @@ import { dayLong, duration, fileSize, grams, km, money, size, when } from "@/lib
 import { requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { makerJob, type MakerJobView } from "@/server/orders/maker-view";
+import { titles } from "@/server/orders/parcel";
+import { STATUS_LABEL } from "@/server/orders/state";
 import { Docket, Specs, Swatch } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Thread } from "@/ui/thread";
@@ -76,9 +78,15 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
 
         <aside>
           <Delivery v={v} />
-          <div className="mt-9"><Docket lines={[{ label: "The customer paid", cents: o.totalCents, note: o.postageCents ? `Includes ${money(o.postageCents)} for ${o.postageLabel.toLowerCase()}` : "Collection, so no postage" }, ...(v.backCents ? [{ label: "Refunded to them", cents: -v.backCents }] : []), ...(v.earningsCents ? [{ label: "Our commission", cents: -v.commissionCents }] : [])]} totalCents={v.earningsCents} totalLabel="You earn" /></div>
+          {v.parcel.length > 0 && (
+            <section className="mt-6" aria-labelledby="with">
+              <h2 id="with" className="text-lg">In the same parcel</h2>
+              <ul className="mt-2 border-t border-line text-sm">{v.parcel.map((x) => <li key={x.code} className="flex items-baseline justify-between gap-5 border-b border-line py-2.5"><Link href={`/maker/jobs/${x.code}`} className="link font-bold">{x.title}</Link><span className="text-ash">{x.status === "finding_maker" ? "Waiting for your answer" : STATUS_LABEL[x.status]}</span></li>)}</ul>
+            </section>
+          )}
+          <div className="mt-9"><Docket lines={[{ label: "The customer paid", cents: o.totalCents, note: o.postageCents ? `Includes ${money(o.postageCents)} for ${o.postageLabel.toLowerCase()}` : o.delivery === "collect" ? "Collection, so no postage" : o.postageLabel }, ...(v.backCents ? [{ label: "Refunded to them", cents: -v.backCents }] : []), ...(v.earningsCents ? [{ label: "Our commission", cents: -v.commissionCents }] : [])]} totalCents={v.earningsCents} totalLabel="You earn" /></div>
           {v.transfer && <p className="mt-3 text-sm">{v.transfer.status === "paid" ? `Sent to your payout balance ${v.transfer.paidAt ? when(v.transfer.paidAt) : ""}.` : v.transfer.status === "reversed" ? "This was taken back after a refund." : v.transfer.reason ?? "On its way to your payout balance."} <Link className="link" href="/maker/payouts">See your earnings</Link></p>}
-          {!v.offered && ["accepted", "printing"].includes(o.status) && <div className="mt-7"><GiveUp id={o.id} /></div>}
+          {!v.offered && ["accepted", "printing"].includes(o.status) && <div className="mt-7"><GiveUp id={o.id} prints={v.prints} /></div>}
           {v.review && <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">Their review</h2><p className="mt-2"><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></div>}
           <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">What has happened</h2><ol className="mt-3 grid gap-3 text-sm">{v.events.map((e) => <li key={e.id}><time className="figures block text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time>{e.message}</li>)}</ol></div>
         </aside>
@@ -97,7 +105,7 @@ function Delivery({ v }: { v: MakerJobView }) {
     <div className="border-[3px] border-ink p-5">
       <h2 className="text-sm font-bold">Post to</h2>
       <address className="mt-2 text-xl leading-snug font-bold not-italic">{lines.map((l) => <span key={l} className="block break-words">{l}</span>)}</address>
-      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-5 border-t border-line pt-2 text-sm"><span>{o.postageLabel}, {money(o.postageCents)} paid</span><Copy text={lines.join("\n")}>Copy address</Copy></div>
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-5 border-t border-line pt-2 text-sm"><span>{o.postageLabel}{o.postageCents > 0 && `, ${money(o.postageCents)} paid`}</span><Copy text={lines.join("\n")}>Copy address</Copy></div>
     </div>
   );
 }
@@ -107,10 +115,16 @@ function Now({ v }: { v: MakerJobView }) {
   const say = (title: string, body: ReactNode, action?: ReactNode) => <><h2 id="now" className="text-2xl">{title}</h2><div className="mt-3 max-w-prose">{body}</div>{action && <div className="mt-6">{action}</div>}</>;
   const by = o.dispatchBy && <>{collect ? "Have it ready" : "Post it"} by <b>{dayLong(o.dispatchBy)}</b>.</>;
   if (v.problem) return say("The customer has reported a problem", <>Our team is looking at it and may message you. You will not be paid for this job until it is settled. Reply to {v.customer} below if you can help sort it out.</>);
-  if (v.offered) return say(`Take this job for ${money(v.earningsCents)}?`, <><p>It fits your {v.printer.name} and you list the material as in stock. {by && <>{v.customer} was told it would be {collect ? "ready" : "posted"} by <b>{dayLong(o.dispatchBy!)}</b>. If your queue makes that later, we tell them the new date when you accept.</>}</p><p className="mt-2">Answer by <b>{when(v.respondBy)}</b>, or it goes to another maker.</p></>, <Answer id={o.id} />);
+  const several = v.prints > 1, all = [{ title: o.title }, ...v.parcel];
+  if (v.offered) return say(several ? `Take ${v.prints === 2 ? "both prints" : `all ${v.prints} prints`} for ${money(v.altogetherCents)}?` : `Take this job for ${money(v.earningsCents)}?`, <>
+    {several && <p className="mb-2">{v.customer} wants {titles(all)} posted in one parcel, so you take {v.prints === 2 ? "both or neither" : "all of them or none"}.</p>}
+    <p>{several ? "They fit your printers" : `It fits your ${v.printer.name}`} and you list the material as in stock. {by && <>{v.customer} was told {several ? "they" : "it"} would be {collect ? "ready" : "posted"} by <b>{dayLong(o.dispatchBy!)}</b>. If your queue makes that later, we tell them the new date when you accept.</>}</p>
+    <p className="mt-2">Answer by <b>{when(v.respondBy)}</b>, or {several ? "they go" : "it goes"} to another maker.</p>
+  </>, <Answer id={o.id} prints={v.prints} />);
+  const whole = several && <>This covers everything in the parcel: {titles(all)}. </>;
   switch (o.status) {
-    case "accepted": return say("Ready when you are", <>{by} Press this when the first layer is down, so {v.customer} knows it is under way.</>, <Start id={o.id} />);
-    case "printing": return collect ? say("Printing", <>{by} We tell {v.customer} it is ready and show them your address.</>, <Ready id={o.id} />) : say("Printing", <>{by} When it is in the post, tell us how it was sent.</>, <Post id={o.id} />);
+    case "accepted": return say("Ready when you are", <>{by} Press this when the first layer is down, so {v.customer} knows it is under way. {whole}</>, <Start id={o.id} />);
+    case "printing": return collect ? say("Printing", <>{by} We tell {v.customer} it is ready and show them your address.</>, <Ready id={o.id} />) : say("Printing", <>{by} When it is in the post, tell us how it was sent. {whole}</>, <Post id={o.id} />);
     case "ready": return say("Waiting to be collected", <>{v.customer} knows it is ready. They have {POLICY.daysToCheck} days after collecting to tell us about a problem, and then you are paid.</>, <HandOver id={o.id} />);
     case "dispatched": return say("In the post", <><p>Sent with {o.carrier}{o.trackingNumber && <>, tracking {o.trackingUrl ? <a className="link" href={o.trackingUrl} rel="noreferrer">{o.trackingNumber}</a> : <b className="figures">{o.trackingNumber}</b>}</>}. You are paid when {v.customer} confirms it arrived.</p><p className="mt-2 text-sm text-ash">If they forget, the job finishes by itself a few days after the parcel should have arrived.</p></>);
     case "delivered": return say("With the customer", <>{v.customer} has {POLICY.daysToCheck} days to check it. If there is no problem, you are paid automatically.</>);

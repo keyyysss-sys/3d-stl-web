@@ -16,6 +16,7 @@ export type PrinterCard = {
 export type DeliveryChoice = { id: string; method: "ship" | "collect"; label: string; priceCents: number; transit: { min: number; max: number } | null; source: string };
 /** The customer's side of a price. What the maker earns and what we keep stay on the server. */
 export type CustomerPrice = Omit<PriceBreakdown, "platformFeeCents" | "earningsCents">;
+export const forCustomer = ({ platformFeeCents: _f, earningsCents: _e, ...price }: PriceBreakdown): CustomerPrice => price;
 
 export type QuoteView = {
   id: string; status: Quote["status"]; basis: Quote["basis"]; title: string; problem: string | null; expired: boolean; expiresAt: string; inBag: boolean; orderCode: string | null;
@@ -92,12 +93,11 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   const other = q.delivery === "ship" ? "collect" : "ship";
   const [alt] = wrongWay ? await findPrinters({ need: need!, from: dest, excludeUserId: q.userId, method: other, limit: 1 }) : [];
   const [left] = hand.length ? await db.select({ email: schema.waitlist.email }).from(schema.waitlist).where(eq(schema.waitlist.quoteId, q.id)).orderBy(desc(schema.waitlist.createdAt)).limit(1) : [];
-  const { platformFeeCents: _f, earningsCents: _e, ...price } = q.price ?? ({} as PriceBreakdown);
   return {
     id: q.id, status: q.status, basis: q.basis, title: q.title, problem: q.problem, expired: q.expiresAt < new Date(), expiresAt: q.expiresAt.toISOString(), inBag: !!q.baggedAt, orderCode: order[0]?.code ?? null,
     quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery, shippingId: q.shippingRateId, pinned: q.printerPinned,
     destination: dest && { suburb: dest.suburb, state: dest.state, postcode: dest.postcode },
-    price: q.price ? price : null, timing: q.timing,
+    price: q.price && forCustomer(q.price), timing: q.timing,
     part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: a.meshFileId, issues: a.issues.map(({ code, severity, message }) => ({ code, severity, message })), pieces: a.shells ?? 1, unit: q.designId || q.projectId || !hasNoUnits(a.format) || /\.(3mf|step|stp)$/i.test(file.source ?? "") ? null : ((Object.keys(UNITS) as Unit[]).find((u) => Math.abs(UNITS[u] - (file.scale ?? 1)) < 1e-6) ?? null) } : null,
     origin: design[0] ? { kind: "design", ...design[0] } : project[0] ? { kind: "project", code: project[0].code } : { kind: "upload" },
     printer: mine, others: rest, deliveries, colours,

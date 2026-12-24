@@ -7,6 +7,7 @@ import { cx } from "@/lib/cx";
 import { unreadNews } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
 import { bagIds } from "@/server/bag";
+import { emailLive } from "@/server/email/outbox";
 import { env } from "@/server/env";
 import { LINKS, Menu, NavLinks, WORK } from "./nav";
 
@@ -40,13 +41,13 @@ async function MenuFoot() {
   );
 }
 
-/** Says plainly when the people or the payments on screen are not real. */
+/** Says plainly when the people, the payments or the emails promised on screen are not real. */
 async function Strip() {
   await io();
   const e = env();
-  const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real"].filter(Boolean);
+  const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", !emailLive() && "no email is sent"].filter((x) => x !== false);
   if (!says.length) return null;
-  return <p className="bg-ink px-4 py-2 text-center text-xs text-paper">Test site: {says.join(", and ")}.</p>;
+  return <p className="bg-ink px-4 py-2 text-center text-xs text-paper">Test site: {new Intl.ListFormat("en-AU").format(says)}.</p>;
 }
 
 export function Header() {

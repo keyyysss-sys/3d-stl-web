@@ -45,6 +45,15 @@ export function priceManual(i: Common & { itemsCents: number }): PriceBreakdown 
   return finish({ materialCents: 0, machineCents: 0, setupCents: 0, minimumTopUpCents: 0, itemsCents: i.itemsCents, grams: 0, printSeconds: 0 }, i);
 }
 
+/** The same print with different postage, for when it shares a parcel. The work and our commission do not change. */
+export function withShipping(p: PriceBreakdown, shipping: ShippingChoice): PriceBreakdown {
+  const totalCents = p.itemsCents + shipping.priceCents;
+  return {
+    ...p, shippingCents: shipping.priceCents, shippingLabel: shipping.label, shippingSource: shipping.source, totalCents, earningsCents: totalCents - p.platformFeeCents,
+    gstIncludedCents: p.gstIncludedCents ? Math.round(totalCents / 11) : 0,
+  };
+}
+
 /** What a customer would pay a maker for a job at these prices, and what is left after commission. Delivery is left out. */
 export function whatYouKeep(run: { grams: number; printSeconds: number }, rates: Rates, feeBps: number, quantity = 1) {
   return priceSliced({ ...run, quantity, rates, feeBps, gstRegistered: false, shipping: { priceCents: 0, label: "", source: "collect" } });

@@ -1,6 +1,7 @@
 "use server";
 
 import { and, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { attempt, f, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
@@ -24,6 +25,8 @@ export async function pretendToPay(_: State, form: FormData): Promise<State> {
     if (!row || !(row.visitorId === v.visitorId || (v.userId && row.userId === v.userId))) throw new Refused("We could not find that payment.", 404);
     if (row.p.status === "expired") throw new Refused("This payment page has closed. Go back and try again.", 409);
     await recordPaid({ sessionId: i.sessionId, paymentIntentId: `sim_pi_${row.p.id}`, chargeId: `sim_ch_${row.p.id}`, amountCents: row.p.amountCents, livemode: false });
+    // Coming back from Stripe loads the whole page again. This does the same, so the bag in the header is empty.
+    revalidatePath("/", "layout");
     redirect(inside(i.next));
   });
 }

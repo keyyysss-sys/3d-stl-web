@@ -9,6 +9,8 @@ import { count, dayLong, dayRange, duration, grams, money, when } from "@/lib/fo
 import { getViewer } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
+import { titles } from "@/server/orders/parcel";
+import { STATUS_LABEL } from "@/server/orders/state";
 import { orderView, printSteps, type OrderView } from "@/server/orders/view";
 import { DemoTag, Docket, Notice, Specs } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
@@ -46,13 +48,16 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
       <header className="pt-8 pb-6 md:pt-12">
         <p className="figures text-sm text-ash">Order {o.code}{o.placedAt && <>, placed {when(o.placedAt)}</>}</p>
         <h1 className="mt-1 text-3xl break-words">{fresh && o.status === "finding_maker" ? "Thank you. It is ordered." : o.title}</h1>
-        {fresh && <p className="mt-2 text-lg">{o.title}. {emailLive() ? <>Your receipt is on its way to {o.email}.</> : "This test site does not send email, so keep this page’s address if you want to come back."}</p>}
+        {fresh && <p className="mt-2 text-lg">{o.title}. {emailLive() ? <>Your receipt is on its way to {o.email}.</> : "This test site does not send email. To come back, open this page’s address again in this browser."}</p>}
       </header>
       {v.simulated && <Notice className="mb-6">This order was made with a simulated payment. No money was taken and nobody will really print it.</Notice>}
       {v.testMode && <Notice className="mb-6">This order was paid with a Stripe test card. No money was taken.</Notice>}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0">
-          <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now"><Now v={v} /></section>
+          <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now">
+            <Now v={v} />
+            {v.parcel.length > 0 && <p className="mt-6 border-t border-line pt-4 text-sm">In the same parcel: {v.parcel.map((x, i) => <span key={x.code}>{i > 0 && ", "}<Link href={`/orders/${x.code}`} className="link font-bold">{x.title}</Link> ({STATUS_LABEL[x.status].toLowerCase()})</span>)}.{o.status === "dispatched" && " Check each one when it arrives, and confirm it on its own page."}</p>}
+          </section>
           {!["awaiting_payment"].includes(o.status) && <Steps className="mt-9" steps={printSteps(o, v.events)} />}
           {v.can.review && <Section title={`How did ${v.maker!.name} do?`}><ReviewForm code={o.code} /></Section>}
           {v.review && <Section title="Your review"><p><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></Section>}
@@ -74,15 +79,15 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
             ...(v.printer ? [["Printer", v.printer] as [string, ReactNode]] : []),
             ...(v.price.printSeconds ? [["Print time", duration(v.price.printSeconds)] as [string, ReactNode], ["Plastic", grams(v.price.grams)] as [string, ReactNode]] : []),
           ]} />}
-          <div className="mt-8"><Docket totalLabel={o.status === "awaiting_payment" ? "To pay" : "Paid"} lines={[{ label: "Printing", cents: v.price.itemsCents }, { label: o.delivery === "collect" ? "Collection" : "Delivery", cents: v.price.shippingCents, note: v.price.shippingLabel }]} totalCents={o.totalCents} foot={v.price.gstIncludedCents ? `Includes ${money(v.price.gstIncludedCents)} GST` : undefined} /></div>
+          <div className="mt-8"><Docket totalLabel={o.status === "awaiting_payment" ? "To pay" : "Paid"} lines={[{ label: "Printing", cents: v.price.itemsCents }, { label: o.delivery === "collect" ? "Collection" : "Delivery", cents: v.price.shippingCents, note: v.price.shippingLabel, zero: o.delivery === "ship" ? "Included" : undefined }]} totalCents={o.totalCents} foot={v.price.gstIncludedCents ? `Includes ${money(v.price.gstIncludedCents)} GST` : undefined} /></div>
           {v.refunds.map((r) => <p key={r.id} className="mt-3 border-l-[6px] border-ink bg-road px-4 py-2.5 text-sm">{r.status === "succeeded" ? `Refunded ${money(r.amountCents)}.` : r.status === "declined" ? "Your refund request was not approved." : r.status === "requested" ? "Your problem report is with our team." : r.status === "failed" ? "The refund hit a problem and our team is on it." : `Refund of ${money(r.amountCents)} on its way. Banks usually take 5 to 10 days.`}{r.note && ` ${r.note}`}</p>)}
           {o.shipTo && <address className="mt-8 text-sm not-italic"><b>Posting to</b><br />{o.shipTo.name}<br />{o.shipTo.line1}{o.shipTo.line2 && <>, {o.shipTo.line2}</>}<br />{o.shipTo.suburb} {o.shipTo.state} {o.shipTo.postcode}</address>}
           <div className="mt-8 grid justify-items-start gap-1">
             {v.can.again && <AgainButton code={o.code} />}
-            {v.can.cancel && <CancelButton code={o.code} total={money(o.totalCents)} />}
+            {v.can.cancel && <CancelButton code={o.code} total={money(v.cancelCents)} stays={v.cancelCents < o.totalCents ? `The ${money(o.totalCents - v.cancelCents)} postage stays with ${titles(v.parcel)}, still to be posted.` : undefined} />}
             {v.can.report && <ProblemForm code={o.code} />}
           </div>
-          {!o.hasAccount && !viewer.user && <p className="mt-8 border-t border-line pt-5 text-sm">Want to find this later without the email? <Link className="link" href={`/sign-up?next=${encodeURIComponent(`/orders/${o.code}`)}`}>Create an account</Link> and this order moves into it.</p>}
+          {!o.hasAccount && !viewer.user && <p className="mt-8 border-t border-line pt-5 text-sm">Want to see this on another device? <Link className="link" href={`/sign-up?next=${encodeURIComponent(`/orders/${o.code}`)}`}>Create an account</Link> and this order moves into it.</p>}
         </aside>
       </div>
     </div>
@@ -98,13 +103,15 @@ function Now({ v }: { v: OrderView }) {
   const o = v.order, who = v.maker?.name;
   const say = (title: string, body: ReactNode, action?: ReactNode) => <><h2 id="now" className="text-2xl">{title}</h2><div className="mt-3 max-w-prose">{body}</div>{action && <div className="mt-6">{action}</div>}</>;
   const by = o.dispatchBy && <>{o.delivery === "collect" ? "Ready to collect" : "Posted"} by <b>{dayLong(o.dispatchBy)}</b>{o.delivery === "ship" && o.arriveFrom && o.arriveTo && <>, arriving <b>{dayRange(o.arriveFrom, o.arriveTo)}</b></>}.</>;
+  // One maker has to be able to make everything in a parcel, so fewer prints are easier to place.
+  const fewer = v.parcel.length > 0 && <p className="mt-2">It goes in one parcel with {titles(v.parcel)}, so one maker has to be able to print it all. If you cancel one of them, we ask again for the rest.</p>;
   switch (o.status) {
     case "awaiting_payment": return say("Not paid yet", "This order starts once it is paid. If you closed the payment page, go back to the price and try again.");
     case "finding_maker": return say("Waiting for a maker to accept", v.asked
       ? <><p>We asked <b>{v.asked.name}</b> in {v.asked.suburb}, {v.asked.state}. They have until {when(v.asked.respondBy)} to answer. If they cannot take it, it goes to the next nearest maker and we email you.</p>{by && <p className="mt-2">{by}</p>}</>
       : "We are asking the nearest maker now. If they cannot take it, it goes to the next one and we email you.");
-    case "needs_customer": return say("Nobody can take this at your price", <>The nearest makers cannot do this job for {money(o.totalCents)} right now. You can wait for one to come free at the price you paid, or cancel and get everything back.</>, <div className="flex flex-wrap items-start gap-4"><WaitButton code={o.code} /></div>);
-    case "waitlisted": return say("On the waiting list", "No maker can take this right now. We check whenever someone comes back online, and will email you as soon as one accepts. You can cancel for a full refund at any time.");
+    case "needs_customer": return say("Nobody can take this at your price", <><p>The nearest makers cannot do this job for what you paid. You can wait for one who can, or cancel and get your money back.</p>{fewer}</>, <div className="flex flex-wrap items-start gap-4"><WaitButton code={o.code} /></div>);
+    case "waitlisted": return say("On the waiting list", <><p>No maker can take this right now. We check whenever someone comes back online, and will email you as soon as one accepts. You can cancel for a full refund at any time.</p>{fewer}</>);
     case "accepted": return say(`${who} has your order`, <><p>It is in their queue. {by}</p>{v.pickup && <Pickup {...v.pickup} soon />}</>);
     case "printing": return say("Being printed now", <><p>{who} started your print. {by}</p>{v.pickup && <Pickup {...v.pickup} soon />}</>);
     case "ready": return say("Ready to collect", v.pickup && <Pickup {...v.pickup} />, v.can.confirm && <ReceivedButton code={o.code} label="I have collected it" />);

@@ -7,16 +7,16 @@ import { Form, FormMessage, SelectField, Submit, TextArea, TextField } from "@/u
 
 const Id = ({ id }: { id: string }) => <input type="hidden" name="orderId" value={id} />;
 
-export function Answer({ id }: { id: string }) {
+export function Answer({ id, prints }: { id: string; prints: number }) {
   const [no, setNo] = useState(false);
   if (no) return (
     <Form action={declineJob} className="max-w-md">
       <Id id={id} />
-      <SelectField label="Why not this one?" name="reason" placeholder="Choose one" options={DECLINE_REASONS.map((v) => ({ value: v, label: v }))} hint="The customer does not see this. If you say it should not be printed, our team looks at it before anyone else is asked." />
+      <SelectField label={prints > 1 ? "Why not these?" : "Why not this one?"} name="reason" placeholder="Choose one" options={DECLINE_REASONS.map((v) => ({ value: v, label: v }))} hint="The customer does not see this. If you say it should not be printed, our team looks at it before anyone else is asked." />
       <div className="mt-4 flex flex-wrap items-center gap-5"><Submit look="plain" busy="Passing it on">Pass it on</Submit><button type="button" className="btn-quiet" onClick={() => setNo(false)}>Back</button></div>
     </Form>
   );
-  return <Form action={acceptJob} quiet><Id id={id} /><div className="flex flex-wrap items-center gap-x-6 gap-y-2"><Submit busy="Accepting">Accept this job</Submit><button type="button" className="btn-quiet" onClick={() => setNo(true)}>I cannot take it</button></div><FormMessage /></Form>;
+  return <Form action={acceptJob} quiet><Id id={id} /><div className="flex flex-wrap items-center gap-x-6 gap-y-2"><Submit busy="Accepting">{prints > 2 ? `Accept all ${prints} prints` : prints === 2 ? "Accept both prints" : "Accept this job"}</Submit><button type="button" className="btn-quiet" onClick={() => setNo(true)}>{prints > 1 ? "I cannot take them" : "I cannot take it"}</button></div><FormMessage /></Form>;
 }
 
 export const Start = ({ id }: { id: string }) => <Form action={startJob} quiet><Id id={id} /><Submit busy="Saving">I have started printing</Submit><FormMessage /></Form>;
@@ -37,13 +37,13 @@ export function Post({ id }: { id: string }) {
   );
 }
 
-export function GiveUp({ id }: { id: string }) {
+export function GiveUp({ id, prints }: { id: string; prints: number }) {
   const [open, setOpen] = useState(false);
   if (!open) return <button type="button" className="btn-quiet text-sm" onClick={() => setOpen(true)}>I can no longer make this</button>;
   return (
     <Form action={giveUpJob} className="border-l-[6px] border-ink bg-road p-4">
       <Id id={id} />
-      <TextArea label="What happened?" name="reason" rows={3} maxLength={500} hint="The job goes to another maker at the same price. The customer is told, but does not see your reason." />
+      <TextArea label="What happened?" name="reason" rows={3} maxLength={500} hint={`${prints > 1 ? `Everything in the parcel goes` : "The job goes"} to another maker at the same price. The customer is told, but does not see your reason.`} />
       <div className="mt-4 flex flex-wrap gap-4"><Submit look="stop" small busy="Handing it back">Hand it back</Submit><button type="button" className="btn-quiet text-sm" onClick={() => setOpen(false)}>Keep it</button></div>
     </Form>
   );

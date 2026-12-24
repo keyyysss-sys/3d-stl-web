@@ -3,6 +3,7 @@ import { db, schema } from "../db";
 import { HOLDS_A_KEY } from "../email/outbox";
 import { env } from "../env";
 import { modelChoices, ratesOf } from "../orders/maker-view";
+import { comesBack, jobOf } from "../orders/parcel";
 import type { OrderStatus } from "../orders/state";
 import { canPartRefund, refundedOn, split } from "../payments/split";
 import { detailsOf } from "../people/designers";
@@ -68,7 +69,7 @@ export async function findOrders(i: { view: OrderViewName; q: string | null; pag
 export async function staffOrder(code: string) {
   const [o] = await db.select().from(O).where(eq(O.code, code.toUpperCase()));
   if (!o) return null;
-  const [events, offers, refunds, payment, [transfer], reports, emails, [part], [maker], [designer], [request], threads, [account], siblings] = await Promise.all([
+  const [events, offers, refunds, payment, [transfer], reports, emails, [part], [maker], [designer], [request], threads, [account], siblings, job] = await Promise.all([
     db.select({ id: schema.orderEvents.id, at: schema.orderEvents.createdAt, actor: schema.orderEvents.actor, who: U.name, message: schema.orderEvents.message, to: schema.orderEvents.toStatus, shown: schema.orderEvents.customerVisible }).from(schema.orderEvents).leftJoin(U, eq(U.id, schema.orderEvents.actorUserId)).where(eq(schema.orderEvents.orderId, o.id)).orderBy(desc(schema.orderEvents.createdAt), desc(schema.orderEvents.id)),
     db.select({ id: As.id, status: As.status, at: As.createdAt, respondBy: As.respondBy, respondedAt: As.respondedAt, reason: As.reason, km: As.distanceKm, earningsCents: As.earningsCents, maker: M.displayName, suburb: M.suburb, userId: M.userId, printer: sql<string>`${schema.printerModels.manufacturer} || ' ' || ${schema.printerModels.model}` })
       .from(As).innerJoin(M, eq(M.id, As.makerId)).innerJoin(schema.printers, eq(schema.printers.id, As.printerId)).innerJoin(schema.printerModels, eq(schema.printerModels.id, schema.printers.modelId)).where(eq(As.orderId, o.id)).orderBy(asc(As.createdAt)),
@@ -76,7 +77,7 @@ export async function staffOrder(code: string) {
     db.select().from(P).where(eq(P.checkoutId, o.checkoutId)).orderBy(desc(P.createdAt)),
     db.select().from(T).where(eq(T.orderId, o.id)),
     db.select({ id: Rp.id, reason: Rp.reason, status: Rp.status, at: Rp.createdAt }).from(Rp).where(eq(Rp.orderId, o.id)).orderBy(desc(Rp.createdAt)),
-    db.select({ id: E.id, kind: E.kind, to: E.toEmail, subject: E.subject, status: E.status, at: E.createdAt, error: E.lastError }).from(E).where(eq(E.orderId, o.id)).orderBy(desc(E.createdAt)).limit(60),
+    db.select({ id: E.id, kind: E.kind, to: E.toEmail, subject: E.subject, status: E.status, at: E.createdAt, error: E.lastError }).from(E).where(or(eq(E.orderId, o.id), o.parcelId ? sql`${E.orderId} in (select x.id from orders x where x.parcel_id = ${o.parcelId})` : undefined)).orderBy(desc(E.createdAt)).limit(60),
     o.quoteId ? db.select({
       quantity: Q.quantity, material: schema.materials.name, colour: Q.colour, quality: Q.quality, strength: Q.strength, supports: Q.supports, basis: Q.basis, fileId: Q.modelFileId, filename: schema.files.filename, meshId: A.meshFileId, x: A.sizeX, y: A.sizeY, z: A.sizeZ, slug: D.slug,
       slicer: schema.slices.slicerVersion, seconds: schema.slices.printSeconds, grams: schema.slices.filamentGrams, layers: schema.slices.layers,
@@ -87,7 +88,8 @@ export async function staffOrder(code: string) {
     o.projectId ? db.select({ id: schema.designRequests.id, code: schema.designRequests.code, description: schema.designRequests.description, stage: schema.projects.stage, scope: schema.proposals.scope, revisions: schema.proposals.revisions }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).innerJoin(schema.proposals, eq(schema.proposals.id, schema.projects.proposalId)).where(eq(schema.projects.id, o.projectId)) : [],
     db.select({ id: schema.threads.id }).from(schema.threads).where(o.projectId ? sql`${schema.threads.requestId} = (select request_id from projects where id = ${o.projectId}) and ${schema.threads.designerId} = ${o.designerId}` : eq(schema.threads.orderId, o.id)),
     o.userId ? db.select({ id: U.id, name: U.name }).from(U).where(eq(U.id, o.userId)) : [],
-    db.select({ code: O.code, title: O.title }).from(O).where(and(eq(O.checkoutId, o.checkoutId), ne(O.id, o.id))),
+    db.select({ code: O.code, title: O.title, parcelId: O.parcelId }).from(O).where(and(eq(O.checkoutId, o.checkoutId), ne(O.id, o.id))),
+    jobOf(db, o),
   ]);
   const paid = payment.find((p) => ["succeeded", "partially_refunded", "refunded"].includes(p.status)) ?? payment[0] ?? null;
   const [messages, disputes] = await Promise.all([
@@ -95,7 +97,7 @@ export async function staffOrder(code: string) {
     paid ? db.select().from(Di).where(eq(Di.paymentId, paid.id)).orderBy(desc(Di.createdAt)) : [],
   ]);
   const refunded = refunds.filter((r) => r.status === "succeeded").reduce((n, r) => n + r.amountCents, 0);
-  return { order: o, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages, disputes, account: account ?? null, siblings, share: split(o, refunded), refundedCents: refunded, leftCents: o.totalCents - refunded, partOk: canPartRefund(o) };
+  return { order: o, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages, disputes, account: account ?? null, siblings, parcel: siblings.filter((x) => o.parcelId && x.parcelId === o.parcelId), prints: job.length, share: split(o, refunded), refundedCents: refunded, leftCents: comesBack(o, job) - refunded, partOk: canPartRefund(o) };
 }
 export type StaffOrder = NonNullable<Awaited<ReturnType<typeof staffOrder>>>;
 

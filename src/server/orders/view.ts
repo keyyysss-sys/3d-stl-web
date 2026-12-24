@@ -1,9 +1,11 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, ne } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { ALIKE, apart } from "../../lib/colour";
 import { db, schema } from "../db";
 import type { Viewer } from "../files/service";
-import { getOrderFor, liveAssignment, type Order } from "./core";
+import { forCustomer } from "../quotes/view";
+import { getOrderFor, liveAssignment, O, type Order } from "./core";
+import { comesBack, jobOf } from "./parcel";
 import { CUSTOMER_CAN_CANCEL } from "./state";
 
 type Reader = Viewer & { orderKeys?: Record<string, string> };
@@ -12,7 +14,7 @@ type Reader = Viewer & { orderKeys?: Record<string, string> };
 export async function orderView(viewer: Reader, code: string) {
   // Staff have their own page for this, so nobody reads a customer's page as if they were them.
   const o = await getOrderFor({ ...viewer, staff: false }, code);
-  const [events, offer, [maker], [printer], [q], [review], refunds, [payment], [request]] = await Promise.all([
+  const [events, offer, [maker], [printer], [q], [review], refunds, [payment], [request], parcel, job] = await Promise.all([
     db.select().from(schema.orderEvents).where(and(eq(schema.orderEvents.orderId, o.id), eq(schema.orderEvents.customerVisible, true))).orderBy(desc(schema.orderEvents.createdAt)),
     liveAssignment(db, o.id),
     o.makerId ? db.select().from(schema.makers).where(eq(schema.makers.id, o.makerId)) : [],
@@ -22,18 +24,21 @@ export async function orderView(viewer: Reader, code: string) {
     db.select().from(schema.refunds).where(eq(schema.refunds.orderId, o.id)).orderBy(asc(schema.refunds.createdAt)),
     db.select().from(schema.payments).where(eq(schema.payments.checkoutId, o.checkoutId)).orderBy(desc(schema.payments.createdAt)).limit(1),
     o.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, o.projectId)) : [],
+    o.parcelId ? db.select({ code: O.code, title: O.title, status: O.status }).from(O).where(and(eq(O.parcelId, o.parcelId), ne(O.id, o.id))).orderBy(O.id) : [],
+    jobOf(db, o),
   ]);
   const [asked] = offer?.status === "offered" ? await db.select({ name: schema.makers.displayName, suburb: schema.makers.suburb, state: schema.makers.state, isDemo: schema.makers.isDemo }).from(schema.makers).where(eq(schema.makers.id, offer.makerId)) : [];
   const [thread] = maker ? await db.select({ id: schema.threads.id }).from(schema.threads).where(and(eq(schema.threads.orderId, o.id), eq(schema.threads.makerId, maker.id))) : [];
   const [analysis] = q ? await db.select({ meshFileId: schema.modelAnalyses.meshFileId, x: schema.modelAnalyses.sizeX, y: schema.modelAnalyses.sizeY, z: schema.modelAnalyses.sizeZ }).from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.q.modelFileId)) : [];
   const [stock] = q?.shown && q.q.colour && (o.printerId ?? q.q.printerId) ? await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, (o.printerId ?? q.q.printerId)!), eq(schema.printerMaterials.materialId, q.q.materialId))) : [];
   const hex = stock?.colours.find((c) => c.name === q!.q.colour)?.hex;
-  const { platformFeeCents: _f, earningsCents: _e, ...price } = o.price;
   const going = o.delivery === "collect" && ["accepted", "printing", "ready"].includes(o.status) && maker;
   const openRefund = refunds.find((r) => ["requested", "approved", "processing"].includes(r.status)) ?? null;
   return {
     order: { id: o.id, code: o.code, kind: o.kind, status: o.status, title: o.title, totalCents: o.totalCents, delivery: o.delivery, shipTo: o.shipTo, dispatchBy: o.dispatchBy, arriveFrom: o.arriveFrom, arriveTo: o.arriveTo, carrier: o.carrier, trackingNumber: o.trackingNumber, trackingUrl: o.trackingUrl, placedAt: o.placedAt, dispatchedAt: o.dispatchedAt, deliveredAt: o.deliveredAt, completedAt: o.completedAt, email: o.email, hasAccount: !!o.userId },
-    price, requestCode: request?.code ?? null,
+    price: forCustomer(o.price), requestCode: request?.code ?? null,
+    /** Other prints that travel, or travelled, in the same parcel. */
+    parcel, /** What comes back if they cancel this one now. Less than they paid when others in the parcel still need the postage. */ cancelCents: comesBack(o, job),
     maker: maker ? { name: maker.displayName, slug: maker.slug, suburb: maker.suburb, state: maker.state, isDemo: maker.isDemo } : null,
     printer: printer ? `${printer.brand} ${printer.name}` : null,
     asked: asked && offer ? { ...asked, respondBy: offer.respondBy } : null,

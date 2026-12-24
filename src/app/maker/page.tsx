@@ -8,6 +8,7 @@ import { requireUser } from "@/server/auth/viewer";
 import { db } from "@/server/db";
 import { makerForUser } from "@/server/orders/core";
 import { makerJobs, setupOf, type MakerJob } from "@/server/orders/maker-view";
+import { add, titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
@@ -39,7 +40,7 @@ async function Jobs({ searchParams }: PageProps<"/maker">) {
       {offers.length > 0 && (
         <section className="mt-8" aria-labelledby="offers">
           <h2 id="offers" className="text-2xl">{offers.length === 1 ? "A job needs your answer" : `${offers.length} jobs need your answer`}</h2>
-          <ul className="mt-5 grid gap-4">{offers.map((j, i) => <Offer key={j.code} j={j} first={i === 0} />)}</ul>
+          <ul className="mt-5 grid gap-4">{offers.map((jobs, i) => <Offer key={jobs[0].code} jobs={jobs} first={i === 0} />)}</ul>
         </section>
       )}
 
@@ -56,16 +57,18 @@ async function Jobs({ searchParams }: PageProps<"/maker">) {
 const Nothing = ({ children }: { children: ReactNode }) => <p className="mt-3 max-w-prose border-t-2 border-ink pt-4 text-ash">{children}</p>;
 const what = (j: MakerJob) => `${j.quantity} × ${plain(j.material)}${j.colour ? `, ${j.colour.toLowerCase()}` : ""}`;
 
-function Offer({ j, first }: { j: MakerJob; first: boolean }) {
+/** One question for everything that goes in one parcel. */
+function Offer({ jobs, first }: { jobs: MakerJob[]; first: boolean }) {
+  const [j] = jobs, several = jobs.length > 1, pictures = jobs.filter((x) => x.image).slice(0, 4);
   return (
     <li className="sign sign-flush grid items-center gap-x-7 gap-y-4 p-4 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:p-5 lg:grid-cols-[7.5rem_minmax(0,1fr)_auto_auto]">
-      <div className="relative hidden aspect-square overflow-hidden rounded-picture bg-road sm:block" style={{ background: j.tint ?? undefined }}>{j.image && <Image src={j.image} alt="" fill sizes="8rem" className="object-cover" />}</div>
+      <div className={cx("hidden aspect-square gap-1 overflow-hidden rounded-picture bg-road sm:grid", pictures.length > 1 && "grid-cols-2 bg-paper")}>{pictures.map((x) => <div key={x.code} className="relative" style={{ background: x.tint ?? undefined }}><Image src={x.image!} alt="" fill sizes="8rem" className="object-cover" /></div>)}</div>
       <div className="min-w-0">
-        <h3 className="text-xl break-words"><Link href={`/maker/jobs/${j.code}`} className="hover:underline">{j.title}</Link></h3>
-        <p className="mt-1">{what(j)}, on {j.printer}{j.printSeconds ? <>, <span className="figures">{duration(j.printSeconds * j.quantity)}</span> to print</> : null}</p>
-        <p className="mt-1 text-sm text-ash">{j.delivery === "ship" ? `Post to ${j.going}` : `${j.customer} will collect it from you`}{j.delivery === "collect" && j.distanceKm !== null && ` (lives ${km(j.distanceKm).toLowerCase()} away)`}. Answer by <b className="text-ink">{when(j.respondBy)}</b> or it goes to someone else.</p>
+        <h3 className="text-xl break-words"><Link href={`/maker/jobs/${j.code}`} className="hover:underline">{titles(jobs)}</Link></h3>
+        {jobs.map((x) => <p key={x.code} className="mt-1">{several && <><b>{x.title}:</b> </>}{what(x)}, on {x.printer}{x.printSeconds ? <>, <span className="figures">{duration(x.printSeconds * x.quantity)}</span> to print</> : null}</p>)}
+        <p className="mt-1 text-sm text-ash">{j.delivery === "ship" ? `Post to ${j.going}${several ? " in one parcel" : ""}` : `${j.customer} will collect it from you`}{j.delivery === "collect" && j.distanceKm !== null && ` (lives ${km(j.distanceKm).toLowerCase()} away)`}. Answer by <b className="text-ink">{when(j.respondBy)}</b> or {several ? "they go" : "it goes"} to someone else.</p>
       </div>
-      <p className="figures sm:col-start-2 lg:col-start-auto lg:text-right"><span className="block text-sm text-ash">You earn</span><span className="text-2xl font-extrabold tracking-tight">{money(j.earningsCents)}</span></p>
+      <p className="figures sm:col-start-2 lg:col-start-auto lg:text-right"><span className="block text-sm text-ash">You earn</span><span className="text-2xl font-extrabold tracking-tight">{money(add(jobs, (x) => x.earningsCents))}</span></p>
       <Link href={`/maker/jobs/${j.code}`} className={cx("btn sm:col-start-2 sm:justify-self-start lg:col-start-auto", first ? "btn-go" : "btn-plain")}>See the job</Link>
     </li>
   );
@@ -73,6 +76,7 @@ function Offer({ j, first }: { j: MakerJob; first: boolean }) {
 
 function Table({ jobs, due, finished }: { jobs: MakerJob[]; due?: boolean; finished?: boolean }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+  const mates = (j: MakerJob) => jobs.filter((x) => j.parcelId && x.parcelId === j.parcelId && x.id !== j.id);
   return (
     <table className="data mt-3">
       <thead><tr><th>Job</th><th className="hidden sm:table-cell">Make</th><th>{finished ? "Result" : "Stage"}</th><th className="hidden md:table-cell">{due ? "Post or have ready by" : finished ? "Finished" : "Going to"}</th><th className="text-right!">You earn</th></tr></thead>
@@ -81,7 +85,7 @@ function Table({ jobs, due, finished }: { jobs: MakerJob[]; due?: boolean; finis
           const late = due && j.dispatchBy && j.dispatchBy < today;
           return (
             <tr key={j.code}>
-              <td><Link href={`/maker/jobs/${j.code}`} className="link font-bold">{j.title}</Link><span className="figures block text-ash">{j.code}, {j.customer}</span>{j.unread && <span className="mt-1 block"><Status>New message</Status></span>}</td>
+              <td><Link href={`/maker/jobs/${j.code}`} className="link font-bold">{j.title}</Link><span className="figures block text-ash">{j.code}, {j.customer}</span>{mates(j).length > 0 && !finished && <span className="block text-ash">Same parcel as {titles(mates(j))}</span>}{j.unread && <span className="mt-1 block"><Status>New message</Status></span>}</td>
               <td className="hidden sm:table-cell">{what(j)}<span className="block text-ash">{j.printer}{j.printSeconds ? `, ${duration(j.printSeconds * j.quantity)}` : ""}</span></td>
               <td><Status tone={j.status === "printing" ? "on" : ["refunded", "cancelled"].includes(j.status) ? "problem" : finished ? "off" : "wait"}>{j.status === "accepted" ? "Ready to start" : STATUS_LABEL[j.status]}</Status>{due && j.dispatchBy && <span className={cx("figures mt-1 block md:hidden", late && "font-bold text-stop")}>by {day(j.dispatchBy)}</span>}</td>
               <td className={cx("figures hidden md:table-cell", late && "font-bold text-stop")}>{due ? (j.dispatchBy ? `${day(j.dispatchBy)}${late ? ", late" : ""}` : "To agree") : finished ? (j.completedAt ? when(j.completedAt) : when(j.updatedAt)) : (j.going ?? "Collection")}</td>

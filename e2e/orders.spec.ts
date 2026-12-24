@@ -1,4 +1,4 @@
-import { cast, cents, codeIn, expect, LOGINS, test, type Person } from "./kit";
+import { cast, cents, codeIn, emailedLink, expect, LOGINS, test, type Person } from "./kit";
 
 /** The amount shown on a line of the price panel. */
 const line = async (p: Person, label: string) => cents(await p.page.locator("div.figures > div").filter({ visible: true }).filter({ hasText: new RegExp(`^${label}`) }).first().locator(":scope > :last-child").innerText());
@@ -151,29 +151,65 @@ test("K: a paused printer gets no work, and its unanswered job moves on", async 
   await expect(m.button("Pause", true)).toBeVisible();
 });
 
-test("several prints go in one bag and one payment, each with its own delivery", async ({ open }, info) => {
-  const { near } = cast(info.project.name), c = await open("customer");
+test("two prints from one maker share one payment, one parcel and one postage", async ({ open }, info) => {
+  const { near } = cast(info.project.name), c = await open("customer"), email = `lee-${info.project.name}@example.test`;
+  const apart: number[] = [], post: number[] = [];
   for (const [i, slug] of ["star-knob-m8", "control-knob-6mm"].entries()) {
     await c.goto(`/designs/${slug}`);
     await c.button("Print this design").click();
     await c.page.waitForURL(/\/quote\//);
     if (i === 0) await c.suburb(/Where is it going/, near.suburb);
+    await expect(c.button("Add to bag and keep looking")).toBeEnabled();
+    apart.push(await line(c, "Total"));
+    post.push(await line(c, "Delivery"));
     await c.button("Add to bag and keep looking").click();
     await expect(c.link("Open your bag")).toBeVisible();
   }
   await c.link("Open your bag").click();
   await c.sees("Your bag");
-  await expect(c.page.getByRole("main").getByRole("listitem").filter({ visible: true })).toHaveCount(2);
-  const pays = c.button(/^Pay \$/);
-  const before = cents(await pays.innerText());
+  await expect(c.page.getByRole("region", { name: `Posted from ${near.maker}` }).filter({ visible: true }).getByRole("listitem")).toHaveCount(2);
+  const pays = c.button(/^Pay \$/), toPay = async () => ((await pays.count()) ? cents(await pays.innerText()) : 0);
+  expect(post[0]).toBeGreaterThan(0);
+  expect(await toPay()).toBe(apart[0] + apart[1] - post[0]);
+  const before = await toPay();
   await c.page.getByLabel("Quantity").filter({ visible: true }).first().selectOption("3");
-  await expect.poll(async () => (await pays.count()) ? cents(await pays.innerText()) : 0, { timeout: 60_000 }).toBeGreaterThan(before);
+  await expect.poll(toPay, { timeout: 60_000 }).toBeGreaterThan(before);
+
   await c.field("Full name").fill("Lee Park");
-  await c.field("Email").fill(`lee-${info.project.name}@example.test`);
+  await c.field("Email").fill(email);
   await c.field("Street address").fill("2 Test Street");
   await pays.click();
   await c.pay(true);
-  await c.sees("Thank you. All 2 are ordered.");
-  await expect(c.page.getByRole("main")).toContainText(/Star knob/);
-  await expect(c.page.getByRole("main")).toContainText(/Control knob/);
+  await c.sees("Thank you. Both are ordered.");
+  await expect(c.text(/same parcel as/)).toBeVisible();
+  await expect(c.link("Bag", true)).toBeVisible(); // empty again, so there is no number beside it
+  await c.page.getByRole("main").getByRole("link", { name: /knob/i }).filter({ visible: true }).first().click();
+  await c.page.waitForURL(/\/orders\//);
+  await expect(c.text(near.maker)).toBeVisible();
+
+  // One question and one press at each step for the maker, whichever print they open.
+  const m = await open("maker");
+  await m.signIn(near.login, `/maker/jobs/${codeIn(c.page.url(), "P")}`);
+  await m.sees(/^Take both prints for \$/);
+  await m.button("Accept both prints").click();
+  await m.sees("Ready when you are");
+  await m.button("I have started printing").click();
+  await m.field("Who is delivering it?").selectOption("Australia Post");
+  await m.field("Tracking number").fill("TEST00000002");
+  await m.button("I have posted it").click();
+  await m.sees("In the post");
+
+  // One email covers the parcel, and its link opens both orders on a device that has never been here.
+  const d = await open("the customer on another device");
+  await d.goto(await emailedLink(email, /are on their way/));
+  await d.sees("On its way");
+  const other = d.page.getByText("In the same parcel:").filter({ visible: true }).getByRole("link");
+  await other.click();
+  await expect(d.text("TEST00000002")).toBeVisible();
+  await d.button("It arrived and it is fine").click();
+  await d.sees("Finished");
+  // Saying one is fine says nothing about the other.
+  await other.click();
+  await d.sees("On its way");
+  await expect(d.page.getByText("In the same parcel:").filter({ visible: true })).toContainText("(finished)");
 });

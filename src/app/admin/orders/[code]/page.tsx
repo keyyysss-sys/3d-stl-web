@@ -7,6 +7,7 @@ import { cx } from "@/lib/cx";
 import { count, date, day, duration, grams, km, money, size, when } from "@/lib/format";
 import { staffOrder, type StaffOrder } from "@/server/admin/desk";
 import { requireStaff } from "@/server/auth/viewer";
+import { titles } from "@/server/orders/parcel";
 import { Docket, Notice, Prose, Specs, Status, type Tone } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { DETAIL, plain, STRENGTH } from "@/ui/words";
@@ -35,7 +36,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
       <header className="mt-10 border-b-2 border-ink pb-5">
         <p className="text-sm"><Link href="/admin/orders" className="link">All orders</Link></p>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2"><h1 className="text-2xl">{o.title}</h1><OrderStatusTag status={o.status} /></div>
-        <p className="figures mt-1 text-ash">{o.code}, {o.placedAt ? `placed ${when(o.placedAt)}` : "never paid for"}{v.siblings.length > 0 && <>, paid together with {v.siblings.map((s, i) => <span key={s.code}>{i > 0 && ", "}<Link href={`/admin/orders/${s.code}`} className="link">{s.title}</Link></span>)}</>}</p>
+        <p className="figures mt-1 text-ash">{o.code}, {o.placedAt ? `placed ${when(o.placedAt)}` : "never paid for"}{v.siblings.length > 0 && <>, paid together with {v.siblings.map((s, i) => <span key={s.code}>{i > 0 && ", "}<Link href={`/admin/orders/${s.code}`} className="link">{s.title}</Link>{o.parcelId && s.parcelId === o.parcelId && " (same parcel)"}</span>)}</>}</p>
       </header>
 
       {(asked || held.length > 0 || dispute) && (
@@ -88,7 +89,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
                   <tbody>{v.offers.map((a) => <tr key={a.id}><td><Link href={`/admin/people/${a.userId}`} className="link font-bold">{a.maker}</Link><span className="block text-ash">{a.suburb}{a.km !== null && `, ${km(a.km).toLowerCase()} away`}. {a.printer}</span></td><td><Status tone={OFFER[a.status][0]}>{OFFER[a.status][1]}</Status>{a.reason && <span className="mt-1 block text-ash">{a.reason}</span>}</td><td className="figures whitespace-nowrap">{when(a.at)}<span className="block text-ash">{a.respondedAt ? `Answered ${when(a.respondedAt)}` : `Until ${when(a.respondBy)}`}</span></td><td className="figures text-right">{money(a.earningsCents)}</td></tr>)}</tbody>
                 </Table>
               ) : <p className="text-ash">Nobody yet.</p>}
-              {canMoveOn && <Actions><Act action={lookAgain} send={{ id: o.id }} label="Find another maker" busy="Looking" ask={who ? `Take this off ${who.name} and ask the next maker? ${who.name} will be told to stop.` : "Start asking makers again? People who already said no are left out."} yes="Yes, find another" /></Actions>}
+              {canMoveOn && <Actions><Act action={lookAgain} send={{ id: o.id }} label="Find another maker" busy="Looking" ask={`${who ? `Take this off ${who.name} and ask the next maker? ${who.name} will be told to stop.` : "Start asking makers again? People who already said no are left out."}${v.prints > 1 ? ` It moves together with ${titles(v.parcel)}, in the same parcel.` : ""}`} yes="Yes, find another" /></Actions>}
             </section>
           )}
 
@@ -118,7 +119,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
         <aside className="grid grid-cols-[minmax(0,1fr)] content-start gap-10">
           <section aria-labelledby="paid" className="sign sign-flush p-6">
             <h2 id="paid" className="mb-3 text-lg">Money</h2>
-            <Docket totalCents={o.totalCents} totalLabel="Customer pays" lines={print ? [{ label: "Printing", cents: o.price.itemsCents }, { label: o.price.shippingLabel || "Delivery", cents: o.price.shippingCents }] : [{ label: "Design work", cents: o.totalCents }]} />
+            <Docket totalCents={o.totalCents} totalLabel="Customer pays" lines={print ? [{ label: "Printing", cents: o.price.itemsCents }, { label: o.price.shippingLabel || "Delivery", cents: o.price.shippingCents, zero: o.delivery === "ship" ? "Included" : undefined }] : [{ label: "Design work", cents: o.totalCents }]} />
             <Specs className="mt-4" rows={[
               ["Payment", payment ? `${PAID[payment.status]}${payment.provider === "simulated" ? " (test, no money moved)" : payment.livemode ? "" : " (Stripe test mode)"}` : "None"],
               ...(v.refundedCents ? [["Refunded", money(v.refundedCents)] as [string, string]] : []),
@@ -127,6 +128,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
               ...(payment?.provider === "stripe" && payment.paymentIntentId ? [["Stripe", <a key="s" className="link" target="_blank" rel="noreferrer noopener" href={`https://dashboard.stripe.com/${payment.livemode ? "" : "test/"}payments/${payment.paymentIntentId}`}>Open the payment</a>] as [string, React.ReactNode]] : []),
             ]} />
             {transfer?.blockedReason && <p className="mt-3 text-sm">{transfer.blockedReason}</p>}
+            {v.leftCents + v.refundedCents < o.totalCents && <p className="mt-3 text-sm">{money(o.totalCents - v.refundedCents - v.leftCents)} of this is postage for the whole parcel. If you refund this print before it is posted, that stays with {titles(v.parcel)}.</p>}
             {boss ? (canRefund || canFinish) && (
               <Actions>
                 {canRefund && !asked && <RefundActions orderId={o.id} leftCents={v.leftCents} partOk={v.partOk} />}

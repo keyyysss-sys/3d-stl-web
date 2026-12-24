@@ -106,7 +106,7 @@ export async function findPrinters(q: Search, conn: Conn = db): Promise<Candidat
     join printer_materials pm on pm.printer_id = p.id and pm.material_id = ${q.need.materialId}
     join materials mt on mt.id = pm.material_id
     left join model_materials mm on mm.model_id = p.model_id and mm.material_id = pm.material_id
-    left join lateral (select count(*) as open_jobs from assignments a join orders o on o.id = a.order_id
+    left join lateral (select count(distinct coalesce(o.parcel_id, o.id)) as open_jobs from assignments a join orders o on o.id = a.order_id
       where a.maker_id = m.id and (a.status = 'offered' or (a.status = 'accepted' and o.status in ('accepted', 'printing')))) w on true
     left join lateral (select sum((o.price->>'printSeconds')::float8) / 3600 as hours from orders o
       where o.printer_id = p.id and o.status in ('accepted', 'printing')) qh on true

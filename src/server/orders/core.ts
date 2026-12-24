@@ -20,9 +20,10 @@ export function tokenMatches(order: Pick<Order, "accessTokenHash">, token: strin
 export const orderLink = (o: Pick<Order, "id" | "code">) => `${env().APP_URL}/o/${o.code}/${orderToken(o.id)}`;
 export const site = (path: string) => `${env().APP_URL}${path}`;
 
-/** Locks the row, so two people acting at once take turns. */
+/** Locks an order and everything in the same parcel, always in the same sequence, so two people acting at once take turns. */
 export async function lockOrder(tx: Conn, id: string): Promise<Order> {
-  const [o] = await tx.select().from(O).where(eq(O.id, id)).for("update");
+  const rows = await tx.select().from(O).where(or(eq(O.id, id), sql`${O.parcelId} = (select x.parcel_id from orders x where x.id = ${id})`)).orderBy(O.id).for("update");
+  const o = rows.find((r) => r.id === id);
   if (!o) throw new Refused("We could not find that order.", 404);
   return o;
 }

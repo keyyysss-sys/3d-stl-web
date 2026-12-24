@@ -11,7 +11,7 @@ import { confirmReceived, reportProblem } from "@/server/orders/customer";
 import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
-import { disputeEvent, signedEvent } from "./fake-stripe";
+import { disputeEvent, refundEvent, signedEvent } from "./fake-stripe";
 import { bought, contact, emails, home, openShop, order, priced } from "./shop";
 import { drain, maker, pay, visitor } from "./world";
 
@@ -21,12 +21,12 @@ const say = async (ev: ReturnType<typeof signedEvent>) => {
   await drain();
 };
 const payment = async () => (await db.select().from(schema.payments)).find((p) => p.paymentIntentId)!;
-const refundEvent = (type: string, o: { id: string; amount: number; intent: string }) => signedEvent(type, { id: o.id, object: "refund", status: "succeeded", amount: o.amount, payment_intent: o.intent, metadata: {} });
 
 /** One payment for two prints. */
 async function bagOfTwo(v: Viewer) {
   const a = await priced(v), b = await priced(v, { quantity: 2 });
-  await checkoutQuotes(v, { quoteIds: [a.id, b.id], contact, shipTo: home, agreedTotalCents: a.price!.totalCents + b.price!.totalCents });
+  // One maker posts both together, so the postage is only paid once.
+  await checkoutQuotes(v, { quoteIds: [a.id, b.id], contact, shipTo: home, agreedTotalCents: a.price!.totalCents + b.price!.itemsCents });
   await pay(stripe, (await order()).checkoutId);
   await drain();
   const orders = await db.select().from(schema.orders);

@@ -3,7 +3,7 @@ import { POLICY } from "../../config";
 import { closest } from "../../lib/colour";
 import { db, schema, type Conn } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
-import { arrivalWindow, dispatchDay, type State } from "../delivery/calendar";
+import { arrivalWindow, readyDay, type State } from "../delivery/calendar";
 import { parcelFor } from "../delivery/parcel";
 import { shippingOptions, type ShippingOption } from "../delivery/shipping";
 import { env } from "../env";
@@ -121,33 +121,41 @@ export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candid
 }
 
 export async function ratesFor(makerIds: string[], conn: Conn = db) {
-  if (!makerIds.length) return new Map<string, (typeof schema.makerShippingRates.$inferSelect)[]>();
+  if (!makerIds.length) return new Map<string, Rate[]>();
   const rows = await conn.select().from(schema.makerShippingRates).where(inArray(schema.makerShippingRates.makerId, makerIds));
   return Map.groupBy(rows, (r) => r.makerId);
 }
 
-/** Price, postage and dates for one printer, from a finished slice. */
-export async function offerFrom(i: {
-  candidate: Candidate; slice: Slice; size: [number, number, number]; quantity: number; method: "ship" | "collect"; shippingId?: string | null;
-  dest: { state: State; postcode: string } | null; rates: (typeof schema.makerShippingRates.$inferSelect)[]; now?: Date;
-}): Promise<{ price: PriceBreakdown; timing: Timing; shipping: ShippingOption; options: ShippingOption[] } | null> {
-  const { candidate: c, slice } = i;
-  const parcel = parcelFor(i.size, slice.filamentGrams!, i.quantity);
-  const options = await shippingOptions(i.rates, c, parcel, i.dest);
-  const mine = options.filter((o) => o.method === i.method);
-  const shipping = mine.find((o) => o.id === i.shippingId) ?? mine[0];
+type Rate = typeof schema.makerShippingRates.$inferSelect;
+export type Part = { candidate: Candidate; slice: Slice; size: [number, number, number]; quantity: number };
+type Sending = { method: "ship" | "collect"; dest: { state: State; postcode: string } | null; rates: Rate[]; now?: Date };
+
+/**
+ * What one maker would charge to make these and send them in one parcel, and when. The first print carries the postage.
+ * `choose` picks from the ways to send it, cheapest first.
+ */
+export async function offerTogether(i: Sending & { parts: Part[]; choose?: (cheapestFirst: ShippingOption[]) => ShippingOption | undefined }): Promise<{ prices: PriceBreakdown[]; timing: Timing; shipping: ShippingOption; options: ShippingOption[] } | null> {
+  const from = i.parts[0].candidate, now = i.now ?? new Date();
+  const options = await shippingOptions(i.rates, from, parcelFor(i.parts.map((p) => ({ size: p.size, grams: p.slice.filamentGrams!, copies: p.quantity }))), i.dest);
+  const mine = options.filter((o) => o.method === i.method), shipping = i.choose ? i.choose(mine) : mine[0];
   if (!shipping) return null;
-  const price = priceSliced({
-    grams: slice.filamentGrams!, printSeconds: slice.printSeconds!, quantity: i.quantity, rates: c.rates, gstRegistered: c.gstRegistered, feeBps: env().PLATFORM_FEE_BPS,
-    shipping: { priceCents: shipping.priceCents, label: shipping.label, source: shipping.source },
-  });
-  const { day, productionDays } = dispatchDay(i.now ?? new Date(), c.hours, { queueHours: c.queueHours, printHours: price.printSeconds / 3600 });
-  const arrival = shipping.transit && i.dest ? arrivalWindow(day, shipping.transit, i.dest.state) : null;
+  const prices = i.parts.map((p, n) => priceSliced({
+    grams: p.slice.filamentGrams!, printSeconds: p.slice.printSeconds!, quantity: p.quantity, rates: p.candidate.rates, gstRegistered: from.gstRegistered, feeBps: env().PLATFORM_FEE_BPS,
+    shipping: { priceCents: n ? 0 : shipping.priceCents, label: shipping.label, source: shipping.source },
+  }));
+  const ready = readyDay(now, from.hours, i.parts.map((p, n) => ({ printerId: p.candidate.printerId, queueHours: p.candidate.queueHours, printSeconds: prices[n].printSeconds })));
+  const arrival = shipping.transit && i.dest ? arrivalWindow(ready.day, shipping.transit, i.dest.state) : null, collect = shipping.method === "collect" ? ready.day : null;
   const timing: Timing = {
-    dispatchBy: day, arriveFrom: arrival?.from ?? (shipping.method === "collect" ? day : null), arriveTo: arrival?.to ?? (shipping.method === "collect" ? day : null),
-    transitSource: shipping.method === "collect" ? "collect" : shipping.transit ? (shipping.source as "maker" | "auspost") : null, productionDays, queueHours: Math.round(c.queueHours * 10) / 10,
+    dispatchBy: ready.day, arriveFrom: arrival?.from ?? collect, arriveTo: arrival?.to ?? collect,
+    transitSource: collect ? "collect" : shipping.transit ? (shipping.source as "maker" | "auspost") : null, productionDays: ready.productionDays, queueHours: Math.round(ready.queueHours * 10) / 10,
   };
-  return { price, timing, shipping, options };
+  return { prices, timing, shipping, options };
+}
+
+/** Price, postage and dates for one print on one printer, from a finished slice. */
+export async function offerFrom(i: Sending & Part & { shippingId?: string | null }): Promise<{ price: PriceBreakdown; timing: Timing; shipping: ShippingOption; options: ShippingOption[] } | null> {
+  const t = await offerTogether({ ...i, parts: [i], choose: (mine) => mine.find((o) => o.id === i.shippingId) ?? mine[0] });
+  return t && { price: t.prices[0], timing: t.timing, shipping: t.shipping, options: t.options };
 }
 
 export const PROBLEMS = {

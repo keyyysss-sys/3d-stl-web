@@ -12,6 +12,7 @@ import { moveJobOn, onHold, withdrawOffers } from "../orders/assign";
 import { hasOpenProblem, lockOrder, logEvent, move, site, userEmail } from "../orders/core";
 import { decideRefund, stopWork } from "../orders/customer";
 import { resume } from "../orders/finish";
+import { askAround, jobOf, leaveParcel } from "../orders/parcel";
 import { clawBack, finishOrder, openRefund, refundedSoFar, tellProvider } from "../payments/service";
 import { canPartRefund } from "../payments/split";
 import type { Role } from "../auth/viewer";
@@ -152,8 +153,8 @@ export async function closeReport(s: Staff, id: string, actioned: boolean): Prom
     if (r.orderId && !actioned) {
       const o = await lockOrder(tx, r.orderId);
       if (o.status === "finding_maker" || o.status === "waitlisted") {
-        await logEvent(tx, o.id, { actor: "staff", userId: s.id, message: "We have checked your file and it is fine to print." });
-        await enqueue(tx, "order.offer", { orderId: o.id }, { dedupeKey: `offer:${o.id}` });
+        for (const x of await jobOf(tx, o)) await logEvent(tx, x.id, { actor: "staff", userId: s.id, message: x.id === o.id ? "We have checked your file and it is fine to print." : `We have checked ${o.title} and it is fine to print, so this parcel can go ahead.` });
+        await askAround(tx, o);
       }
     }
     await audit(tx, s, actioned ? "report.actioned" : "report.dismissed", id, r.reason.slice(0, 200));
@@ -171,7 +172,7 @@ export async function refundOrder(s: Staff, orderId: string, amountCents: number
   adminOnly(s);
   if (note.trim().length < 5) throw new Refused("Say why. The customer will see this.");
   await db.transaction(async (tx) => {
-    const o = await lockOrder(tx, orderId);
+    const o = await leaveParcel(tx, await lockOrder(tx, orderId), { actor: "staff", userId: s.id });
     const all = amountCents === o.totalCents - (await refundedSoFar(tx, o.id));
     if (!all && !canPartRefund(o)) throw new Refused("This can still move to another maker, who has to be paid in full. Refund all of it, or wait until it has been posted.", 409);
     await openRefund(tx, o, { amountCents, reason: note, by: "staff", approved: true, decidedBy: s.id });
@@ -201,7 +202,7 @@ export async function lookAgain(s: Staff, orderId: string): Promise<void> {
   await db.transaction(async (tx) => {
     const o = await lockOrder(tx, orderId);
     if (o.kind !== "print" || !["finding_maker", "needs_customer", "waitlisted", "accepted", "printing"].includes(o.status)) throw new Refused("This order can no longer move to another maker.", 409);
-    if (await onHold(tx, orderId)) throw new Refused("Someone reported this file. Decide that first.", 409);
+    if (await onHold(tx, await jobOf(tx, o))) throw new Refused("Someone reported this file. Decide that first.", 409);
     await moveJobOn(tx, o, s.id);
     await audit(tx, s, "order.rematched", o.code);
   });

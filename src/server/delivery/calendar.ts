@@ -75,6 +75,13 @@ export function dispatchDay(now: Date, m: MakerHours, i: { queueHours: number; p
   return { day: addWorkdays(start, productionDays - 1 + m.handlingDays, m.state, m.workdays), productionDays };
 }
 
+/** When the last of several prints is ready. Prints on one printer wait for each other; different printers work side by side. */
+export function readyDay(now: Date, m: MakerHours, work: { printerId: string; queueHours: number; printSeconds: number }[]): { day: Day; productionDays: number; queueHours: number } {
+  return [...Map.groupBy(work, (w) => w.printerId).values()]
+    .map((on) => ({ ...dispatchDay(now, m, { queueHours: on[0].queueHours, printHours: on.reduce((t, w) => t + w.printSeconds, 0) / 3600 }), queueHours: on[0].queueHours }))
+    .reduce((a, b) => (b.day > a.day ? b : a));
+}
+
 /** Carrier days run Monday to Friday and skip the destination's public holidays. */
 export function arrivalWindow(dispatch: Day, transit: { min: number; max: number }, destState: State): { from: Day; to: Day } {
   return { from: addWorkdays(dispatch, transit.min, destState), to: addWorkdays(dispatch, transit.max, destState) };

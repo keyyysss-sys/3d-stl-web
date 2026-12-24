@@ -67,12 +67,24 @@ describe("arrival window", () => {
 });
 
 describe("parcel size", () => {
+  const one = (size: [number, number, number], grams: number, copies: number) => ({ size, grams, copies });
   it("adds packing to a single part", () => {
-    expect(parcelFor([40, 30, 25], 12, 1)).toEqual({ grams: 12 + PACKING.grams, lengthMm: 80, widthMm: 70, heightMm: 65 });
+    expect(parcelFor([one([40, 30, 25], 12, 1)])).toEqual({ grams: 12 + PACKING.grams, lengthMm: 80, widthMm: 70, heightMm: 65 });
   });
   it("stacks copies instead of laying them end to end", () => {
-    const p = parcelFor([100, 60, 10], 20, 8);
+    const p = parcelFor([one([100, 60, 10], 20, 8)]);
     expect(p.lengthMm).toBeLessThanOrEqual(160);
     expect(p.grams).toBe(280);
+  });
+  it("packs different prints side by side in one box, with one lot of padding", () => {
+    // 100 x 60 x 10 on its flat side, and 80 x 50 x 30 on top of it.
+    expect(parcelFor([one([100, 60, 10], 20, 1), one([30, 80, 50], 45, 1)])).toEqual({ grams: 65 + PACKING.grams, lengthMm: 140, widthMm: 100, heightMm: 80 });
+  });
+  it("does not depend on which print comes first", () => {
+    const parts = [one([20, 20, 200], 30, 1), one([90, 90, 12], 40, 3), one([45, 30, 30], 9, 2)];
+    expect(parcelFor(parts)).toEqual(parcelFor([...parts].reverse()));
+  });
+  it("is never smaller than the biggest thing in it", () => {
+    expect(parcelFor([one([20, 20, 200], 30, 1), one([90, 90, 12], 40, 1)]).lengthMm).toBe(240);
   });
 });

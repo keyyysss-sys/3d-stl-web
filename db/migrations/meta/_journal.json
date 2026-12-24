@@ -57,6 +57,13 @@
       "when": 1798102978567,
       "tag": "0007_drop_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798118533121,
+      "tag": "0008_parcels",
+      "breakpoints": true
     }
   ]
 }

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Working } from "@/ui/bits";
 
 /** Coming back from the payment page proves nothing. We wait for the payment provider to tell us itself. */
-export function WaitForPayment({ id }: { id: string }) {
+export function WaitForPayment({ id, email }: { id: string; /** Where the order will be sent, if this site sends email. */ email: string | null }) {
   const router = useRouter();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -23,7 +23,7 @@ export function WaitForPayment({ id }: { id: string }) {
   return (
     <div className="max-w-xl">
       <h1 className="text-3xl">Checking your payment</h1>
-      <div className="mt-6"><Working>{slow ? "This is taking longer than usual. You can close this page: if the payment went through, we will email you your order." : "Waiting for the payment provider to confirm it. This usually takes a few seconds."}</Working></div>
+      <div className="mt-6"><Working>{slow ? `This is taking longer than usual. ${email ? `You can close this page: if the payment went through, we will send your order to ${email}.` : "If the payment went through, your order will be here when you open this page again."}` : "Waiting for the payment provider to confirm it. This usually takes a few seconds."}</Working></div>
     </div>
   );
 }

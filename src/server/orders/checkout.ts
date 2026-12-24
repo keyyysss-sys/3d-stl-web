@@ -9,9 +9,11 @@ import { Refused } from "../errors";
 import type { Viewer } from "../files/service";
 import { suburbPoint } from "../geo";
 import { payments, type Line } from "../payments/driver";
+import { intoParcels } from "../quotes/parcels";
 import { getQuote, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
 import { hashToken, move, O, orderToken, site, type Order } from "./core";
+import { add } from "./parcel";
 
 export type Contact = { name: string; email: string };
 
@@ -43,21 +45,23 @@ export async function closeCheckout(checkoutId: string, message: string): Promis
   });
 }
 
-type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCents" | "platformFeeCents" | "quoteId" | "projectId" | "designerId" | "delivery" | "shipTo" | "destLat" | "destLng" | "dispatchBy" | "arriveFrom" | "arriveTo"> & { line: Line };
+type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCents" | "platformFeeCents" | "quoteId" | "projectId" | "designerId" | "delivery" | "parcelId" | "shipTo" | "destLat" | "destLng" | "dispatchBy" | "arriveFrom" | "arriveTo"> & { line: Line };
 
 /** Saves the unpaid order, then opens a payment page for exactly that amount. */
 export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Draft[], back: string): Promise<{ url: string }> {
   const driver = payments();
   if (!driver) throw new Refused(PAYMENTS_OFF, 503);
   if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your order.");
-  const totalCents = drafts.reduce((s, d) => s + d.totalCents, 0);
+  const totalCents = add(drafts, (d) => d.totalCents);
+  // The first print in a parcel carries its postage, and "first" goes by id, so ids have to follow the order of the drafts.
+  const ids = drafts.map(() => uuidv7()).sort();
   const expiresAt = new Date(Date.now() + POLICY.checkoutMinutes * 60_000);
   const checkoutId = uuidv7();
   const paymentId = uuidv7();
   await db.transaction(async (tx) => {
     await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, totalCents, expiresAt });
-    for (const { line: _line, ...d } of drafts) {
-      const id = uuidv7();
+    for (const [n, { line: _line, ...d }] of drafts.entries()) {
+      const id = ids[n];
       await tx.insert(O).values({ ...d, id, code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(id)) });
     }
     await tx.insert(schema.payments).values({ id: paymentId, checkoutId, provider: driver.name, amountCents: totalCents });
@@ -100,18 +104,22 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
   }
   const stuck = quotes.find((q) => q.status !== "priced");
   if (stuck) throw new Refused(`${stuck.title}: ${stuck.problem ?? "we are still working out the price."}`, 409);
-  const total = quotes.reduce((s, q) => s + q.price!.totalCents, 0);
+  const parcels = await intoParcels(quotes);
+  const total = add(parcels, (p) => add(p.prints, (x) => x.price.totalCents));
   if (total !== i.agreedTotalCents) throw new PriceChanged(total);
 
   const materials = new Map((await db.select().from(schema.materials)).map((m) => [m.id, m.name]));
-  return openCheckout(viewer, i.contact, quotes.map((q) => ({
-    kind: "print" as const, title: q.title, quoteId: q.id, price: q.price!, totalCents: q.price!.totalCents, platformFeeCents: q.price!.platformFeeCents, delivery: q.delivery,
-    shipTo: q.delivery === "ship" ? i.shipTo : null, destLat: q.destLat, destLng: q.destLng, dispatchBy: q.timing?.dispatchBy, arriveFrom: q.timing?.arriveFrom, arriveTo: q.timing?.arriveTo,
-    line: {
-      name: `${q.quantity > 1 ? `${q.quantity} × ` : ""}${q.title}`, amountCents: q.price!.totalCents,
-      detail: `${materials.get(q.materialId)}${q.colour ? `, ${q.colour}` : ""}. ${q.price!.shippingLabel}${q.price!.shippingCents ? " included" : ""}.${q.timing?.arriveTo && q.delivery === "ship" ? ` Expected by ${day(q.timing.arriveTo)}.` : ""}`,
-    },
-  })), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag");
+  return openCheckout(viewer, i.contact, parcels.flatMap(({ prints, timing }) => {
+    const parcelId = prints.length > 1 ? uuidv7() : null;
+    return prints.map(({ quote: q, price }) => ({
+      kind: "print" as const, title: q.title, quoteId: q.id, price, totalCents: price.totalCents, platformFeeCents: price.platformFeeCents, delivery: q.delivery, parcelId,
+      shipTo: q.delivery === "ship" ? i.shipTo : null, destLat: q.destLat, destLng: q.destLng, dispatchBy: timing?.dispatchBy, arriveFrom: timing?.arriveFrom, arriveTo: timing?.arriveTo,
+      line: {
+        name: `${q.quantity > 1 ? `${q.quantity} × ` : ""}${q.title}`, amountCents: price.totalCents,
+        detail: `${materials.get(q.materialId)}${q.colour ? `, ${q.colour}` : ""}. ${price.shippingLabel}${price.shippingCents ? " included" : ""}.${timing?.arriveTo && q.delivery === "ship" ? ` Expected by ${day(timing.arriveTo)}.` : ""}`,
+      },
+    }));
+  }), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag");
 }
 
 export type { Draft, Order };

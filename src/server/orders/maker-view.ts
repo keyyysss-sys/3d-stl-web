@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { SENT_BACK, SETUP_PAGE } from "../../ui/words";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
 import { providerShare, refundedOn, split } from "../payments/split";
 import { hasOpenProblem, makerForUser } from "./core";
 import { historyFor } from "./history";
+import { add, jobOf } from "./parcel";
 import type { OrderStatus } from "./state";
 
 const { assignments: A, orders: O, quotes: Q, threads: T, transfers: X } = schema;
@@ -20,7 +21,7 @@ const shareOf = (status: string, totalCents: number, agreed: number, back: numbe
 export async function makerJobs(maker: MakerRow) {
   const rows = await db.select({
     offer: A.status, respondBy: A.respondBy, agreed: A.earningsCents, totalCents: O.totalCents, back: refundedOn, distanceKm: A.distanceKm, askedAt: A.createdAt,
-    id: O.id, code: O.code, status: O.status, title: O.title, name: O.customerName, delivery: O.delivery, shipTo: O.shipTo, dispatchBy: O.dispatchBy, arriveTo: O.arriveTo, completedAt: O.completedAt, updatedAt: O.updatedAt,
+    id: O.id, code: O.code, status: O.status, parcelId: O.parcelId, title: O.title, name: O.customerName, delivery: O.delivery, shipTo: O.shipTo, dispatchBy: O.dispatchBy, arriveTo: O.arriveTo, completedAt: O.completedAt, updatedAt: O.updatedAt,
     quantity: Q.quantity, colour: Q.colour, material: schema.materials.name, printer: schema.printers.nickname, printSeconds: schema.slices.printSeconds, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, tint: schema.designs.tint,
     unread: sql<boolean>`coalesce(${T.lastMessageAt} > coalesce(${T.providerReadAt}, 'epoch'), false)`, paid: X.status,
   }).from(A).innerJoin(O, eq(O.id, A.orderId)).innerJoin(Q, eq(Q.id, O.quoteId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).innerJoin(schema.printers, eq(schema.printers.id, A.printerId))
@@ -29,19 +30,21 @@ export async function makerJobs(maker: MakerRow) {
   const jobs = rows.map(({ name, shipTo, imageFileId, imagePath, agreed, totalCents, back, ...r }) => ({ ...r, earningsCents: shareOf(r.status, totalCents, agreed, back).providerCents, customer: firstName(name), going: r.delivery === "ship" && shipTo ? `${shipTo.suburb}, ${shipTo.state}` : null, image: imagePath ?? (imageFileId ? `/api/files/${imageFileId}` : null) }));
   const soonest = (a: (typeof jobs)[number], b: (typeof jobs)[number]) => (a.dispatchBy ?? "9").localeCompare(b.dispatchBy ?? "9");
   const held = jobs.filter((j) => j.offer !== "offered");
+  // Prints that go in one parcel are one question with one answer. The first print carries the postage, so it leads.
+  const asked = Map.groupBy(jobs.filter((j) => j.offer === "offered" && j.status === "finding_maker" && j.respondBy > new Date()).sort((a, b) => +a.respondBy - +b.respondBy || a.id.localeCompare(b.id)), (j) => j.parcelId ?? j.id);
   return {
-    offers: jobs.filter((j) => j.offer === "offered" && j.status === "finding_maker" && j.respondBy > new Date()).sort((a, b) => +a.respondBy - +b.respondBy),
+    offers: [...asked.values()],
     toMake: held.filter((j) => ["accepted", "printing"].includes(j.status)).sort(soonest),
     out: held.filter((j) => ["ready", "dispatched", "delivered"].includes(j.status)).sort(soonest),
     done: held.filter((j) => ["completed", "refunded", "cancelled"].includes(j.status)).slice(0, 25),
   };
 }
-export type MakerJob = Awaited<ReturnType<typeof makerJobs>>["offers"][number];
+export type MakerJob = Awaited<ReturnType<typeof makerJobs>>["offers"][number][number];
 
 /** How many things on each tab are waiting for this maker. */
 export async function makerWaiting(maker: MakerRow) {
   const { rows: [n] } = await db.execute<{ offers: number; quotes: number }>(sql`select
-    (select count(*)::int from assignments a join orders o on o.id = a.order_id where a.maker_id = ${maker.id} and a.status = 'offered' and a.respond_by > now() and o.status = 'finding_maker') as offers,
+    (select count(distinct coalesce(o.parcel_id, o.id))::int from assignments a join orders o on o.id = a.order_id where a.maker_id = ${maker.id} and a.status = 'offered' and a.respond_by > now() and o.status = 'finding_maker') as offers,
     (select count(*)::int from manual_quotes mq join printers p on p.id = mq.printer_id join quotes q on q.id = mq.quote_id where p.maker_id = ${maker.id} and mq.answered_at is null and mq.declined_at is null and q.status = 'manual_requested') as quotes`);
   return n;
 }
@@ -58,7 +61,7 @@ export async function makerJob(userId: string, code: string) {
   const mine = o.makerId === maker.id && ["accepted", "fulfilled"].includes(a.status), offered = a.status === "offered" && o.status === "finding_maker";
   if (!mine && !offered) return { gone: true as const, code: o.code, title: o.title, how: a.status };
   const S = schema.slices, P = schema.slicerProfiles;
-  const [[slice], [file], [an], [design], events, [thread], [transfer], [review], problem, [{ back }]] = await Promise.all([
+  const [[slice], [file], [an], [design], events, [thread], [transfer], [review], problem, [{ back }], parcel, job] = await Promise.all([
     a.sliceId ? db.select().from(S).where(eq(S.id, a.sliceId)) : [],
     db.select({ id: schema.files.id, filename: schema.files.filename, bytes: schema.files.bytes }).from(schema.files).where(eq(schema.files.id, q.modelFileId)),
     db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId)),
@@ -69,6 +72,9 @@ export async function makerJob(userId: string, code: string) {
     mine ? db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)) : [],
     mine ? hasOpenProblem(db, o.id) : false,
     db.select({ back: refundedOn }).from(O).where(eq(O.id, o.id)),
+    // The rest of the parcel, as far as it is or was this maker's.
+    o.parcelId ? db.select({ code: O.code, title: O.title, status: O.status, earningsCents: A.earningsCents }).from(O).innerJoin(A, and(eq(A.orderId, O.id), eq(A.makerId, maker.id), inArray(A.status, ["offered", "accepted", "fulfilled"]))).where(and(eq(O.parcelId, o.parcelId), ne(O.id, o.id))).orderBy(O.id) : [],
+    jobOf(db, o),
   ]);
   const share = shareOf(o.status, o.totalCents, a.earningsCents, back);
   const profiles = slice ? await db.select({ id: P.id, name: P.name }).from(P).where(inArray(P.id, [slice.machineProfileId, slice.processProfileId, slice.filamentProfileId])) : [];
@@ -77,6 +83,7 @@ export async function makerJob(userId: string, code: string) {
   return {
     gone: false as const, offered, maker,
     order: { id: o.id, code: o.code, title: o.title, status: o.status, delivery: o.delivery, dispatchBy: o.dispatchBy, arriveTo: o.arriveTo, carrier: o.carrier, trackingNumber: o.trackingNumber, trackingUrl: o.trackingUrl, placedAt: o.placedAt, completedAt: o.completedAt, totalCents: o.totalCents, postageCents: o.price.shippingCents, postageLabel: o.price.shippingLabel },
+    parcel, /** How many prints the next step covers. */ prints: job.length, /** For everything in the parcel, while they are deciding. */ altogetherCents: a.earningsCents + add(parcel, (x) => x.earningsCents),
     customer: firstName(o.customerName), going: o.shipTo ? `${o.shipTo.suburb}, ${o.shipTo.state}` : null, shipTo: mine && HAS_ADDRESS.includes(o.status) ? o.shipTo : null,
     respondBy: a.respondBy, distanceKm: a.distanceKm, earningsCents: share.providerCents, commissionCents: share.commissionCents, backCents: o.totalCents - share.leftCents,
     part: { quantity: q.quantity, material, colour: q.colour, hex: stock?.colours.find((c) => c.name === q.colour)?.hex ?? null, quality: q.quality, strength: q.strength, supports: q.supports, autoOrient: q.autoOrient, handPriced: q.basis === "manual", meshId: an?.meshFileId ?? null, size: an?.sizeX ? ([an.sizeX, an.sizeY!, an.sizeZ!] as [number, number, number]) : null, issues: an?.issues ?? [] },
