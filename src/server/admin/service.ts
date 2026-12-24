@@ -1,0 +1,215 @@
+import { and, eq, ne, sql } from "drizzle-orm";
+import { money } from "../../lib/format";
+import { db, schema, type Tx } from "../db";
+import { notify, sendEmail } from "../email/outbox";
+import { env } from "../env";
+import { Refused } from "../errors";
+import { enqueue } from "../jobs/queue";
+import { withdrawOffers } from "../orders/assign";
+import { lockOrder, logEvent, move, site, userEmail } from "../orders/core";
+import { decideRefund } from "../orders/customer";
+import { openRefund } from "../payments/service";
+import type { Role } from "../auth/viewer";
+
+export type Staff = { id: string; role: Role };
+
+/** Money, roles and suspensions need an administrator. Support can do everything else. */
+function adminOnly(s: Staff): void {
+  if (s.role !== "admin") throw new Refused("Only an administrator can do that.", 403);
+}
+function staffOnly(s: Staff): void {
+  if (s.role !== "admin" && s.role !== "support") throw new Refused("We could not find that page.", 404);
+}
+async function audit(tx: Tx, s: Staff, action: string, target: string, detail = ""): Promise<void> {
+  await tx.insert(schema.auditLog).values({ actorUserId: s.id, action, target, detail });
+}
+
+type Decision = { approve: boolean; note: string };
+const need = (d: Decision) => {
+  if (!d.approve && d.note.trim().length < 5) throw new Refused("Say why, so they know what to change.");
+};
+
+export async function reviewProvider(s: Staff, kind: "maker" | "designer", id: string, d: Decision): Promise<void> {
+  staffOnly(s);
+  need(d);
+  await db.transaction(async (tx) => {
+    const table = kind === "maker" ? schema.makers : schema.designers;
+    const [p] = await tx.update(table).set({ status: d.approve ? "active" : "draft" }).where(and(eq(table.id, id), eq(table.status, "pending_review"))).returning({ userId: table.userId, name: table.displayName });
+    if (!p) throw new Refused("This profile has already been reviewed.", 409);
+    const who = await userEmail(tx, p.userId);
+    const page = kind === "maker" ? "/maker" : "/designer";
+    await audit(tx, s, `${kind}.${d.approve ? "approved" : "returned"}`, p.name, d.note);
+    await notify(tx, p.userId, { title: d.approve ? "Your profile is live" : "Your profile needs a change", body: d.note, href: page });
+    await sendEmail(tx, {
+      kind: "provider-reviewed", to: who.email, dedupeKey: `provider-reviewed:${id}:${Date.now()}`, subject: d.approve ? "Your profile is live" : "Your profile needs a change",
+      body: d.approve ? [kind === "maker" ? "Customers can find you as soon as one of your printers has been checked too." : "Customers can now find you and send you briefs.", ...(d.note ? [d.note] : [])] : [d.note, "Make the change and send it to us again whenever you are ready."],
+      action: { label: d.approve ? "Open your dashboard" : "Edit your profile", url: site(page) },
+    });
+  });
+}
+
+export async function reviewPrinter(s: Staff, id: string, d: Decision): Promise<void> {
+  staffOnly(s);
+  need(d);
+  await db.transaction(async (tx) => {
+    const [p] = await tx.update(schema.printers).set({ verification: d.approve ? "verified" : "rejected" }).where(and(eq(schema.printers.id, id), eq(schema.printers.verification, "pending"))).returning();
+    if (!p) throw new Refused("This printer has already been checked.", 409);
+    const [m] = await tx.select().from(schema.makers).where(eq(schema.makers.id, p.makerId));
+    const who = await userEmail(tx, m.userId);
+    await audit(tx, s, `printer.${d.approve ? "verified" : "rejected"}`, `${m.displayName}: ${p.nickname}`, d.note);
+    await notify(tx, m.userId, { title: d.approve ? `${p.nickname} has been checked` : `${p.nickname} was not approved`, body: d.note, href: "/maker/printers" });
+    await sendEmail(tx, { kind: "provider-reviewed", to: who.email, dedupeKey: `printer-reviewed:${id}:${Date.now()}`, subject: d.approve ? `${p.nickname} can take orders` : `${p.nickname} was not approved`, body: [d.approve ? "We checked its details and it can now be matched with orders." : d.note], action: { label: "See your printers", url: site("/maker/printers") } });
+    if (d.approve) await enqueue(tx, "waitlist.check", { makerId: m.id }, { dedupeKey: "waitlist" });
+  });
+}
+
+export async function setSuspended(s: Staff, kind: "maker" | "designer", id: string, suspended: boolean, note: string): Promise<void> {
+  adminOnly(s);
+  if (suspended && note.trim().length < 5) throw new Refused("Say why. This is kept in the staff log.");
+  await db.transaction(async (tx) => {
+    const table = kind === "maker" ? schema.makers : schema.designers;
+    const [p] = await tx.update(table).set({ status: suspended ? "suspended" : "pending_review" }).where(and(eq(table.id, id), suspended ? ne(table.status, "suspended") : eq(table.status, "suspended"))).returning({ name: table.displayName });
+    if (!p) throw new Refused("Nothing to change.", 409);
+    if (suspended && kind === "maker") await withdrawOffers(tx, { makerId: id });
+    await audit(tx, s, `${kind}.${suspended ? "suspended" : "unsuspended"}`, p.name, note);
+  });
+}
+
+export async function reviewDesign(s: Staff, id: string, d: Decision): Promise<void> {
+  staffOnly(s);
+  need(d);
+  await db.transaction(async (tx) => {
+    const D = schema.designs;
+    const [design] = await tx.select().from(D).where(eq(D.id, id)).for("update");
+    if (!design) throw new Refused("We could not find that design.", 404);
+    if (d.approve) {
+      const [a] = design.modelFileId ? await tx.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, design.modelFileId)) : [];
+      if (design.modelFileId && a?.status !== "ready") throw new Refused("The 3D file has not been read successfully yet, so it cannot be published.", 409);
+    }
+    await tx.update(D).set({ status: d.approve ? "published" : "hidden", publishedAt: d.approve ? (design.publishedAt ?? new Date()) : design.publishedAt, ...(!d.approve && { featuredRank: null }) }).where(eq(D.id, id));
+    await audit(tx, s, `design.${d.approve ? "published" : "hidden"}`, design.title, d.note);
+    if (design.creatorId) {
+      const who = await userEmail(tx, design.creatorId);
+      await notify(tx, design.creatorId, { title: d.approve ? `${design.title} is listed` : `${design.title} is not listed`, body: d.note, href: d.approve ? `/designs/${design.slug}` : "/account/designs" });
+      await sendEmail(tx, { kind: "listing-reviewed", to: who.email, dedupeKey: `listing-reviewed:${id}:${Date.now()}`, subject: d.approve ? `${design.title} is listed` : `${design.title} is not listed`, body: [d.approve ? "People can now find it and have it printed." : d.note], action: { label: d.approve ? "See the listing" : "See your designs", url: site(d.approve ? `/designs/${design.slug}` : "/account/designs") } });
+    }
+  });
+}
+
+/** Puts a design on the homepage in a given position, or takes it off. */
+export async function featureDesign(s: Staff, id: string, rank: number | null): Promise<void> {
+  staffOnly(s);
+  await db.transaction(async (tx) => {
+    const [d] = await tx.update(schema.designs).set({ featuredRank: rank }).where(and(eq(schema.designs.id, id), eq(schema.designs.status, "published"))).returning();
+    if (!d) throw new Refused("Only published designs can be featured.", 409);
+    await audit(tx, s, rank === null ? "design.unfeatured" : "design.featured", d.title, rank === null ? "" : `Position ${rank}`);
+  });
+}
+
+export async function moderateReview(s: Staff, id: string, hide: boolean, note: string): Promise<void> {
+  staffOnly(s);
+  if (hide && note.trim().length < 5) throw new Refused("Say why. A review should be hidden only when it breaks the rules, not because it is negative.");
+  await db.transaction(async (tx) => {
+    const [r] = await tx.update(schema.reviews).set({ status: hide ? "hidden" : "published" }).where(eq(schema.reviews.id, id)).returning();
+    if (!r) throw new Refused("We could not find that review.", 404);
+    await tx.update(schema.reports).set({ status: hide ? "actioned" : "dismissed" }).where(and(eq(schema.reports.reviewId, id), eq(schema.reports.status, "open")));
+    await audit(tx, s, hide ? "review.hidden" : "review.restored", id, note);
+  });
+}
+
+export async function closeReport(s: Staff, id: string, actioned: boolean): Promise<void> {
+  staffOnly(s);
+  await db.transaction(async (tx) => {
+    const [r] = await tx.update(schema.reports).set({ status: actioned ? "actioned" : "dismissed" }).where(and(eq(schema.reports.id, id), eq(schema.reports.status, "open"))).returning();
+    if (!r) throw new Refused("This report has already been closed.", 409);
+    await audit(tx, s, actioned ? "report.actioned" : "report.dismissed", id, r.reason.slice(0, 200));
+  });
+}
+
+export async function answerRefund(s: Staff, refundId: string, i: { approve: boolean; amountCents: number; note: string }): Promise<void> {
+  adminOnly(s);
+  await decideRefund(s.id, refundId, i);
+  await db.transaction((tx) => audit(tx, s, i.approve ? "refund.approved" : "refund.declined", refundId, `${i.approve ? money(i.amountCents) : ""} ${i.note}`.trim()));
+}
+
+/** Refund without a customer request, for example when a maker reports a problem themselves. */
+export async function refundOrder(s: Staff, orderId: string, amountCents: number, note: string): Promise<void> {
+  adminOnly(s);
+  if (note.trim().length < 5) throw new Refused("Say why. The customer will see this.");
+  await db.transaction(async (tx) => {
+    const o = await lockOrder(tx, orderId);
+    await openRefund(tx, o, { amountCents, reason: note, by: "staff", approved: true, decidedBy: s.id });
+    await logEvent(tx, orderId, { actor: "staff", userId: s.id, message: `Our team is refunding ${money(amountCents)}. ${note}` });
+    await audit(tx, s, "order.refunded", o.code, `${money(amountCents)}: ${note}`);
+  });
+}
+
+/** Sends a stuck order back out to makers. */
+export async function lookAgain(s: Staff, orderId: string): Promise<void> {
+  staffOnly(s);
+  await db.transaction(async (tx) => {
+    const o = await lockOrder(tx, orderId);
+    if (o.status !== "finding_maker") await move(tx, o, "finding_maker", { actor: "staff", userId: s.id, message: "Our team is looking for another maker for you." });
+    await enqueue(tx, "order.offer", { orderId }, { dedupeKey: `offer:${orderId}` });
+    await audit(tx, s, "order.rematched", o.code);
+  });
+}
+
+export async function addOrderNote(s: Staff, orderId: string, note: string, customerVisible: boolean): Promise<void> {
+  staffOnly(s);
+  if (note.trim().length < 2) throw new Refused("Write a note first.");
+  await db.transaction((tx) => logEvent(tx, orderId, { actor: "staff", userId: s.id, message: note.trim().slice(0, 1000), customerVisible }));
+}
+
+export async function setSource(s: Staff, id: string, enabled: boolean): Promise<void> {
+  adminOnly(s);
+  await db.transaction(async (tx) => {
+    const [src] = await tx.select().from(schema.designSources).where(eq(schema.designSources.id, id));
+    if (!src) throw new Refused("We could not find that source.", 404);
+    if (enabled && src.kind === "link_only") throw new Refused(`${src.name} does not allow automatic imports. ${src.permission}`, 409);
+    await tx.update(schema.designSources).set({ enabled }).where(eq(schema.designSources.id, id));
+    await audit(tx, s, enabled ? "source.enabled" : "source.disabled", src.name);
+  });
+}
+export async function syncNow(s: Staff, id: string): Promise<void> {
+  staffOnly(s);
+  await db.transaction(async (tx) => {
+    const [src] = await tx.select().from(schema.designSources).where(eq(schema.designSources.id, id));
+    if (!src?.enabled || !src.syncEveryHours) throw new Refused("This source is not one we import from.", 409);
+    await enqueue(tx, "design.sync", { sourceId: id }, { dedupeKey: `sync:${id}`, maxAttempts: 3 });
+    await audit(tx, s, "source.synced", src.name);
+  });
+}
+
+export async function setRole(s: Staff, userId: string, role: Role): Promise<void> {
+  adminOnly(s);
+  if (userId === s.id) throw new Refused("You cannot change your own role. Ask another administrator.");
+  await db.transaction(async (tx) => {
+    const [u] = await tx.update(schema.users).set({ role }).where(eq(schema.users.id, userId)).returning();
+    if (!u) throw new Refused("We could not find that person.", 404);
+    // A changed role should not wait for an old session to run out.
+    await tx.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
+    await audit(tx, s, "user.role", u.email, role);
+  });
+}
+
+/** Sends an email that was held while Resend was not connected, or retries a failed one. */
+export async function sendHeldEmail(s: Staff, id: string): Promise<void> {
+  staffOnly(s);
+  if (!env().RESEND_API_KEY) throw new Refused("Resend is not connected, so nothing can be sent yet.", 409);
+  await db.transaction(async (tx) => {
+    const [m] = await tx.update(schema.emails).set({ status: "queued", lastError: null }).where(and(eq(schema.emails.id, id), sql`${schema.emails.status} in ('held', 'failed')`)).returning();
+    if (!m) throw new Refused("That email has already been sent.", 409);
+    await enqueue(tx, "email.send", { emailId: id }, { dedupeKey: `email:${id}`, maxAttempts: 6 });
+    await audit(tx, s, "email.sent-again", `${m.kind} to ${m.toEmail}`);
+  });
+}
+
+export async function retryJob(s: Staff, id: string): Promise<void> {
+  adminOnly(s);
+  await db.transaction(async (tx) => {
+    const [j] = await tx.update(schema.jobs).set({ status: "queued", attempts: 0, runAt: new Date(), lastError: null, finishedAt: null }).where(and(eq(schema.jobs.id, id), eq(schema.jobs.status, "dead"))).returning();
+    if (!j) throw new Refused("That job is not waiting for a retry.", 409);
+    await audit(tx, s, "job.retried", `${j.kind} ${id}`);
+  });
+}

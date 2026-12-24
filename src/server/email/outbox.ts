@@ -13,6 +13,9 @@ export type EmailKind =
   | "request-received" | "designer-invited" | "quote-received" | "quote-accepted" | "design-delivered" | "design-changes" | "design-approved"
   | "manual-quote-asked" | "manual-quote-answered" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder";
 
+/** Emails whose link is as good as a password. */
+export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email"]);
+
 export type EmailContent = {
   kind: EmailKind;
   to: string;
@@ -61,7 +64,9 @@ export async function deliverEmail(emailId: string, fetcher: typeof fetch = fetc
   });
   const reply = await r.text();
   if (r.ok) {
-    await db.update(schema.emails).set({ status: "sent", providerId: (JSON.parse(reply) as { id: string }).id, sentAt: new Date(), lastError: null }).where(eq(schema.emails.id, emailId));
+    // A link that signs someone in should not sit in a table staff can read.
+    const wipe = HOLDS_A_KEY.has(m.kind) ? { html: "", textBody: "Removed after sending because it held a private link." } : {};
+    await db.update(schema.emails).set({ ...wipe, status: "sent", providerId: (JSON.parse(reply) as { id: string }).id, sentAt: new Date(), lastError: null }).where(eq(schema.emails.id, emailId));
     return;
   }
   const lastError = `${r.status}: ${reply.slice(0, 500)}`;

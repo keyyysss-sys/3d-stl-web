@@ -1,0 +1,64 @@
+import { createHash } from "node:crypto";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { BRAND } from "../../config";
+import { uuidv7 } from "../../lib/ids";
+import { db, schema } from "../db";
+import { sendEmail } from "../email/outbox";
+import { env } from "../env";
+
+const short = (t: string) => createHash("sha256").update(t).digest("hex").slice(0, 24);
+
+/**
+ * Email and password accounts. There is no public auth endpoint: every call goes through a server
+ * action or a page of ours, which adds rate limits and keeps the surface small.
+ */
+function create() {
+  const e = env();
+  return betterAuth({
+    appName: BRAND.name,
+    baseURL: e.APP_URL,
+    secret: e.AUTH_SECRET,
+    database: drizzleAdapter(db, { provider: "pg", schema: { user: schema.users, session: schema.sessions, account: schema.accounts, verification: schema.verifications } }),
+    advanced: { cookiePrefix: "fettle", useSecureCookies: e.APP_URL.startsWith("https://"), database: { generateId: () => uuidv7() } },
+    session: { expiresIn: 30 * 86_400, updateAge: 86_400 },
+    user: { additionalFields: { role: { type: "string", input: false, defaultValue: "member" } } },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 10,
+      maxPasswordLength: 128,
+      autoSignIn: true,
+      resetPasswordTokenExpiresIn: 3600,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, token }) => {
+        await sendEmail(db, { kind: "reset-password", to: user.email, dedupeKey: `reset-password:${short(token)}`, subject: "Choose a new password", body: ["Someone asked to reset the password for this account. If that was you, choose a new one within the next hour.", "If it was not you, ignore this email. Nothing has changed."], action: { label: "Choose a new password", url: `${e.APP_URL}/reset?token=${encodeURIComponent(token)}` } });
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      expiresIn: 3 * 86_400,
+      sendVerificationEmail: async ({ user, token }) => {
+        await sendEmail(db, { kind: "verify-email", to: user.email, dedupeKey: `verify-email:${short(token)}`, subject: "Confirm your email", body: ["Confirm this address so we can attach your past orders to your account and send you updates."], action: { label: "Confirm my email", url: `${e.APP_URL}/verify?token=${encodeURIComponent(token)}` } });
+      },
+      afterEmailVerification: async (user) => {
+        await attachPastWork(user.id, user.email);
+        await sendEmail(db, { kind: "welcome", to: user.email, dedupeKey: `welcome:${user.id}`, subject: `Welcome to ${BRAND.name}`, body: ["Your account is ready. Orders and design projects you start will show up in one place, and anything you bought earlier with this email is there too."], action: { label: "Open your account", url: `${e.APP_URL}/account` } });
+      },
+    },
+    telemetry: { enabled: false },
+    plugins: [nextCookies()],
+  });
+}
+
+type Auth = ReturnType<typeof create>;
+let cached: Auth | undefined;
+export const auth = (): Auth => (cached ??= create());
+
+/** Guest orders are attached only after the address is proven, so nobody can claim them by typing it. */
+export async function attachPastWork(userId: string, email: string): Promise<void> {
+  const { orders, designRequests, checkouts } = schema;
+  for (const t of [orders, designRequests, checkouts] as const) await db.update(t).set({ userId }).where(and(sql`lower(${t.email}) = lower(${email})`, isNull(t.userId)));
+  await db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, userId));
+}
