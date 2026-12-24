@@ -49,7 +49,7 @@ export async function forgetUnused(now = new Date()): Promise<{ checkouts: numbe
           and not exists (select 1 from portfolio_items where image_file_id = f.id)
           and not exists (select 1 from files c where c.resized_from = f.id)
         returning f.storage_key`);
-      for (const r of rows) await enqueue(tx, "storage.remove", { key: r.storage_key }, { maxAttempts: 10 });
+      for (const r of rows) await enqueue(tx, "storage.remove", { key: r.storage_key }, { maxAttempts: 10, background: true });
       files += rows.length;
     }
 

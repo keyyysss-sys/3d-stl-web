@@ -21,24 +21,34 @@ export type JobPayloads = {
 export type JobKind = keyof JobPayloads;
 export type Job = typeof schema.jobs.$inferSelect;
 
-type Options = { runAt?: Date; dedupeKey?: string; maxAttempts?: number };
+type Options = { runAt?: Date; dedupeKey?: string; maxAttempts?: number; /** Nobody is waiting for it, so everything else goes first. */ background?: boolean };
 
 /**
  * Adds a job inside the caller's transaction, so the job exists only if the change it belongs to
  * was saved. A second live job with the same dedupe key is ignored.
  */
 export async function enqueue<K extends JobKind>(conn: Conn, kind: K, payload: JobPayloads[K], o: Options = {}): Promise<void> {
-  await conn.insert(schema.jobs).values({ kind, payload, runAt: o.runAt, dedupeKey: o.dedupeKey, maxAttempts: o.maxAttempts }).onConflictDoNothing();
+  await conn.insert(schema.jobs).values({ kind, payload, runAt: o.runAt, dedupeKey: o.dedupeKey, maxAttempts: o.maxAttempts, background: o.background }).onConflictDoNothing();
 }
 
-/** Takes the next due job. SKIP LOCKED lets any number of workers share the table. */
-export async function claim(workerId: string, kinds?: JobKind[]): Promise<Job | null> {
-  const only = kinds?.length ? sql`and kind in (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})` : sql``;
+/** Somebody is waiting for this after all. */
+export async function hurry(conn: Conn, dedupeKey: string): Promise<void> {
+  const J = schema.jobs;
+  await conn.update(J).set({ background: false }).where(and(eq(J.dedupeKey, dedupeKey), eq(J.status, "queued"), eq(J.background, true)));
+}
+
+/** What one lane of a worker takes on. Leave everything out for all of it. */
+export type Takes = { only?: JobKind[]; except?: JobKind[]; background?: boolean };
+const list = (kinds: JobKind[]) => sql.join(kinds.map((k) => sql`${k}`), sql`, `);
+
+/** Takes the next due job: the longest waiting that somebody waits for, or else the oldest of the rest. SKIP LOCKED lets any number of workers share the table. */
+export async function claim(workerId: string, t: Takes = {}): Promise<Job | null> {
+  const which = sql`${t.only?.length ? sql`and kind in (${list(t.only)})` : sql``} ${t.except?.length ? sql`and kind not in (${list(t.except)})` : sql``} ${t.background === false ? sql`and not background` : sql``}`;
   const { rows } = await db.execute<{ id: string }>(sql`
     update jobs set status = 'running', attempts = attempts + 1, locked_at = now(), locked_by = ${workerId}
     where id = (
-      select id from jobs where status = 'queued' and run_at <= now() ${only}
-      order by run_at for update skip locked limit 1
+      select id from jobs where status = 'queued' and run_at <= now() ${which}
+      order by background, run_at for update skip locked limit 1
     ) returning id`);
   if (!rows[0]) return null;
   const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, rows[0].id));

@@ -12,8 +12,9 @@ import { saveDesignerProfile, saveService, type DesignerProfile } from "../src/s
 import { saveMakerProfile, savePrinter, saveShippingRates, type MakerProfile, type PrinterInput } from "../src/server/people/makers";
 
 const host = new URL(env().DATABASE_URL).hostname;
-if (env().NODE_ENV === "production" || !["localhost", "127.0.0.1", "db"].includes(host)) {
-  console.error("Refusing: demo people belong on a development database only.");
+// Everybody can read the password below, and one of these accounts is an administrator.
+if (env().NODE_ENV === "production" || env().SHOW_DEMO !== "true" || !["localhost", "127.0.0.1", "db"].includes(host)) {
+  console.error("Refusing: demo people belong on a development database only, with SHOW_DEMO=true.");
   process.exit(1);
 }
 const PASSWORD = process.env.DEMO_PASSWORD || "local-demo-only";

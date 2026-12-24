@@ -16,7 +16,7 @@ export async function tick(now = new Date()): Promise<void> {
 
   for (const s of await db.select().from(S).where(and(eq(S.enabled, true), isNotNull(S.syncEveryHours)))) {
     const [recent] = await db.select({ id: Run.id }).from(Run).where(and(eq(Run.sourceId, s.id), gt(Run.startedAt, new Date(now.getTime() - s.syncEveryHours! * 3600_000)))).limit(1);
-    if (!recent) await enqueue(db, "design.sync", { sourceId: s.id }, { dedupeKey: `sync:${s.id}`, maxAttempts: 3 });
+    if (!recent) await enqueue(db, "design.sync", { sourceId: s.id }, { dedupeKey: `sync:${s.id}`, maxAttempts: 3, background: true });
   }
 
   // A new hour also means freed capacity, so look at the waiting list again.
@@ -35,7 +35,7 @@ export async function tick(now = new Date()): Promise<void> {
   const day = 24 * 3600_000;
   // Once a day. Finished jobs are kept long enough to tell when the last one ran.
   const [tidied] = await db.select({ id: schema.jobs.id }).from(schema.jobs).where(and(eq(schema.jobs.kind, "data.tidy"), gt(schema.jobs.createdAt, new Date(now.getTime() - day)))).limit(1);
-  if (!tidied) await enqueue(db, "data.tidy", {}, { dedupeKey: "tidy", maxAttempts: 3 });
+  if (!tidied) await enqueue(db, "data.tidy", {}, { dedupeKey: "tidy", maxAttempts: 3, background: true });
 
   // Finished jobs are only useful for a while.
   if (now.getMinutes() === 7) await db.delete(schema.jobs).where(and(inArray(schema.jobs.status, ["done"]), lt(schema.jobs.finishedAt, new Date(now.getTime() - 14 * day))));

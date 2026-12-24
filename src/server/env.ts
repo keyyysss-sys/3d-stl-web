@@ -67,7 +67,7 @@ export function env(): Env {
   if (e.NODE_ENV === "production" && !building) {
     const problems: string[] = [];
     if (e.AUTH_SECRET.startsWith("dev-only")) problems.push("AUTH_SECRET must be set");
-    if (e.PAYMENTS === "simulated" && process.env.ALLOW_SIMULATED_PAYMENTS !== "local-e2e") problems.push("PAYMENTS=simulated is refused in production");
+    if (e.PAYMENTS === "simulated" && process.env.ALLOW_SIMULATED_PAYMENTS !== "local-only") problems.push("PAYMENTS=simulated is refused in production");
     if (e.PAYMENTS === "stripe" && (!e.STRIPE_SECRET_KEY || !e.STRIPE_WEBHOOK_SECRETS.length)) problems.push("PAYMENTS=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRETS");
     if (e.STORAGE_DRIVER === "s3" && (!e.S3_ENDPOINT || !e.S3_BUCKET || !e.S3_ACCESS_KEY_ID || !e.S3_SECRET_ACCESS_KEY)) problems.push("STORAGE_DRIVER=s3 needs the S3_* settings");
     if (problems.length) throw new Error(`Refusing to start:\n  ${problems.join("\n  ")}`);

@@ -63,7 +63,7 @@ export async function syncSource(sourceId: string, o: { fetcher?: typeof fetch; 
           imageFileId = (await storeDerived({ data: picture, filename: "picture.jpg", contentType: "image/jpeg", purpose: "photo", isPublic: true })).id;
         }
         await db.transaction(async (tx) => {
-          await startAnalysis(tx, model);
+          await startAnalysis(tx, model, { background: true });
           const values = { title: item.title, summary: item.summary, sourceRevision: item.revision, creatorName: item.creatorName, creatorUrl: item.creatorUrl, sourceUrl: item.sourceUrl, categoryId: item.categoryId, licenceId: item.licenceId, modelFileId: model.id, contentSha: model.sha256, imageFileId, imageNote: item.imageNote, tint: item.tint, needsSupports: true, defaultMaterialId: "pla", search: searchText(item, "space nasa science") };
           // A new file is a new thing to print, so a person looks at it again before anyone can buy it.
           if (existing) await tx.update(D).set({ ...values, ...(existing.status === "published" && { status: "pending_review" as const, featuredRank: null }) }).where(eq(D.id, existing.id));

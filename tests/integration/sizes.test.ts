@@ -7,7 +7,10 @@ import { createQuote, getQuote, setUnits } from "@/server/quotes/service";
 import { quoteView } from "@/server/quotes/view";
 import { storage } from "@/server/storage";
 import { binaryStl, boxTris, stepBox } from "../shapes";
+import { openShop } from "./shop";
 import { drain, maker, place, upload, user, visitor } from "./world";
+
+openShop();
 
 describe("a file drawn in the wrong unit", () => {
   it("is read again in inches, priced at the new size, and can be put back", async () => {

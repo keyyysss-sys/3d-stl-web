@@ -51,10 +51,10 @@ export async function fromPrices(designIds: string[]): Promise<Record<string, Fr
   return out;
 }
 
-/** Slices published designs ahead of time for every printer model a live maker runs, so prices show at once. */
+/** Slices published designs ahead of time for every printer model a live maker runs, so prices show at once. The homepage goes first, and customers before all of it. */
 export async function sliceAhead(limit = 40): Promise<number> {
   const { rows } = await db.execute<{ mesh: string; model: string; material: string; strength: "display" | "everyday" | "strong"; supports: boolean }>(sql`
-    select distinct a.mesh_file_id as mesh, p.model_id as model, coalesce(d.default_material_id, 'pla') as material, d.default_strength as strength, d.needs_supports as supports
+    select a.mesh_file_id as mesh, p.model_id as model, coalesce(d.default_material_id, 'pla') as material, d.default_strength as strength, d.needs_supports as supports
     from designs d join licences l on l.id = d.licence_id and l.allows_paid_printing
     join model_analyses a on a.file_id = d.model_file_id and a.status = 'ready' join files mf on mf.id = a.mesh_file_id
     join printer_materials pm on pm.material_id = coalesce(d.default_material_id, 'pla') and pm.in_stock
@@ -63,9 +63,9 @@ export async function sliceAhead(limit = 40): Promise<number> {
     where ${live()} and d.status = 'published' and a.size_z <= md.usable_z and not exists (
       select 1 from slices s join slicer_profiles sp on sp.id = s.process_profile_id and sp.quality = 'standard' and sp.is_current join slicer_profiles sf on sf.id = s.filament_profile_id and sf.is_current and sf.material_id = coalesce(d.default_material_id, 'pla')
       where s.mesh_sha256 = mf.sha256 and s.machine_profile_id = mp.id and s.strength = d.default_strength and s.supports = d.needs_supports and not s.auto_orient)
-    limit ${limit}`);
+    group by 1, 2, 3, 4, 5 order by min(d.featured_rank) nulls last, min(d.created_at) desc limit ${limit}`);
   let queued = 0;
-  for (const r of rows) if (await ensureSlice(db, { meshFileId: r.mesh, modelId: r.model, materialId: r.material, quality: "standard", strength: r.strength, supports: r.supports, autoOrient: false })) queued++;
+  for (const r of rows) if (await ensureSlice(db, { meshFileId: r.mesh, modelId: r.model, materialId: r.material, quality: "standard", strength: r.strength, supports: r.supports, autoOrient: false }, { background: true })) queued++;
   return queued;
 }
 

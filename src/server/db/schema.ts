@@ -1433,6 +1433,8 @@ export const jobs = pgTable(
     /** Two live jobs with the same key collapse into one. */
     dedupeKey: text("dedupe_key"),
     runAt: at("run_at").notNull().defaultNow(),
+    /** Nobody is waiting for it, so everything else goes first. */
+    background: boolean("background").notNull().default(false),
     attempts: smallint("attempts").notNull().default(0),
     maxAttempts: smallint("max_attempts").notNull().default(5),
     lockedAt: at("locked_at"),
@@ -1442,7 +1444,7 @@ export const jobs = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    index("jobs_ready_idx").on(t.runAt).where(sql`${t.status} = 'queued'`),
+    index("jobs_ready_idx").on(t.background, t.runAt).where(sql`${t.status} = 'queued'`),
     index("jobs_running_idx").on(t.lockedAt).where(sql`${t.status} = 'running'`),
     uniqueIndex("jobs_dedupe_uq").on(t.dedupeKey).where(sql`${t.status} in ('queued','running') and ${t.dedupeKey} is not null`),
   ],

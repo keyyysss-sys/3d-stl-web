@@ -94,13 +94,13 @@ export async function completeUpload(viewer: Viewer, id: string): Promise<FileRo
 }
 
 /** Queues geometry analysis once per file. */
-export async function startAnalysis(conn: Conn, file: FileRow): Promise<void> {
+export async function startAnalysis(conn: Conn, file: FileRow, o: { background?: boolean } = {}): Promise<void> {
   const format = formatFromName(file.filename);
   if (!format) return;
   const [known] = await conn.select({ status: schema.modelAnalyses.status }).from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, file.id));
   if (known?.status === "ready") return;
   await conn.insert(schema.modelAnalyses).values({ fileId: file.id, format }).onConflictDoNothing();
-  await enqueue(conn, "model.analyse", { fileId: file.id }, { dedupeKey: `analyse:${file.id}`, maxAttempts: 2 });
+  await enqueue(conn, "model.analyse", { fileId: file.id }, { dedupeKey: `analyse:${file.id}`, maxAttempts: 2, background: o.background });
 }
 
 /** Saves bytes the server produced itself, such as a normalised mesh or a slicer project. */

@@ -28,7 +28,7 @@ export const envFor = (database: string, storage: string) => ({
   DATABASE_URL: at(database),
   STORAGE_LOCAL_DIR: storage,
   PAYMENTS: "simulated",
-  ALLOW_SIMULATED_PAYMENTS: "local-e2e",
+  ALLOW_SIMULATED_PAYMENTS: "local-only",
   SHOW_DEMO: "true",
   SUPPORT_EMAIL: "",
   NEXT_TELEMETRY_DISABLED: "1",

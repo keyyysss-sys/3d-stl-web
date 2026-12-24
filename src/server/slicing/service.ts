@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 import { getFile, storeDerived } from "../files/service";
-import { enqueue } from "../jobs/queue";
+import { enqueue, hurry } from "../jobs/queue";
 import { storage } from "../storage";
 import { NOZZLE_MM } from "./manifest";
 import { overridesFor, runOrca, SliceRejected, SlicerCrashed } from "./orca";
@@ -34,18 +34,21 @@ export async function profilesFor(conn: Conn, c: Pick<SliceConfig, "modelId" | "
  * Finds the slice for this exact part and setup, or queues it. The key covers the mesh and all three
  * profiles by content, so a changed profile can never reuse an old result.
  */
-export async function ensureSlice(conn: Conn, c: SliceConfig): Promise<Slice | null> {
+export async function ensureSlice(conn: Conn, c: SliceConfig, o: { background?: boolean } = {}): Promise<Slice | null> {
   const [profiles, mesh] = [await profilesFor(conn, c), await getFile(c.meshFileId, conn)];
   if (!profiles || !mesh?.sha256) return null;
   const settings = overridesFor({ strength: c.strength, supports: c.supports });
   const key = createHash("sha256").update([mesh.sha256, profiles.machine.sha256, profiles.process.sha256, profiles.filament.sha256, JSON.stringify(settings), c.autoOrient].join("|")).digest("hex");
   const [found] = await conn.select().from(schema.slices).where(eq(schema.slices.key, key));
-  if (found) return found;
+  if (found) {
+    if (found.status === "queued" && !o.background) await hurry(conn, `slice:${found.id}`);
+    return found;
+  }
   const [created] = await conn.insert(schema.slices).values({
     key, meshSha256: mesh.sha256, meshFileId: mesh.id, machineProfileId: profiles.machine.id, processProfileId: profiles.process.id, filamentProfileId: profiles.filament.id,
     strength: c.strength, supports: c.supports, autoOrient: c.autoOrient, settings,
   }).onConflictDoNothing().returning();
-  if (created) await enqueue(conn, "slice.run", { sliceId: created.id }, { dedupeKey: `slice:${created.id}`, maxAttempts: 3 });
+  if (created) await enqueue(conn, "slice.run", { sliceId: created.id }, { dedupeKey: `slice:${created.id}`, maxAttempts: 3, background: o.background });
   return created ?? (await conn.select().from(schema.slices).where(eq(schema.slices.key, key)))[0];
 }
 

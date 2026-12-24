@@ -1,6 +1,6 @@
 /**
  * Background worker. Slices, analyses, emails, matches and moves money. Run as many as needed:
- * they share one Postgres queue. Slicing can have its own machine with `WORKER_KINDS=slice.run`.
+ * they share one Postgres queue. Slicing can have its own machine with `WORKER_KINDS=slice.run,model.analyse`.
  */
 import { describeError } from "../src/lib/describe-error";
 import { hostname } from "node:os";
@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { closeDb } from "../src/server/db";
 import { env } from "../src/server/env";
 import { buryJob, runJob } from "../src/server/jobs/handlers";
-import { claim, markDone, markFailed, type JobKind } from "../src/server/jobs/queue";
+import { claim, markDone, markFailed, type JobKind, type Takes } from "../src/server/jobs/queue";
 import { tick } from "../src/server/jobs/schedule";
 
 const id = `${hostname()}:${process.pid}`;
@@ -19,11 +19,11 @@ const log = (level: string, msg: string, extra: object = {}) => console.log(JSON
 let stopping = false;
 let lastBeat = Date.now();
 
-async function lane(n: number): Promise<void> {
+async function lane(n: number, takes: Takes): Promise<void> {
   let idle = 100;
   while (!stopping) {
     lastBeat = Date.now();
-    const job = await claim(`${id}#${n}`, kinds).catch((e) => {
+    const job = await claim(`${id}#${n}`, takes).catch((e) => {
       log("error", "could not read the queue", { error: describeError(e) });
       return null;
     });
@@ -64,8 +64,12 @@ for (const s of ["SIGTERM", "SIGINT"] as const) process.on(s, () => {
   stopping = true;
 });
 
-const lanes = env().WORKER_CONCURRENCY;
-log("info", "worker started", { lanes, kinds: kinds ?? "all" });
-await Promise.all([...Array.from({ length: lanes }, (_, n) => lane(n)), ...(kinds ? [] : [clock()])]);
+// These can keep a lane busy for minutes. One lane more does only the rest, so a payment, an offer or an email never waits
+// for the slicer. And one of the slow lanes leaves work nobody is waiting for alone, so a customer's file can start at once.
+const SLOW: JobKind[] = ["model.analyse", "slice.run", "design.sync"];
+const lanes: Takes[] = Array.from({ length: env().WORKER_CONCURRENCY }, (_, n) => ({ only: kinds, background: n > 0 || env().WORKER_CONCURRENCY === 1 }));
+if (!kinds || kinds.some((k) => !SLOW.includes(k))) lanes.push({ only: kinds, except: SLOW });
+log("info", "worker started", { lanes: lanes.length, kinds: kinds ?? "all" });
+await Promise.all([...lanes.map((takes, n) => lane(n, takes)), ...(kinds ? [] : [clock()])]);
 health?.close();
 await closeDb();
