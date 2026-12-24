@@ -55,7 +55,7 @@ COPY --from=deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=orca /opt/orcaslicer /opt/orcaslicer
 # Stops here, naming the library, if the slicer could not start.
 RUN ! LD_LIBRARY_PATH=/opt/orcaslicer/lib/orca-runtime:/opt/orcaslicer/bin ldd /opt/orcaslicer/bin/orca-slicer | grep "not found"
-ENV NODE_ENV=production WORKER_HEALTH_PORT=3001 STORAGE_LOCAL_DIR=/files
+ENV NODE_ENV=production STORAGE_LOCAL_DIR=/files
 RUN mkdir /files && chown ubuntu:ubuntu /files
 WORKDIR /app
 COPY --from=build-worker /app/dist dist
@@ -65,5 +65,5 @@ COPY db/reference/localities.tsv db/reference/
 COPY public/renders public/renders
 COPY scripts/release.sh ./
 USER ubuntu
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.WORKER_HEALTH_PORT}`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.WORKER_HEALTH_PORT || 3001}`).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "dist/index.js"]

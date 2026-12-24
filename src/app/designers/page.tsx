@@ -64,7 +64,7 @@ async function Directory({ params }: { params: PageProps<"/designers">["searchPa
             })}
           </ul>
         ) : (
-          <div className="mt-8 border-y-2 border-ink py-10"><h2 className="text-xl">{kind ? `Nobody is offering ${kind.name.toLowerCase()} right now` : "No designers are taking work yet"}</h2><p className="mt-2 max-w-prose text-ash">Write your brief anyway. It stays saved, and you can send it as soon as someone suitable joins.</p><div className="mt-6 flex flex-wrap gap-3"><Link href={brief()} className="btn btn-plain">Write a brief</Link>{kind && <Link href="/designers" className="btn btn-plain">See everyone</Link>}</div></div>
+          <div className="mt-8 border-t-2 border-ink pt-10"><h2 className="text-xl">{kind ? `Nobody is offering ${kind.name.toLowerCase()} right now` : "No designers are taking work yet"}</h2><p className="mt-2 max-w-prose text-ash">Write your brief anyway. It stays saved, and you can send it as soon as someone suitable joins.</p><div className="mt-6 flex flex-wrap gap-3"><Link href={brief()} className="btn btn-plain">Write a brief</Link>{kind && <Link href="/designers" className="btn btn-plain">See everyone</Link>}</div></div>
         )}
         <section className="mt-20 flex flex-wrap items-center justify-between gap-6 border-t-2 border-ink pt-8"><div><h2 className="text-xl">Are you a designer or engineer?</h2><p className="mt-1 text-ash">{list.length ? `${count(list.length, "person", "people")} listed here. ` : ""}Bring your own portfolio, set your own prices.</p></div><Link href="/offer-design" className="btn btn-plain">Offer design services</Link></section>
       </div>

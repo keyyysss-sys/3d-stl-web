@@ -2,13 +2,13 @@ import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { sliceAhead } from "@/server/catalogue/prices";
 import { db, schema } from "@/server/db";
-import { claim, enqueue, type JobKind } from "@/server/jobs/queue";
+import { lanesFor } from "@/server/jobs/lanes";
+import { claim, enqueue } from "@/server/jobs/queue";
 import { ensureSlice } from "@/server/slicing/service";
 import { openShop, part } from "./shop";
 import { drain, maker, upload, visitor } from "./world";
 
 openShop();
-const SLOW: JobKind[] = ["model.analyse", "slice.run", "design.sync"];
 const taken = async (t?: Parameters<typeof claim>[1]) => (await claim("test", t))?.kind ?? null;
 
 describe("the order work is done in", () => {
@@ -20,11 +20,15 @@ describe("the order work is done in", () => {
   });
 
   it("keeps a lane free of slow work, and another free of work nobody is waiting for", async () => {
+    const [ready, any, quick] = lanesFor(2);
     await enqueue(db, "slice.run", { sliceId: "a" });
     await enqueue(db, "slice.run", { sliceId: "b" }, { background: true });
-    expect(await taken({ except: SLOW })).toBeNull();
-    expect(await taken({ background: false })).toBe("slice.run");
-    expect(await taken({ background: false })).toBeNull();
+    expect(await taken(quick)).toBeNull();
+    expect(await taken(ready)).toBe("slice.run");
+    expect(await taken(ready)).toBeNull();
+    await enqueue(db, "data.tidy", {}, { background: true, runAt: new Date(Date.now() + 60_000) });
+    expect(await taken(any)).toBe("slice.run");
+    await enqueue(db, "slice.run", { sliceId: "c" });
     expect(await taken({ only: ["model.analyse"] })).toBeNull();
     expect(await taken({ only: ["slice.run"] })).toBe("slice.run");
   });

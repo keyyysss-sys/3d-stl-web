@@ -45,7 +45,7 @@ async function MenuFoot() {
 async function Strip() {
   await io();
   const e = env();
-  const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", !emailLive() && "no email is sent"].filter((x) => x !== false);
+  const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", e.PAYMENTS === "off" && "nothing can be ordered yet", !emailLive() && "no email is sent"].filter((x) => x !== false);
   if (!says.length) return null;
   return <p className="bg-ink px-4 py-2 text-center text-xs text-paper">Test site: {new Intl.ListFormat("en-AU").format(says)}.</p>;
 }
