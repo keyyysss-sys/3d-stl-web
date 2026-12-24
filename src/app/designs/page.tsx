@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { categories, designs } from "@/server/public";
 import { PageHead } from "@/ui/bits";
-import { DesignCard } from "@/ui/design-card";
+import { DesignCard, PRICES_NOTE } from "@/ui/design-card";
 import { UploadButton } from "@/ui/drop";
 import { one, Searched } from "@/ui/searched";
 
@@ -49,6 +49,7 @@ async function Catalogue({ params }: { params: PageProps<"/designs">["searchPara
             </ul>
           </nav>
           <div>
+            {items.length > 0 && <p className="mb-5 text-sm text-ash">{PRICES_NOTE}</p>}
             {items.length ? (
               <ul className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6">{items.map((d, i) => <li key={d.id} className="flex"><DesignCard d={d} className="w-full" priority={i < 3} sizes="(min-width: 66rem) 24vw, (min-width: 52rem) 33vw, 50vw" /></li>)}</ul>
             ) : (

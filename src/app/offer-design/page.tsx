@@ -74,7 +74,7 @@ function Sheet() {
         <div className="border-[3px] border-ink lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
           <div className="flex flex-col justify-between gap-10 p-5 sm:p-8 lg:p-10">
             <div>
-              <h1 className="text-4xl">Draw what people can’t buy</h1>
+              <h1 className="text-4xl leading-none">Draw what people can’t buy</h1>
               <p className="prose mt-6 text-xl">They have a broken part, a sketch or an idea, and no way to draw it. You quote, you draw, and the finished file goes to a printer near them.</p>
             </div>
             <div><Suspense fallback={<Link href="/offer-design/start" className="btn btn-go">Set up your profile</Link>}><Start /></Suspense><p className="mt-4 text-sm text-ash">Free to join. We check every new designer by hand.</p></div>

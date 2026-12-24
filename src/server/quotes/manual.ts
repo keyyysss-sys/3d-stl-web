@@ -33,7 +33,7 @@ export async function requestManualQuote(viewer: Viewer, quoteId: string, i: { e
       if (!row) continue;
       const who = await userEmail(tx, m.makerUserId);
       await notify(tx, m.makerUserId, { title: `Can you price ${q.title}?`, href: "/maker/quotes" });
-      await sendEmail(tx, { kind: "manual-quote-asked", to: who.email, dedupeKey: `manual-quote-asked:${row.id}`, subject: `Can you price ${q.title}?`, body: ["A customer has a part our slicer could not price by itself.", ...(q.problem ? [q.problem] : []), ...(i.note ? [`They said: ${i.note}`] : [])], action: { label: "Look at the part", url: site("/maker/quotes") } });
+      await sendEmail(tx, { kind: "manual-quote-asked", to: who.email, dedupeKey: `manual-quote-asked:${row.id}`, subject: `Can you price ${q.title}?`, body: ["A customer has a part our slicer could not price by itself.", ...(q.problem ? [q.problem] : []), ...(i.note ? [`They said: “${i.note}”`] : [])], action: { label: "Look at the part", url: site("/maker/quotes") } });
     }
     // Remember where to send the answer, for people without an account.
     await tx.insert(schema.waitlist).values({ email: i.email, quoteId: q.id, materialId: q.materialId, notifiedAt: new Date() });

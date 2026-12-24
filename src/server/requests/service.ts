@@ -224,13 +224,13 @@ export async function giveUpProject(userId: string, code: string, reason: string
   await db.transaction(async (tx) => {
     const { o, project, request } = await projectOrder(tx, code);
     if (!designer || project.designerId !== designer.id) throw new Refused("We could not find that project.", 404);
-    const next = await move(tx, o, "cancelled", { actor: "designer", userId, message: `${designer.displayName} can no longer do this, so ${money(o.totalCents)} is being refunded. They said: ${why}` });
+    const next = await move(tx, o, "cancelled", { actor: "designer", userId, message: `${designer.displayName} can no longer do this, so ${money(o.totalCents)} is being refunded. They said: “${why}”` });
     await openRefund(tx, next, { amountCents: o.totalCents, reason: `Handed back by the designer: ${why}`, by: "system", approved: true });
     await tx.update(Proj).set({ stage: "cancelled" }).where(eq(Proj.id, project.id));
     await notify(tx, o.userId, { title: `${designer.displayName} can no longer do ${o.title}`, body: `${money(o.totalCents)} is being refunded. You can send the same brief to someone else.`, href: `/requests/${request.code}` });
     await sendEmail(tx, {
       kind: "design-handed-back", to: o.email, orderId: o.id, dedupeKey: `design-handed-back:${o.id}`, subject: `${designer.displayName} can no longer do ${o.title}`,
-      body: [`We are sorry. ${designer.displayName} has handed your project back, and we are refunding ${money(o.totalCents)} to the card you paid with.`, `They said: ${why}`, "Your brief and photos are saved. You can send them to another designer without writing anything again."],
+      body: [`We are sorry. ${designer.displayName} has handed your project back, and we are refunding ${money(o.totalCents)} to the card you paid with.`, `They said: “${why}”`, "Your brief and photos are saved. You can send them to another designer without writing anything again."],
       action: { label: "Ask someone else", url: requestLink(request) },
     });
   });

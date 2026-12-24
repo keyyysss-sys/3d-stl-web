@@ -108,10 +108,10 @@ function Now({ v }: { v: OrderView }) {
   switch (o.status) {
     case "awaiting_payment": return say("Not paid yet", "This order starts once it is paid. If you closed the payment page, go back to the price and try again.");
     case "finding_maker": return say("Waiting for a maker to accept", v.asked
-      ? <><p>We asked <b>{v.asked.name}</b> in {v.asked.suburb}, {v.asked.state}. They have until {when(v.asked.respondBy)} to answer. If they cannot take it, it goes to the next nearest maker and we email you.</p>{by && <p className="mt-2">{by}</p>}</>
-      : "We are asking the nearest maker now. If they cannot take it, it goes to the next one and we email you.");
+      ? <><p>We asked <b>{v.asked.name}</b> in {v.asked.suburb}, {v.asked.state}. They have until {when(v.asked.respondBy)} to answer. If they cannot take it, it goes to the next nearest maker{emailLive() ? " and we email you" : ", and this page says who"}.</p>{by && <p className="mt-2">{by}</p>}</>
+      : `We are asking the nearest maker now. If they cannot take it, it goes to the next one${emailLive() ? " and we email you" : ", and this page says who"}.`);
     case "needs_customer": return say("Nobody can take this at your price", <><p>The nearest makers cannot do this job for what you paid. You can wait for one who can, or cancel and get your money back.</p>{fewer}</>, <div className="flex flex-wrap items-start gap-4"><WaitButton code={o.code} /></div>);
-    case "waitlisted": return say("On the waiting list", <><p>No maker can take this right now. We check whenever someone comes back online, and will email you as soon as one accepts. You can cancel for a full refund at any time.</p>{fewer}</>);
+    case "waitlisted": return say("On the waiting list", <><p>No maker can take this right now. We check whenever someone comes back online{emailLive() ? ", and email you as soon as one accepts" : ". This page changes as soon as one accepts"}. You can cancel for a full refund at any time.</p>{fewer}</>);
     case "accepted": return say(`${who} has your order`, <><p>It is in their queue. {by}</p>{v.pickup && <Pickup {...v.pickup} soon />}</>);
     case "printing": return say("Being printed now", <><p>{who} started your print. {by}</p>{v.pickup && <Pickup {...v.pickup} soon />}</>);
     case "ready": return say("Ready to collect", v.pickup && <Pickup {...v.pickup} />, v.can.confirm && <ReceivedButton code={o.code} label="I have collected it" />);

@@ -13,7 +13,7 @@ import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
 
 type Who = { name: string; email: string; line1: string; line2: string; suburb: Suburb | null };
-type Props = { /** The maker whose page they came from. */ asked: { name: string; slug: string } | null; first: QuoteView; who: Who; mode: "stripe" | "simulated" | "off"; place: Suburb | null };
+type Props = { /** The maker whose page they came from. */ asked: { name: string; slug: string } | null; first: QuoteView; who: Who; mode: "stripe" | "simulated" | "off"; /** Whether this site sends email. */ emails: boolean; place: Suburb | null };
 
 const STRENGTH = [["display", "For show", "Lightest and cheapest"], ["everyday", "Everyday", "Fine for normal handling"], ["strong", "Strong", "Thicker walls, more plastic inside"]] as const;
 const DETAIL = [["fast", "Quick", "Layers show more"], ["standard", "Standard", "A good balance"], ["fine", "Fine", "Smoother, takes longer"]] as const;
@@ -39,7 +39,7 @@ function Units({ part, unit, change }: { part: NonNullable<QuoteView["part"]>; u
 const speckOf = (part: QuoteView["part"]) => (part?.unit && part.issues.some((i) => i.code === "tiny") ? mm(Math.max(...part.size)) : null);
 
 /** Everything about one print on one screen: what, by whom, where to, how much, and pay. */
-export function Desk({ first, asked: wanted, who, mode, place }: Props) {
+export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) {
   const [view, setView] = useState(first);
   // What was pressed shows as chosen straight away. The price follows when the server has answered.
   const [wish, setWish] = useState<Change>({});
@@ -108,7 +108,7 @@ export function Desk({ first, asked: wanted, who, mode, place }: Props) {
           {view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
-        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, place, change, look }} /></div></div>
+        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }} /></div></div>
         <div className="min-w-0 lg:col-start-1">
           {!view.expired && view.part && (
             <div className="mt-2 grid gap-10">
@@ -222,9 +222,9 @@ function Workings({ view }: { view: QuoteView }) {
 
 /* ---- the price, the delivery and the payment ------------------------------------------------ */
 
-type PanelProps = { view: QuoteView; wish: Change; busy: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; place: Suburb | null; change: (c: Change) => void; look: () => void };
+type PanelProps = { view: QuoteView; wish: Change; busy: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; change: (c: Change) => void; look: () => void };
 
-function Panel({ view, wish, busy, error, ready, waiting, who, mode, place, change, look }: PanelProps) {
+function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }: PanelProps) {
   const p = view.price, t = view.timing, speck = speckOf(view.part);
   const [sure, setSure] = useState(false);
   const lines: PriceLine[] = p ? [
@@ -240,7 +240,7 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, place, chan
     <div className="sign sign-flush px-5 py-6 sm:px-6">
       {view.expired ? (
         <div><h2 className="text-xl">This price has run out</h2><p className="mt-2 mb-5 text-sm text-ash">Prices are held for 14 days. Material costs and queues change after that.</p><button type="button" className="btn btn-go w-full" onClick={() => change({})}>Get today’s price</button></div>
-      ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, who, place, busy, change, look }} /> : (
+      ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, who, emails, place, busy, change, look }} /> : (
         <>
           <Where {...{ view, wish, place, change }} />
           {view.basis === "manual" && <Chosen {...{ view, busy, change }} />}
@@ -354,7 +354,7 @@ function Chosen({ view, busy, change }: { view: QuoteView; busy: boolean; change
 }
 
 /** When the slicer cannot price a part, people can. */
-function ByHand({ view, who, place, busy, change, look }: { view: QuoteView; who: Who; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
+function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteView; who: Who; emails: boolean; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
   const waitingFor = view.handAsked - view.hand.length;
   if (view.hand.length) return (
     <div>
@@ -372,7 +372,7 @@ function ByHand({ view, who, place, busy, change, look }: { view: QuoteView; who
       </ul>
     </div>
   );
-  if (view.status === "manual_requested") return <div><h2 className="text-xl">Waiting for makers to answer</h2><p className="mt-2">We asked {count(view.handAsked, "maker")} to look at your part. Their prices will show here, and we will email you.</p></div>;
+  if (view.status === "manual_requested") return <div><h2 className="text-xl">Waiting for makers to answer</h2><p className="mt-2">We asked {count(view.handAsked, "maker")} to look at your part. Their prices will show here{emails && ", and we will email you"}.</p></div>;
   const alt = view.otherWay, speck = speckOf(view.part);
   const ask = (
     <Form action={askMakers} onDone={look} className="mt-5 grid gap-4">

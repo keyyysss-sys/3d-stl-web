@@ -1,6 +1,6 @@
 import { and, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
-import { SENT_BACK, SETUP_PAGE } from "../../ui/words";
+import { notApproved, SENT_BACK, SETUP_PAGE, SUSPENDED, WORK_PAGE } from "../../ui/words";
 import { db, schema, type Tx } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
@@ -63,21 +63,28 @@ export async function reviewPrinter(s: Staff, id: string, d: Decision): Promise<
     const [m] = await tx.select().from(schema.makers).where(eq(schema.makers.id, p.makerId));
     const who = await userEmail(tx, m.userId);
     await audit(tx, s, `printer.${d.approve ? "verified" : "rejected"}`, `${m.displayName}: ${p.nickname}`, d.note);
-    await notify(tx, m.userId, { title: d.approve ? `${p.nickname} has been checked` : `${p.nickname} was not approved`, body: d.note, href: "/maker/printers" });
-    await sendEmail(tx, { kind: "provider-reviewed", to: who.email, dedupeKey: `printer-reviewed:${id}:${Date.now()}`, subject: d.approve ? `${p.nickname} can take orders` : `${p.nickname} was not approved`, body: [d.approve ? "We checked its details and it can now be matched with orders." : d.note], action: { label: "See your printers", url: site("/maker/printers") } });
+    await notify(tx, m.userId, { title: d.approve ? `${p.nickname} has been checked` : notApproved(p.nickname), body: d.note, href: "/maker/printers" });
+    await sendEmail(tx, { kind: "provider-reviewed", to: who.email, dedupeKey: `printer-reviewed:${id}:${Date.now()}`, subject: d.approve ? `${p.nickname} can take orders` : notApproved(p.nickname), body: [d.approve ? "We checked its details and it can now be matched with orders." : d.note], action: { label: "See your printers", url: site("/maker/printers") } });
     if (d.approve) await enqueue(tx, "waitlist.check", { makerId: m.id }, { dedupeKey: "waitlist" });
   });
 }
 
 export async function setSuspended(s: Staff, kind: "maker" | "designer", id: string, suspended: boolean, note: string): Promise<void> {
   adminOnly(s);
-  if (suspended && note.trim().length < 5) throw new Refused("Say why. This is kept in the staff log.");
+  if (note.trim().length < 5) throw new Refused("Say why. They see this.");
   await db.transaction(async (tx) => {
     const table = kind === "maker" ? schema.makers : schema.designers;
-    const [p] = await tx.update(table).set({ status: suspended ? "suspended" : "pending_review" }).where(and(eq(table.id, id), suspended ? ne(table.status, "suspended") : eq(table.status, "suspended"))).returning({ name: table.displayName });
+    const [p] = await tx.update(table).set({ status: suspended ? "suspended" : "pending_review" }).where(and(eq(table.id, id), suspended ? ne(table.status, "suspended") : eq(table.status, "suspended"))).returning({ userId: table.userId, name: table.displayName });
     if (!p) throw new Refused("Nothing to change.", 409);
     if (suspended && kind === "maker") await withdrawOffers(tx, { makerId: id });
     await audit(tx, s, `${kind}.${suspended ? "suspended" : "unsuspended"}`, p.name, note);
+    const title = suspended ? SUSPENDED[kind] : "You are no longer suspended", who = await userEmail(tx, p.userId);
+    await notify(tx, p.userId, { title, body: note, href: WORK_PAGE[kind] });
+    await sendEmail(tx, {
+      kind: "provider-reviewed", to: who.email, dedupeKey: `suspended:${id}:${Date.now()}`, subject: title,
+      body: [note, suspended ? `You will not get new ${kind === "maker" ? "jobs" : "briefs"}. Finish the work you have already taken on, unless we tell you otherwise. If you think this is wrong, reply to this email.` : "We check your details once more, then customers can find you again."],
+      action: { label: "Open your dashboard", url: site(WORK_PAGE[kind]) },
+    });
   });
 }
 

@@ -8,6 +8,7 @@ import { designerWork, studioSetup, type AskedBrief, type DesignJob } from "@/se
 import { designerForUser } from "@/server/requests/service";
 import { Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
+import { Suspended } from "@/ui/suspended";
 import { KIND, URGENCY } from "@/ui/words";
 
 export default function Page() {
@@ -26,7 +27,7 @@ async function Work() {
       <div className="mt-8 grid gap-3">
         {d.status === "draft" && <Notice title="You are not live yet">Finish your profile and send it to us for checking. <Link href="/offer-design/start" className="link font-bold">Carry on setting up</Link></Notice>}
         {d.status === "pending_review" && <Notice title="We are checking your profile">We look at every new designer by hand. Briefs will show up here once you are live.</Notice>}
-        {d.status === "suspended" && <Notice tone="problem" title="Your profile is suspended">You will not get new briefs. Check your email for the reason, or reply to it to talk to us.</Notice>}
+        {d.status === "suspended" && <Suspended userId={userId} kind="designer" />}
         {d.status !== "draft" && !setup.payouts && <Notice title="Add your bank details">You can take work now, but we cannot pay you until this is done. <Link href="/designer/payouts" className="link font-bold">Set up payouts</Link></Notice>}
       </div>
 

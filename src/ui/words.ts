@@ -12,3 +12,7 @@ export const inline = (title: string) => title.charAt(0).toLowerCase() + title.s
 /** Staff send a profile back under this title, and the set-up page looks for it. */
 export const SENT_BACK = "Your profile needs a change";
 export const SETUP_PAGE = { maker: "/sell/start", designer: "/offer-design/start" } as const;
+/** The same for a suspension, whose reason shows on their own first page. */
+export const SUSPENDED = { maker: "Your workshop is suspended", designer: "Your profile is suspended" } as const;
+export const WORK_PAGE = { maker: "/maker", designer: "/designer" } as const;
+export const notApproved = (printer: string) => `${printer} was not approved`;

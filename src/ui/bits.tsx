@@ -37,7 +37,7 @@ export function Specs({ rows, className }: { rows: [ReactNode, ReactNode][]; cla
     <dl className={cx("text-sm", className)}>
       {rows.map(([k, v], i) => (
         <div key={i} className="flex items-baseline justify-between gap-6 border-b border-line py-2.5 last:border-0">
-          <dt className="text-ash">{k}</dt>
+          <dt className="max-w-[45%] shrink-0 text-ash">{k}</dt>
           <dd className="figures text-right">{v}</dd>
         </div>
       ))}

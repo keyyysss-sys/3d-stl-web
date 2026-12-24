@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
-import { SENT_BACK, SETUP_PAGE } from "../../ui/words";
+import { SENT_BACK, SETUP_PAGE, SUSPENDED, WORK_PAGE } from "../../ui/words";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
 import { providerShare, refundedOn, split } from "../payments/split";
@@ -137,12 +137,15 @@ export async function setupOf(maker: MakerRow | undefined, userId: string) {
   return { profile: true, printers: p.n, rates: r.n, needsRates: maker.offersShipping, payouts: !!acct?.transfersActive };
 }
 
-/** What staff asked someone to change, if their profile came back. */
-export async function askedToChange(userId: string, kind: keyof typeof SETUP_PAGE): Promise<string | null> {
+/** What staff wrote to someone under a title, the latest first. */
+export async function staffNote(userId: string, title: string, href: string): Promise<string | null> {
   const N = schema.notifications;
-  const [n] = await db.select().from(N).where(and(eq(N.userId, userId), eq(N.title, SENT_BACK), eq(N.href, SETUP_PAGE[kind]))).orderBy(desc(N.createdAt)).limit(1);
+  const [n] = await db.select().from(N).where(and(eq(N.userId, userId), eq(N.title, title), eq(N.href, href))).orderBy(desc(N.createdAt)).limit(1);
   return n?.body || null;
 }
+/** What to change, if their profile came back. */
+export const askedToChange = (userId: string, kind: keyof typeof SETUP_PAGE) => staffNote(userId, SENT_BACK, SETUP_PAGE[kind]);
+export const whySuspended = (userId: string, kind: keyof typeof SUSPENDED) => staffNote(userId, SUSPENDED[kind], WORK_PAGE[kind]);
 
 export const ratesOf = (makerId: string) => db.select().from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, makerId), eq(schema.makerShippingRates.active, true))).orderBy(asc(schema.makerShippingRates.priceCents));
 

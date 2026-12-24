@@ -82,7 +82,7 @@ function Suspension({ kind, id, name, status, boss }: { kind: "maker" | "designe
     <Actions>
       {status === "active"
         ? <Act action={suspend} send={{ kind, id, suspended: "1" }} label={`Suspend ${name}`} busy="Suspending" danger look="quiet" fields={[{ kind: "note", name: "note", label: "Why?", hint: "They see this. Their page comes down and they get no new work. Jobs they already have stay with them until you move them." }]} yes="Suspend them" />
-        : <Act action={suspend} send={{ kind, id, suspended: "0" }} label={`Let ${name} back`} busy="Saving" fields={[{ kind: "note", name: "note", label: "Why?", hint: "They see this." }]} yes="Let them back" />}
+        : <Act action={suspend} send={{ kind, id, suspended: "0" }} label={`Let ${name} back`} busy="Saving" fields={[{ kind: "note", name: "note", label: "Why?", hint: "They see this. Their details go back on the list to check, and they are live once you approve them." }]} yes="Let them back" />}
     </Actions>
   );
 }

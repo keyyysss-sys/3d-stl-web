@@ -61,7 +61,7 @@ async function Rest() {
     ["What if a print goes wrong?", "Print it again: the price covers one good part. If the customer reports a problem, your money for that job waits while the two of you sort it out. If you cannot agree, we look at the photos and decide."],
     ["Do I need an ABN?", <>That depends on whether what you do counts as a business or a hobby. <a className="link" href="https://business.gov.au">business.gov.au</a> explains the difference. You can add an ABN and GST registration to your profile at any time.</>],
     ["What will people ask me to print?", <>Household parts, brackets, planters, gifts, prototypes. Some things are <Link className="link" href="/prohibited">not allowed</Link>. You see the model before you accept, and can pass and report it if it looks wrong.</>],
-    ["How do you check new makers?", "By hand. We look at your profile and each printer before customers can see them, and email you either way."],
+    ["How do you check new makers?", "By hand. We look at your profile and each printer before customers can see them. If something needs changing, we tell you what."],
   ];
   return (
     <>

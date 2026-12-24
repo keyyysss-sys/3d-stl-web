@@ -6,6 +6,7 @@ import { auth, attachPastWork } from "@/server/auth";
 import { addKey, parseKeys } from "@/server/auth/cookies";
 import { db, schema } from "@/server/db";
 import { limit } from "@/server/limits";
+import { whySuspended } from "@/server/orders/maker-view";
 import { toggleSaved } from "@/server/saved";
 import { track } from "@/server/track";
 import { bought, openShop, order } from "./shop";
@@ -44,9 +45,19 @@ describe("staff permissions", () => {
     await admin.reviewPrinter(boss, m.printerId, { approve: true, note: "" });
     await expect(admin.reviewPrinter(boss, m.printerId, { approve: true, note: "" })).rejects.toThrow(/already/);
     await bought(stripe);
-    await admin.setSuspended(boss, "maker", m.id, true, "Repeated complaints");
+    await expect(admin.setSuspended(boss, "maker", m.id, true, "")).rejects.toThrow(/Say why/);
+    await admin.setSuspended(boss, "maker", m.id, true, "Three prints arrived broken in one week.");
     await drain();
     expect((await order()).status).toBe("waitlisted");
+
+    // They are told why, by email and on their own page.
+    const [{ userId }] = await db.select({ userId: schema.makers.userId }).from(schema.makers);
+    expect(await whySuspended(userId!, "maker")).toBe("Three prints arrived broken in one week.");
+    const told = async () => (await db.select().from(schema.emails).where(eq(schema.emails.kind, "provider-reviewed"))).filter((e) => /suspended/.test(e.subject));
+    expect(await told()).toEqual([expect.objectContaining({ subject: "Your workshop is suspended", textBody: expect.stringContaining("Three prints arrived broken in one week.") })]);
+    await admin.setSuspended(boss, "maker", m.id, false, "Thank you for the new photos.");
+    expect((await told()).map((e) => e.subject).sort()).toEqual(["You are no longer suspended", "Your workshop is suspended"]);
+    expect(await waiting()).toContainEqual(["makers", 1]); // checked once more before customers find them
   });
 
   it("will not switch on a source whose terms forbid imports", async () => {

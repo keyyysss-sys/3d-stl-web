@@ -13,6 +13,7 @@ import { STATUS_LABEL } from "@/server/orders/state";
 import { Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { one } from "@/ui/searched";
+import { Suspended } from "@/ui/suspended";
 import { plain } from "@/ui/words";
 
 export default function Page(p: PageProps<"/maker">) {
@@ -33,7 +34,7 @@ async function Jobs({ searchParams }: PageProps<"/maker">) {
         {one(q.declined) && <Notice>That job has gone to the next maker. Nothing else for you to do.</Notice>}
         {m.status === "draft" && <Notice title="You are not live yet">Finish your set-up and send it to us for checking. <Link href="/sell/start" className="link font-bold">Carry on setting up</Link></Notice>}
         {m.status === "pending_review" && <Notice title="We are checking your details">We look at every new maker and printer by hand. Your first jobs will show up here once you are live.</Notice>}
-        {m.status === "suspended" && <Notice tone="problem" title="Your workshop is suspended">You will not get new jobs. Check your email for the reason, or reply to it to talk to us.</Notice>}
+        {m.status === "suspended" && <Suspended userId={userId} kind="maker" />}
         {m.status !== "draft" && !setup.payouts && <Notice title="Add your bank details">You can take jobs now, but we cannot pay you until this is done. <Link href="/maker/payouts" className="link font-bold">Set up payouts</Link></Notice>}
       </div>
 

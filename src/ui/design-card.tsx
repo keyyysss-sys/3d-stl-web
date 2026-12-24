@@ -10,6 +10,9 @@ export const pictureOf = (d: Pick<CardDesign, "imagePath" | "imageFileId">) => d
 /** NASA's own pictures are plain renders on white. Dropping the white out lets them sit on our background without cropping the model. */
 export const fitOf = (d: Pick<CardDesign, "sourceId">) => (d.sourceId === "nasa" ? "object-contain mix-blend-multiply" : "object-cover");
 
+/** Goes once above every list of cards, because "from" leaves out delivery. */
+export const PRICES_NOTE = "Prices are for one, from the cheapest maker taking orders. Delivery is added on the next page.";
+
 /** Picture first, then the name, what it costs and one way to buy it. */
 export function DesignCard({ d, big, priority, sizes, className }: { d: CardDesign; big?: boolean; priority?: boolean; sizes?: string; className?: string }) {
   const src = pictureOf(d), printable = d.allowsPaidPrinting && !!d.modelFileId;
