@@ -70,7 +70,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
         </div>
         <aside>
           {v.part?.image ? (
-            <div className="relative aspect-[4/3] overflow-hidden rounded-picture" style={{ background: v.part.tint ?? undefined }}><Image src={v.part.image} alt="" fill sizes="24rem" className="object-cover" /></div>
+            <div className="relative aspect-[4/3] overflow-hidden rounded-picture" style={{ background: v.part.tint ?? undefined }}><Image src={v.part.image} alt="" fill loading="eager" sizes="24rem" className="object-cover" /></div>
           ) : v.part?.meshId && v.part.size && <Viewer className="aspect-[4/3] rounded-picture" meshId={v.part.meshId} size={v.part.size} label={`3D view of ${o.title}`} />}
           {v.part?.image && v.part.colour && v.part.otherColour && <p className="mt-2 text-sm text-ash">Yours will be {v.part.colour.toLowerCase()}, not the colour in the picture.</p>}
           {v.part && <Specs className="mt-3" rows={[

@@ -3,9 +3,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { decideDesign, feature, resizeDesign, switchSource, syncSource } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
-import { count, size, when } from "@/lib/format";
+import { count, money, size, when } from "@/lib/format";
 import { DESIGN_VIEWS, findDesigns, sourcesHealth, type DesignRow, type DesignViewName } from "@/server/admin/desk";
 import { requireStaff } from "@/server/auth/viewer";
+import { fromPrices, type FromPrice } from "@/server/catalogue/prices";
 import { Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { one } from "@/ui/searched";
@@ -22,6 +23,7 @@ async function Designs({ searchParams }: PageProps<"/admin/designs">) {
   const { user } = await requireStaff();
   const s = await searchParams, view = viewOf(DESIGN_VIEWS, one(s.show), "pending_review"), q = one(s.q, 80), source = one(s.from, 40), page = pageOf(one(s.page));
   const [{ rows, more }, sources] = await Promise.all([findDesigns({ view, q, source, page }), sourcesHealth()]);
+  const prices = await fromPrices(rows.filter((d) => d.status === "published").map((d) => d.id));
   return (
     <>
       <Title aside={<Find base="/admin/designs" q={q} label="Name, creator or words" show={view} />}>Designs</Title>
@@ -29,7 +31,7 @@ async function Designs({ searchParams }: PageProps<"/admin/designs">) {
       {view === "pending_review" && <p className="mt-2 mb-4 max-w-prose text-sm">Before you list one, check that the picture is of this part, the licence allows paid printing, the source link opens, and it is not on the list of <Link href="/prohibited" className="link">things we will not print</Link>.</p>}
       {view === "featured" && <p className="mt-2 mb-4 max-w-prose text-sm">Position 1 is the large one. The homepage shows the first seven.</p>}
       {rows.some((d) => d.reading === "queued" || d.reading === "running") && <KeepFresh />}
-      {rows.length ? <ul className="mt-4 border-t-2 border-ink">{rows.map((d) => <Design key={d.id} d={d} view={view} />)}</ul> : <None>{q ? "No design matches that." : NOTHING[view]}</None>}
+      {rows.length ? <ul className="mt-4 border-t-2 border-ink">{rows.map((d) => <Design key={d.id} d={d} view={view} price={prices[d.id]} />)}</ul> : <None>{q ? "No design matches that." : NOTHING[view]}</None>}
       <Pages page={page} more={more} to={(n) => `/admin/designs?${new URLSearchParams({ show: view, ...(q && { q }), ...(source && { from: source }), page: String(n) })}`} />
 
       <section id="sources" aria-labelledby="h-sources" className="mt-16 scroll-mt-6">
@@ -64,7 +66,7 @@ async function Designs({ searchParams }: PageProps<"/admin/designs">) {
   );
 }
 
-function Design({ d, view }: { d: DesignRow; view: DesignViewName }) {
+function Design({ d, view, price }: { d: DesignRow; view: DesignViewName; price?: FromPrice }) {
   const src = d.imagePath ?? (d.imageFileId ? `/api/files/${d.imageFileId}` : null), ready = d.reading === "ready", wrong = (d.issues ?? []).filter((i) => i.severity === "blocking" || i.code === "tiny"), listable = ready && d.sold && !!src && !wrong.length;
   // Our own designs are drawn to fit something, and a creator's size is theirs to change.
   const longest = ready ? Math.max(d.x!, d.y!, d.z!) : 0, canResize = ready && !d.creatorId && !d.licenceId.endsWith("-nd") && d.licenceId !== "original" && d.status !== "hidden";
@@ -81,6 +83,7 @@ function Design({ d, view }: { d: DesignRow; view: DesignViewName }) {
           <Fact k="Category">{d.category}</Fact>
           <Fact k="File">{ready ? <a className="link" href={`/api/files/${d.fileId}`}>{size(d.x!, d.y!, d.z!)}</a> : d.reading === "failed" ? <b className="text-stop">Could not be read. {d.readError}</b> : "Still being read"}{d.resized && ", resized by us"}</Fact>
           {d.sourceUrl && <Fact k="Link"><a className="link break-all" href={d.sourceUrl} target="_blank" rel="noreferrer noopener nofollow">{new URL(d.sourceUrl).hostname}</a></Fact>}
+          {d.status === "published" && <Fact k="Price">{price ? `from ${money(price.cents)}, ${count(price.makers, "maker")}` : <b>None to show. Nobody taking orders can print it as listed, or it is still being worked out.</b>}</Fact>}
           {d.printed > 0 && <Fact k="Printed">{count(d.printed, "time")}</Fact>}
         </dl>
         {d.issues?.map((i) => <p key={i.code} className={cx("mt-2 max-w-prose", (i.severity === "blocking" || i.code === "tiny") ? "font-bold text-stop" : "text-ash")}>{i.message}</p>)}

@@ -23,7 +23,8 @@ const PRINT: Partial<Record<OrderStatus, Rule>> = {
 
 const DESIGN: Partial<Record<OrderStatus, Rule>> = {
   awaiting_payment: { in_progress: ["system"], cancelled: ["system", "customer", "staff"] },
-  in_progress: { delivered: ["designer"], cancelled: ["customer", "designer", "staff"], refunded: ["system", "staff"] },
+  // A customer who has paid for a design reports a problem instead, and staff decide.
+  in_progress: { delivered: ["designer"], cancelled: ["designer", "staff"], refunded: ["system", "staff"] },
   delivered: { in_progress: ["customer", "staff"], completed: ["customer", "system", "staff"], refunded: ["system", "staff"] },
   completed: { refunded: ["system", "staff"] },
   cancelled: { refunded: ["system", "staff"] },

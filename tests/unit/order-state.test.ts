@@ -37,6 +37,12 @@ describe("order states", () => {
     for (const s of ["printing", "ready", "dispatched", "delivered", "completed"] as OrderStatus[]) expect(canMove("print", s, "cancelled", "customer")).toBe(false);
   });
 
+  it("sends a customer who has paid for a design to staff, and lets the designer hand it back until files are delivered", () => {
+    for (const s of ["in_progress", "delivered", "completed"] as OrderStatus[]) expect(canMove("design", s, "cancelled", "customer")).toBe(false);
+    expect(canMove("design", "in_progress", "cancelled", "designer")).toBe(true);
+    expect(canMove("design", "delivered", "cancelled", "designer")).toBe(false);
+  });
+
   it("treats refunded as final", () => {
     for (const a of actors) for (const to of ["finding_maker", "completed", "accepted"] as OrderStatus[]) expect(canMove("print", "refunded", to, a)).toBe(false);
   });

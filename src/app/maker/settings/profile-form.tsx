@@ -31,7 +31,7 @@ export function ProfileForm({ profile: p, setup, place }: { profile?: Profile; s
       <fieldset className="grid gap-5 border-t-2 border-ink pt-5">
         <legend className="float-left w-full text-xl font-extrabold tracking-tight">How do people get their print?</legend>
         <div className="clear-both grid gap-3">
-          <Tick label="I post orders" name="offersShipping" defaultChecked={p?.offersShipping ?? true} hint="You set your own postage prices next." />
+          <Tick label="I post orders" name="offersShipping" defaultChecked={p?.offersShipping ?? true} hint="You set your own postage prices." />
           <Tick label="People can collect from me" name="offersCollection" checked={collect} onChange={(e) => setCollect(e.target.checked)} hint="Free for the customer, and nothing for you to pack." />
         </div>
         {collect ? <TextArea label="Collection instructions" name="collectionNotes" optional rows={2} maxLength={500} defaultValue={p?.collectionNotes} placeholder="e.g. After 5 pm on weekdays. Knock at the side gate." /> : <input type="hidden" name="collectionNotes" value={p?.collectionNotes ?? ""} />}

@@ -42,7 +42,7 @@ async function Costs() {
       <div>
         <h2 id="cost" className="text-3xl">What a print costs</h2>
         <p className="prose mt-5">Each maker sets a rate for printer time, a price for plastic and a charge for setting up. A slicer works out how long your part takes and how much plastic it uses. Put together, that is your price.</p>
-        <p className="prose mt-4">Delivery is always its own line, and you see it before you pay. We take our share out of the maker’s price, so there is no extra fee at the end.</p>
+        <p className="prose mt-4">Delivery is always its own line, and you see it before you pay. Order several prints from one maker and they travel in one parcel, for one delivery charge. We take our share out of the maker’s price, so there is no extra fee at the end.</p>
       </div>
       {priced.length > 0 && (
         <div>
