@@ -21,7 +21,6 @@ export function BuildSpace({ size: [bx, by, bz], dims, fit, className }: { size:
   const mid = (a: readonly [number, number], b: readonly [number, number]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as const;
   const off = 17;
   const d1 = [p(0, by + off, 0), p(bx, by + off, 0)] as const, d2 = [p(bx + off, by, 0), p(bx + off, 0, 0)] as const, d3 = [p(bx + off, -off, 0), p(bx + off, -off, bz)] as const;
-  const Label = ({ on, text }: { on: readonly [number, number]; text: string }) => <text x={on[0]} y={on[1]} dy=".35em" textAnchor="middle" className="fill-ink stroke-paper" strokeWidth="9" paintOrder="stroke" fontSize="17" fontFamily="var(--font-drawing)">{text}</text>;
   return (
     <svg viewBox={box.map((n) => n.toFixed(1)).join(" ")} className={cx("block w-full", className)} role="img" aria-label={`Prints up to ${bx} by ${by} by ${bz} millimetres. A 10 centimetre cube is drawn inside for scale.`}>
       <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
@@ -43,4 +42,8 @@ export function BuildSpace({ size: [bx, by, bz], dims, fit, className }: { size:
       </g>
     </svg>
   );
+}
+
+function Label({ on, text }: { on: readonly [number, number]; text: string }) {
+  return <text x={on[0]} y={on[1]} dy=".35em" textAnchor="middle" className="fill-ink stroke-paper" strokeWidth="9" paintOrder="stroke" fontSize="17" fontFamily="var(--font-drawing)">{text}</text>;
 }

@@ -13,8 +13,8 @@ import type { Job, JobKind, JobPayloads } from "./queue";
 type Handler<K extends JobKind> = { run: (p: JobPayloads[K]) => Promise<unknown>; /** Runs once when retries are used up. */ dead?: (p: JobPayloads[K], error: string) => Promise<void> };
 
 async function quotesAfterSlice(sliceId: string) {
-  const [s] = await db.select({ mesh: schema.slices.meshFileId }).from(schema.slices).where(eq(schema.slices.id, sliceId));
-  if (s) await refreshWaitingQuotes({ meshFileId: s.mesh });
+  const [s] = await db.select({ mesh: schema.slices.meshSha256 }).from(schema.slices).where(eq(schema.slices.id, sliceId));
+  if (s) await refreshWaitingQuotes({ meshSha256: s.mesh });
 }
 
 export const HANDLERS: { [K in JobKind]: Handler<K> } = {

@@ -1,5 +1,6 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
+import { SENT_BACK } from "../../ui/words";
 import { db, schema, type Tx } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
@@ -39,9 +40,9 @@ export async function reviewProvider(s: Staff, kind: "maker" | "designer", id: s
     const who = await userEmail(tx, p.userId);
     const page = kind === "maker" ? "/maker" : "/designer";
     await audit(tx, s, `${kind}.${d.approve ? "approved" : "returned"}`, p.name, d.note);
-    await notify(tx, p.userId, { title: d.approve ? "Your profile is live" : "Your profile needs a change", body: d.note, href: page });
+    await notify(tx, p.userId, { title: d.approve ? "Your profile is live" : SENT_BACK, body: d.note, href: page });
     await sendEmail(tx, {
-      kind: "provider-reviewed", to: who.email, dedupeKey: `provider-reviewed:${id}:${Date.now()}`, subject: d.approve ? "Your profile is live" : "Your profile needs a change",
+      kind: "provider-reviewed", to: who.email, dedupeKey: `provider-reviewed:${id}:${Date.now()}`, subject: d.approve ? "Your profile is live" : SENT_BACK,
       body: d.approve ? [kind === "maker" ? "Customers can find you as soon as one of your printers has been checked too." : "Customers can now find you and send you briefs.", ...(d.note ? [d.note] : [])] : [d.note, "Make the change and send it to us again whenever you are ready."],
       action: { label: d.approve ? "Open your dashboard" : "Edit your profile", url: site(page) },
     });
@@ -122,6 +123,13 @@ export async function closeReport(s: Staff, id: string, actioned: boolean): Prom
   await db.transaction(async (tx) => {
     const [r] = await tx.update(schema.reports).set({ status: actioned ? "actioned" : "dismissed" }).where(and(eq(schema.reports.id, id), eq(schema.reports.status, "open"))).returning();
     if (!r) throw new Refused("This report has already been closed.", 409);
+    if (r.orderId && !actioned) {
+      const o = await lockOrder(tx, r.orderId);
+      if (o.status === "finding_maker" || o.status === "waitlisted") {
+        await logEvent(tx, o.id, { actor: "staff", userId: s.id, message: "We have checked your file and it is fine to print." });
+        await enqueue(tx, "order.offer", { orderId: o.id }, { dedupeKey: `offer:${o.id}` });
+      }
+    }
     await audit(tx, s, actioned ? "report.actioned" : "report.dismissed", id, r.reason.slice(0, 200));
   });
 }

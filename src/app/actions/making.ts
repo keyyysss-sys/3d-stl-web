@@ -48,8 +48,8 @@ const printer = act(async (userId, form) => {
     printerId: f.maybeId(), modelId: f.text("a printer model", 60), nickname: f.text("a name for this printer", 40), nozzleHardened: f.tick(), hasEnclosure: f.tick(), hasFiltration: f.tick(), limitations: f.maybe(500),
     hourlyRateCents: f.dollars("a rate per print hour", 0.5, 100), setupFeeCents: f.dollars("a set-up fee", 0, 200), minimumJobCents: f.dollars("a smallest job price", 0, 500), materials: f.json(Stock),
   });
-  await savePrinter(userId, printerId, { ...i, limitations: limitations ?? "", materials });
-  return printerId ? "Saved." : "Printer added. We check each new printer before customers see it.";
+  const { checking } = await savePrinter(userId, printerId, { ...i, limitations: limitations ?? "", materials });
+  return printerId ? (checking ? "Saved. We check equipment by hand, so this printer takes no new work until that is done." : "Saved.") : "Printer added. We check each new printer before customers see it.";
 });
 export async function savePrinterForm(s: State, form: FormData) {
   const r = await printer(s, form);
@@ -131,10 +131,11 @@ const answer = act(async (userId, form) => {
 });
 export async function answerQuote(s: State, form: FormData) { return answer(s, form); }
 
+const PAYOUT_PAGES = { maker: "/maker/payouts", designer: "/designer/payouts", sell: "/sell/start", offer: "/offer-design/start" };
 /** Opens Stripe's own pages for identity and bank details. We never see or store either. */
 export async function setUpPayouts(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const page = form.get("page") === "designer" ? "/designer/payouts" : "/maker/payouts";
+    const page = PAYOUT_PAGES[read(form, { page: f.pick(["maker", "designer", "sell", "offer"]) }).page];
     const { user } = await requireUser(page);
     await limit(`payouts:${user.id}`, 20, 3600);
     redirect(await startPayoutSetup(user, page));

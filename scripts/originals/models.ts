@@ -1,4 +1,4 @@
-import { all, box, chamfered, circle, curve, gear, merge, numerals, poly, rod, roundRect, screw, spin, stroke, TAU, up, wave, w, type Manifold, type P } from "./shapes";
+import { all, box, chamfered, circle, curve, gear, merge, numerals, poly, rod, roundRect, screw, stroke, TAU, up, wave, w, type Manifold, type P } from "./shapes";
 
 const { Manifold: M, CrossSection: C } = w;
 

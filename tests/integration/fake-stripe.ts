@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import Stripe from "stripe";
 import { TEST_ENV } from "./settings";
 
-type Call = { method: string; path: string; body: Record<string, string>; json: any; key: string | undefined };
+type Call = { method: string; path: string; body: Record<string, string>; json: unknown; key: string | undefined };
 
 /** Answers like Stripe over real HTTP, so the SDK's own encoding, headers and retries are exercised. */
 export class FakeStripe {

@@ -771,6 +771,7 @@ export const slices = pgTable(
   },
   (t) => [
     index("slices_mesh_idx").on(t.meshFileId),
+    index("slices_sha_idx").on(t.meshSha256),
     index("slices_machine_idx").on(t.machineProfileId),
     index("slices_process_idx").on(t.processProfileId),
     index("slices_filament_idx").on(t.filamentProfileId),

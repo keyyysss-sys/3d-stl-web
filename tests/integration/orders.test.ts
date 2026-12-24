@@ -4,17 +4,45 @@ import { db, schema } from "@/server/db";
 import { buryJob } from "@/server/jobs/handlers";
 import { checkoutQuotes, PriceChanged } from "@/server/orders/checkout";
 import { confirmReceived } from "@/server/orders/customer";
-import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
+import { closeReport } from "@/server/admin/service";
+import { acceptOrder, declineOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { createQuote, getQuote } from "@/server/quotes/service";
 import { signedEvent } from "./fake-stripe";
-import { bought, contact, emails, history, home, openShop, order, priced } from "./shop";
-import { drain, maker, pay, place, visitor } from "./world";
+import { bought, contact, emails, history, home, openShop, order, part, priced } from "./shop";
+import { drain, maker, pay, place, upload, user, visitor } from "./world";
 
 const stripe = openShop();
 
 describe("buying a print", () => {
+  it("stops looking for makers when one says it should not be printed, until staff clear it", async () => {
+    const [near, next] = [await maker("Coburg Prints", "coburg vic"), await maker("Hobart Prints", "hobart tas")];
+    const { o } = await bought(stripe);
+    await declineOrder(near.user.id, o.id, "This should not be printed");
+    await drain();
+    const asked = () => db.select().from(schema.assignments).where(eq(schema.assignments.status, "offered"));
+    expect(await asked()).toHaveLength(0);
+    const [report] = await db.select().from(schema.reports);
+    expect(report).toMatchObject({ orderId: o.id, status: "open", reporterUserId: near.user.id });
+    // The customer is not told which maker complained.
+    expect((await db.select().from(schema.orderEvents).where(eq(schema.orderEvents.orderId, o.id))).map((e) => e.message).join()).toMatch(/closer look/);
+
+    await closeReport({ id: (await user("Sue Support", "support")).id, role: "support" }, report.id, false);
+    await drain();
+    expect((await asked()).map((a) => a.makerId)).toEqual([next.id]);
+  });
+
+  it("prices two people with the same file from one slicer run", async () => {
+    await maker("Coburg Prints", "coburg vic");
+    const people = [visitor(), visitor()], ids: string[] = [];
+    for (const v of people) ids.push(await createQuote(v, { fileId: (await upload(v, part, "same.stl")).id }, await place("brunswick vic")));
+    await drain();
+    expect(await Promise.all(people.map(async (v, i) => (await getQuote(v, ids[i])).status))).toEqual(["priced", "priced"]);
+    const chosen = await Promise.all(people.map(async (v, i) => (await getQuote(v, ids[i])).sliceId));
+    expect(chosen[0]).toBe(chosen[1]);
+  });
+
   it("goes from file to a paid order that the nearest maker accepts, posts and gets paid for", async () => {
     const near = await maker("Coburg Prints", "coburg vic");
     await maker("Hobart Prints", "hobart tas");

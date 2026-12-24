@@ -35,7 +35,7 @@ export async function maker(name: string, where: string, o: { profile?: Partial<
     displayName: name, bio: "", addressLine1: "12 Private Street", suburb: p.suburb, state: p.state, postcode: p.postcode, dailyPrintHours: 12, maxOpenJobs: 4, handlingDays: 1, cutoffHour: 12,
     workdays: [1, 2, 3, 4, 5], offersShipping: true, offersCollection: false, collectionNotes: "", abn: null, gstRegistered: false, ...o.profile,
   });
-  const printerId = await savePrinter(u.id, null, {
+  const { id: printerId } = await savePrinter(u.id, null, {
     modelId: "bambu-p1s", nickname: "Main", nozzleHardened: false, hasEnclosure: true, hasFiltration: true, limitations: "", hourlyRateCents: o.hourly ?? 400, setupFeeCents: 500, minimumJobCents: 0,
     materials: [{ materialId: "pla", pricePerKgCents: 4500, inStock: true, colours: [{ name: "Black", hex: "#1c1c1c" }, { name: "White", hex: "#f2f0ea" }] }, { materialId: "petg", pricePerKgCents: 5000, inStock: true, colours: [{ name: "Black", hex: "#1c1c1c" }] }], ...o.printer,
   });

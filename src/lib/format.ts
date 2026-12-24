@@ -1,7 +1,7 @@
 const AUD = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
 const AUD_WHOLE = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 });
 
-export const money = (cents: number) => AUD.format(cents / 100);
+export const money = (cents: number) => AUD.format(cents / 100).replace("-", "\u2212");
 /** Drops the cents when there are none, for rates and starting prices. */
 export const moneyShort = (cents: number) => (cents % 100 === 0 ? AUD_WHOLE : AUD).format(cents / 100);
 

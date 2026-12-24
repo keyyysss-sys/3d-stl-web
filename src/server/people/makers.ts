@@ -48,7 +48,7 @@ export async function saveMakerProfile(userId: string, i: MakerProfile): Promise
 export type PrinterInput = Pick<typeof P.$inferInsert, "modelId" | "nickname" | "nozzleHardened" | "hasEnclosure" | "hasFiltration" | "limitations" | "hourlyRateCents" | "setupFeeCents" | "minimumJobCents"> & { materials: { materialId: string; pricePerKgCents: number; colours: { name: string; hex: string }[]; inStock: boolean }[] };
 
 /** Adds or changes a printer. A material the manufacturer does not list for that model is refused. */
-export async function savePrinter(userId: string, printerId: string | null, i: PrinterInput): Promise<string> {
+export async function savePrinter(userId: string, printerId: string | null, i: PrinterInput): Promise<{ id: string; checking: boolean }> {
   const maker = await makerForUser(db, userId);
   if (!maker) throw new Refused("Fill in your maker profile first.");
   if (!i.materials.length) throw new Refused("Add at least one material.");
@@ -68,10 +68,14 @@ export async function savePrinter(userId: string, printerId: string | null, i: P
   return db.transaction(async (tx) => {
     const { materials, ...rest } = i;
     const values = { ...rest, nozzleHardened: hardened, hasEnclosure: enclosed };
-    let id = printerId;
+    let id = printerId, checking = true;
     if (id) {
-      const [own] = await tx.update(P).set(values).where(and(eq(P.id, id), eq(P.makerId, maker.id))).returning({ id: P.id });
-      if (!own) throw new Refused("We could not find that printer.", 404);
+      const [was] = await tx.select().from(P).where(and(eq(P.id, id), eq(P.makerId, maker.id))).for("update");
+      if (!was) throw new Refused("We could not find that printer.", 404);
+      // Equipment decides which jobs a printer gets, so a new claim is checked like a new printer. So is one we turned down.
+      const claims = (hardened && !was.nozzleHardened) || (enclosed && !was.hasEnclosure) || (!!i.hasFiltration && !was.hasFiltration);
+      checking = was.verification === "rejected" || (was.verification === "verified" && claims);
+      await tx.update(P).set({ ...values, ...(checking ? { verification: "pending" as const } : {}) }).where(eq(P.id, id));
       await tx.delete(PM).where(eq(PM.printerId, id));
     } else {
       // New printers are checked by staff before customers see them.
@@ -79,7 +83,7 @@ export async function savePrinter(userId: string, printerId: string | null, i: P
     }
     await tx.insert(PM).values(materials.map((m) => ({ ...m, printerId: id! })));
     await enqueue(tx, "waitlist.check", { makerId: maker.id }, { dedupeKey: "waitlist" });
-    return id!;
+    return { id: id!, checking };
   });
 }
 

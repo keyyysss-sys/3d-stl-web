@@ -74,11 +74,24 @@ describe("maker privacy and rules", () => {
     const mat = (materialId: string) => [{ materialId, pricePerKgCents: 5000, inStock: true, colours: [{ name: "Black", hex: "#000000" }] }];
     await expect(savePrinter(u.id, null, { ...base, materials: mat("abs") })).rejects.toThrow();
     await expect(savePrinter(u.id, null, { ...base, modelId: "bambu-p1s", hasEnclosure: true, materials: mat("abs") })).rejects.toThrow(/fumes/);
-    const id = await savePrinter(u.id, null, { ...base, materials: mat("pla") });
+    const { id } = await savePrinter(u.id, null, { ...base, materials: mat("pla") });
     // Someone else cannot change it.
     const m2 = await maker("Other", "geelong vic");
     await expect(savePrinter(m2.user.id, id, { ...base, materials: mat("pla") })).rejects.toThrow(/could not find/);
     await expect(setPrinterStatus(m2.user.id, id, "paused")).rejects.toThrow(/could not find/);
+  });
+
+  it("checks a printer again when its owner claims new equipment, but not for a price change", async () => {
+    const m = await maker("Coburg Prints", "coburg vic");
+    const mine = { modelId: "bambu-p1s", nickname: "Main", nozzleHardened: false, hasEnclosure: true, hasFiltration: true, limitations: "", hourlyRateCents: 450, setupFeeCents: 500, minimumJobCents: 0, materials: [{ materialId: "pla", pricePerKgCents: 4500, inStock: true, colours: [{ name: "Black", hex: "#1c1c1c" }] }] };
+    const state = async () => (await db.select().from(schema.printers))[0].verification;
+    expect((await savePrinter(m.user.id, m.printerId, mine)).checking).toBe(false);
+    expect(await state()).toBe("verified");
+    expect((await savePrinter(m.user.id, m.printerId, { ...mine, nozzleHardened: true })).checking).toBe(true);
+    expect(await state()).toBe("pending");
+    await db.update(schema.printers).set({ verification: "rejected" });
+    await savePrinter(m.user.id, m.printerId, mine);
+    expect(await state()).toBe("pending");
   });
 
   it("does not offer a printer until staff have checked it, or while it is paused", async () => {

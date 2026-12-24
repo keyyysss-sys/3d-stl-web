@@ -57,11 +57,17 @@ function shift(o: Order, dispatch: string) {
   return arrivalWindow(dispatch, { min: working(days(o.dispatchBy!, o.arriveFrom!)), max: working(days(o.dispatchBy!, o.arriveTo!)) }, o.shipTo!.state as State);
 }
 
-export const DECLINE_REASONS = ["Too busy right now", "Out of this material or colour", "Printer is out of action", "I do not think this will print well", "Something else"] as const;
+export const DECLINE_REASONS = ["Too busy right now", "Out of this material or colour", "Printer is out of action", "I do not think this will print well", "This should not be printed", "Something else"] as const;
+const UNSAFE = "This should not be printed" satisfies (typeof DECLINE_REASONS)[number];
 
 export async function declineOrder(userId: string, orderId: string, reason: string): Promise<void> {
   await db.transaction(async (tx) => {
     const { maker, a } = await offerForUser(tx, userId, orderId);
+    if (reason === UNSAFE) {
+      // Sending it to the next maker would only repeat the question, so it waits for a person.
+      await tx.insert(schema.reports).values({ orderId, reason: `${maker.displayName} says this should not be printed.`, reporterUserId: userId });
+      return closeOffer(tx, a, "declined", { actor: "system", reason, message: "We are taking a closer look at this file before it is printed. You can still cancel for a full refund." });
+    }
     // The customer is told it moved on. The reason is for the maker's record and for staff.
     await closeOffer(tx, a, "declined", { actor: "maker", userId, reason, message: `${maker.displayName} could not take this one, so we are asking the next nearest maker.` });
   });

@@ -47,7 +47,7 @@ export async function confirmReceived(orderId: string, by: By): Promise<void> {
     let o = await lockOrder(tx, orderId);
     if (await hasOpenProblem(tx, orderId)) throw new Refused("There is an open problem on this order. Our team will finish it once that is settled.", 409);
     if (o.status === "dispatched") o = await move(tx, o, "delivered", { actor: "customer", userId: by.userId, message: "You confirmed this arrived." }, { deliveredAt: new Date() });
-    await finishOrder(tx, o, { actor: "customer", userId: by.userId, message: "You confirmed everything is fine. The maker has been paid." });
+    await finishOrder(tx, o, { actor: "customer", userId: by.userId, message: "You confirmed everything is fine, so the maker can be paid." });
   });
 }
 

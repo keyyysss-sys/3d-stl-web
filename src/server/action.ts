@@ -41,13 +41,13 @@ const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefi
 
 /** Field types with messages that say what to do. */
 export const f = {
-  text: (what: string, max = 200, min = 1) => z.preprocess((v) => v ?? "", z.string().trim().min(min, min > 1 ? `${what} needs at least ${min} characters.` : `Enter ${what}.`).max(max, `Keep ${what} under ${max} characters.`)),
+  text: (what: string, max = 200, min = 1) => z.preprocess((v) => v ?? "", z.string().trim().min(min, min > 1 ? `Enter ${what}, at least ${min} characters.` : `Enter ${what}.`).max(max, `Keep ${what} under ${max} characters.`)),
   maybe: (max = 200) => z.preprocess(blank, z.string().trim().max(max, `Keep this under ${max} characters.`).optional()).transform((v) => v ?? null),
   email: () => z.preprocess((v) => (typeof v === "string" ? v.trim().toLowerCase() : ""), z.email("Enter an email address like name@example.com.").max(254)),
   /** Typed in dollars, stored in cents. */
   dollars: (what: string, min = 0, max = 100_000) => z.preprocess((v) => (typeof v === "string" ? v.replace(/[$,\s]/g, "") : v), z.string({ error: `Enter ${what}.` }).regex(/^\d{1,6}(\.\d{1,2})?$/, `Enter ${what} in dollars, like 12.50.`)).transform((v) => Math.round(Number(v) * 100)).refine((c) => c >= min * 100 && c <= max * 100, `${what[0].toUpperCase()}${what.slice(1)} should be between $${min} and $${max.toLocaleString("en-AU")}.`),
   maybeDollars: (what: string, max = 100_000) => z.preprocess((v) => (typeof v === "string" ? v.replace(/[$,\s]/g, "") || undefined : v), z.string().regex(/^\d{1,6}(\.\d{1,2})?$/, `Enter ${what} in dollars, or leave it empty.`).optional()).transform((v) => (v ? Math.round(Number(v) * 100) || null : null)).refine((c) => c === null || c <= max * 100, "That amount is too large."),
-  whole: (what: string, min: number, max: number) => z.preprocess(blank, z.coerce.number({ error: `Enter ${what}.` }).int(`${what} should be a whole number.`).min(min, `Enter ${what} of ${min} or more.`).max(max, `Enter ${what} of ${max} or less.`)),
+  whole: (what: string, min: number, max: number) => z.preprocess(blank, z.coerce.number({ error: `Enter ${what}.` }).int(`Enter ${what} as a whole number.`).min(min, `Enter ${what} of ${min} or more.`).max(max, `Enter ${what} of ${max} or less.`)),
   tick: () => z.preprocess((v) => v === "on" || v === "true" || v === "1", z.boolean()),
   pick: <const T extends readonly [string, ...string[]]>(values: T, message = "Choose one.") => z.enum(values, { error: message }),
   id: (message = "Choose one from the list.") => z.uuid(message),

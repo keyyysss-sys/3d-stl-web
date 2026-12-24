@@ -189,11 +189,11 @@ async function evaluate(q: Quote): Promise<Outcome> {
   return { status: "needs_manual", problem, printerId: null, printerPinned: false };
 }
 
-/** After a slice or an analysis finishes, every quote waiting on it moves on. */
-export async function refreshWaitingQuotes(where: { fileId: string } | { meshFileId: string }): Promise<void> {
+/** After a slice or an analysis finishes, every quote waiting on it moves on. Two people with the same file share one slicer run, so that is matched by contents. */
+export async function refreshWaitingQuotes(where: { fileId: string } | { meshSha256: string }): Promise<void> {
   const rows = "fileId" in where
     ? await db.select({ id: Q.id }).from(Q).where(and(eq(Q.modelFileId, where.fileId), inArray(Q.status, ["analysing", "slicing"])))
-    : await db.select({ id: Q.id }).from(Q).innerJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, Q.modelFileId))
-        .where(and(eq(schema.modelAnalyses.meshFileId, where.meshFileId), eq(Q.status, "slicing"))).orderBy(desc(Q.updatedAt)).limit(200);
+    : await db.select({ id: Q.id }).from(Q).innerJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, Q.modelFileId)).innerJoin(schema.files, eq(schema.files.id, schema.modelAnalyses.meshFileId))
+        .where(and(eq(schema.files.sha256, where.meshSha256), eq(Q.status, "slicing"))).orderBy(desc(Q.updatedAt)).limit(200);
   for (const r of rows) await refreshQuote(r.id);
 }

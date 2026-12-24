@@ -1,11 +1,12 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { fromPrices, type FromPrice } from "./catalogue/prices";
+import { fromPrices, workedExamples, type FromPrice } from "./catalogue/prices";
 import { categoryCounts, getListing, listDesigns, type Listing } from "./catalogue/service";
 import { db, schema } from "./db";
 import type { State } from "./delivery/calendar";
 import { demoVisible } from "./matching/query";
+import { modelChoices } from "./orders/maker-view";
 import { listDesigners } from "./people/designers";
 import { listMakers, PUBLIC_MAKER, printersOf } from "./people/makers";
 import { reviewsFor } from "./reviews/service";
@@ -59,6 +60,13 @@ export async function printerModels() {
   return db.select().from(schema.printerModels).orderBy(schema.printerModels.manufacturer, schema.printerModels.model);
 }
 
+/** What each printer model can take, from the manufacturers' own documents. */
+export async function printerFacts() {
+  "use cache";
+  cacheLife("hours");
+  return modelChoices();
+}
+
 /** The point is rounded, so neighbours share a cached answer. */
 export async function makers(f: { from: { lat: number; lng: number } | null; materialId?: string | null; modelId?: string | null; method?: "ship" | "collect" | null; state?: State | null; limit?: number }) {
   "use cache";
@@ -107,4 +115,11 @@ export async function newServices(limit = 6) {
   const S = schema.designerServices, D = schema.designers;
   return db.select({ id: S.id, title: S.title, description: S.description, pricing: S.pricing, priceCents: S.priceCents, deliveryDays: S.deliveryDays, designer: D.displayName, slug: D.slug, suburb: D.suburb, state: D.state, isDemo: D.isDemo })
     .from(S).innerJoin(D, eq(D.id, S.designerId)).where(and(eq(S.active, true), eq(D.status, "active"), sql`${D.pausedAt} is null`, demoVisible() ? undefined : eq(D.isDemo, false))).orderBy(desc(S.createdAt)).limit(limit);
+}
+
+export async function worked() {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("designs");
+  return workedExamples();
 }

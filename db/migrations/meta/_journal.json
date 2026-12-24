@@ -29,6 +29,13 @@
       "when": 1798093801822,
       "tag": "0003_shown_colour",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798094951601,
+      "tag": "0004_slice_by_contents",
+      "breakpoints": true
     }
   ]
 }

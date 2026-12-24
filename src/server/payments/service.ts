@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { db, schema, type Conn } from "../db";
 import { notify, sendEmail } from "../email/outbox";
+import { describeError } from "../../lib/describe-error";
 import { Refused } from "../errors";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
@@ -233,7 +234,15 @@ export async function startPayoutSetup(user: { id: string; email: string; name: 
     [acct] = await db.insert(PA).values({ userId: user.id, provider: driver.name, providerAccountId: accountId })
       .onConflictDoUpdate({ target: PA.userId, set: { provider: driver.name, providerAccountId: accountId, transfersActive: false, payoutsActive: false } }).returning();
   }
-  return driver.onboardingUrl({ accountId: acct.providerAccountId, returnUrl: site(`${page}?back=1`), refreshUrl: site(`${page}?again=1`) });
+  const returnUrl = site(`${page}?back=1`);
+  if (acct.transfersActive) return driver.dashboardUrl({ accountId: acct.providerAccountId, returnUrl });
+  return driver.onboardingUrl({ accountId: acct.providerAccountId, returnUrl, refreshUrl: site(`${page}?again=1`) });
+}
+
+/** Someone just came back from Stripe. Ask where they are up to instead of waiting for the webhook. */
+export async function freshAccount(userId: string): Promise<void> {
+  const [acct] = await db.select().from(PA).where(eq(PA.userId, userId));
+  if (acct && !acct.transfersActive) await syncPayoutAccount(acct.providerAccountId).catch((e) => console.error(JSON.stringify({ level: "warn", msg: "payout account check failed", error: describeError(e) })));
 }
 
 /** Reads the account's real state. Finishing setup releases anything that was waiting. */

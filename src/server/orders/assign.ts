@@ -12,6 +12,12 @@ import { liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmai
 
 const A = schema.assignments;
 
+/** A maker said this should not be printed, and staff have not cleared it. */
+export async function onHold(conn: Conn, orderId: string): Promise<boolean> {
+  const [r] = await conn.select({ id: schema.reports.id }).from(schema.reports).where(and(eq(schema.reports.orderId, orderId), inArray(schema.reports.status, ["open", "actioned"]))).limit(1);
+  return !!r;
+}
+
 /**
  * Finds the next maker for a paid order and asks them. Runs as a job and is safe to repeat.
  *
@@ -20,7 +26,7 @@ const A = schema.assignments;
  */
 export async function offerOrder(orderId: string): Promise<"offered" | "waiting" | "skipped" | "none"> {
   const [order] = await db.select().from(O).where(eq(O.id, orderId));
-  if (!order || order.kind !== "print" || order.status !== "finding_maker" || (await liveAssignment(db, orderId))) return "skipped";
+  if (!order || order.kind !== "print" || order.status !== "finding_maker" || (await liveAssignment(db, orderId)) || (await onHold(db, orderId))) return "skipped";
   const [q] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, order.quoteId!));
   const [a] = await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId));
   const past = await db.select().from(A).where(eq(A.orderId, orderId));
@@ -153,6 +159,7 @@ export async function checkWaitlist(limit = 20): Promise<number> {
   const rows = await db.select().from(O).where(and(eq(O.status, "waitlisted"), eq(O.kind, "print"))).orderBy(O.placedAt).limit(limit);
   let moved = 0;
   for (const o of rows) {
+    if (await onHold(db, o.id)) continue;
     const [q] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, o.quoteId!));
     const [an] = await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId));
     const no = await db.select({ id: A.makerId }).from(A).where(and(eq(A.orderId, o.id), inArray(A.status, ["declined", "cancelled_by_maker"])));
