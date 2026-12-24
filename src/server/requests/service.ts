@@ -193,7 +193,7 @@ export async function approveDesign(viewer: ReqViewer, code: string, fileId: str
     await assertCustomer(viewer, request);
     const [del] = await tx.select({ f: schema.files }).from(schema.projectDeliveries).innerJoin(schema.files, eq(schema.files.id, schema.projectDeliveries.fileId)).where(and(eq(schema.projectDeliveries.projectId, project.id), eq(schema.projectDeliveries.fileId, fileId)));
     if (!del || !formatFromName(del.f.filename)) throw new Refused("Choose which 3D file to approve.");
-    await finishOrder(tx, o, { actor: "customer", userId: viewer.userId, message: "You approved the design. Your designer has been paid." });
+    await finishOrder(tx, o, { actor: "customer", userId: viewer.userId, message: "You approved the design. That releases payment to your designer." });
     await tx.update(Proj).set({ stage: "approved", approvedFileId: fileId, approvedAt: new Date() }).where(eq(Proj.id, project.id));
     const [d] = await tx.select().from(D).where(eq(D.id, project.designerId));
     const who = await userEmail(tx, d.userId);

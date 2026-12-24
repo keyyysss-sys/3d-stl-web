@@ -1,0 +1,54 @@
+"use server";
+
+import { refresh, updateTag } from "next/cache";
+import { attempt, f, read, type State } from "@/server/action";
+import { requireStaff } from "@/server/auth/viewer";
+import * as admin from "@/server/admin/service";
+
+/** The services check the role again and write every change to the audit log. */
+const act = (fn: (s: admin.Staff, form: FormData) => Promise<string | void>) => async (_: State, form: FormData): Promise<State> =>
+  attempt(async () => {
+    const { user } = await requireStaff();
+    const said = await fn({ id: user.id, role: user.role }, form);
+    for (const t of ["designs", "makers", "designers"]) updateTag(t);
+    refresh();
+    return said ?? "Done.";
+  });
+const id = (form: FormData) => read(form, { id: f.id() }).id;
+const decision = (form: FormData) => ({ approve: form.get("decision") === "approve", note: read(form, { note: f.maybe(1000) }).note ?? "" });
+
+const run = {
+  provider: act(async (s, form) => admin.reviewProvider(s, read(form, { kind: f.pick(["maker", "designer"]) }).kind, id(form), decision(form))),
+  printer: act(async (s, form) => admin.reviewPrinter(s, id(form), decision(form))),
+  design: act(async (s, form) => admin.reviewDesign(s, id(form), decision(form))),
+  suspend: act(async (s, form) => { const i = read(form, { kind: f.pick(["maker", "designer"]), note: f.text("a reason", 500, 5) }); await admin.setSuspended(s, i.kind, id(form), form.get("suspended") === "1", i.note); }),
+  feature: act(async (s, form) => admin.featureDesign(s, id(form), form.get("rank") ? read(form, { rank: f.whole("a position", 1, 99) }).rank : null)),
+  review: act(async (s, form) => admin.moderateReview(s, id(form), form.get("hide") === "1", read(form, { note: f.maybe(500) }).note ?? "")),
+  report: act(async (s, form) => admin.closeReport(s, id(form), form.get("actioned") === "1")),
+  answerRefund: act(async (s, form) => admin.answerRefund(s, id(form), { approve: form.get("decision") === "approve", amountCents: form.get("decision") === "approve" ? read(form, { amount: f.dollars("an amount", 0.01, 100_000) }).amount : 0, note: read(form, { note: f.text("a note for the customer", 1000, 5) }).note })),
+  refund: act(async (s, form) => { const i = read(form, { amount: f.dollars("an amount", 0.01, 100_000), note: f.text("a reason", 1000, 5) }); await admin.refundOrder(s, id(form), i.amount, i.note); }),
+  lookAgain: act(async (s, form) => admin.lookAgain(s, id(form))),
+  note: act(async (s, form) => admin.addOrderNote(s, id(form), read(form, { note: f.text("a note", 1000, 3) }).note, form.get("visible") === "on")),
+  source: act(async (s, form) => admin.setSource(s, read(form, { source: f.text("a source", 40) }).source, form.get("enabled") === "1")),
+  sync: act(async (s, form) => { await admin.syncNow(s, read(form, { source: f.text("a source", 40) }).source); return "Sync queued."; }),
+  role: act(async (s, form) => admin.setRole(s, id(form), read(form, { role: f.pick(["member", "support", "admin"]) }).role)),
+  email: act(async (s, form) => { await admin.sendHeldEmail(s, id(form)); return "Queued to send."; }),
+  job: act(async (s, form) => { await admin.retryJob(s, id(form)); return "Queued to run again."; }),
+};
+
+export async function decideProvider(s: State, form: FormData) { return run.provider(s, form); }
+export async function decidePrinter(s: State, form: FormData) { return run.printer(s, form); }
+export async function decideDesign(s: State, form: FormData) { return run.design(s, form); }
+export async function suspend(s: State, form: FormData) { return run.suspend(s, form); }
+export async function feature(s: State, form: FormData) { return run.feature(s, form); }
+export async function moderate(s: State, form: FormData) { return run.review(s, form); }
+export async function closeReport(s: State, form: FormData) { return run.report(s, form); }
+export async function decideRefund(s: State, form: FormData) { return run.answerRefund(s, form); }
+export async function refund(s: State, form: FormData) { return run.refund(s, form); }
+export async function lookAgain(s: State, form: FormData) { return run.lookAgain(s, form); }
+export async function addNote(s: State, form: FormData) { return run.note(s, form); }
+export async function switchSource(s: State, form: FormData) { return run.source(s, form); }
+export async function syncSource(s: State, form: FormData) { return run.sync(s, form); }
+export async function changeRole(s: State, form: FormData) { return run.role(s, form); }
+export async function sendEmailNow(s: State, form: FormData) { return run.email(s, form); }
+export async function retryJob(s: State, form: FormData) { return run.job(s, form); }

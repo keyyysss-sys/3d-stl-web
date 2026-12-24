@@ -1,6 +1,7 @@
 import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { sendEmail } from "../email/outbox";
+import { sliceAhead } from "../catalogue/prices";
 import { closeCheckout } from "../orders/checkout";
 import { site } from "../orders/core";
 import { enqueue, releaseStale } from "./queue";
@@ -21,6 +22,9 @@ export async function tick(now = new Date()): Promise<void> {
   // A new hour also means freed capacity, so look at the waiting list again.
   const [waiting] = await db.select({ id: O.id }).from(O).where(eq(O.status, "waitlisted")).limit(1);
   if (waiting && now.getMinutes() === 0) await enqueue(db, "waitlist.check", { makerId: "" }, { dedupeKey: "waitlist" });
+
+  // New listings and newly approved printers need slicing before they can show a price.
+  if (now.getMinutes() % 5 === 0) await sliceAhead();
 
   // One reminder about an unfinished checkout, only to people who gave us their address and did not buy since.
   const day = 24 * 3600_000;
