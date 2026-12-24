@@ -12,6 +12,7 @@ import { BriefFiles } from "@/ui/brief-files";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Thread } from "@/ui/thread";
 import { KIND, URGENCY } from "@/ui/words";
+import { Seen } from "@/ui/seen";
 import { Pass, QuoteForm, SentQuote } from "./quote-form";
 
 export const metadata: Metadata = { title: "Brief" };
@@ -28,6 +29,7 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
   return (
     <>
       {(v.state === "open" || v.state === "quoted") && <KeepFresh seconds={30} />}
+      <Seen path={`/designer/requests/${b.code}`} />
       <header className="pt-8 pb-7"><p className="figures text-sm text-ash">Brief {b.code} from {b.customer}, {when(b.at)}</p><h1 className="mt-1 max-w-4xl text-3xl break-words">{b.title}</h1></header>
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_25rem]">
         <div className="min-w-0">
@@ -58,7 +60,7 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
               </>
             )}
             {v.state === "hired" && <><h2 className="text-2xl">You are hired</h2><p className="mt-3">{b.customer} accepted your quote and has paid.</p><Link href={`/designer/projects/${v.projectCode}`} className="btn btn-go mt-6">Open the project</Link></>}
-            {v.state === "closed" && <><h2 className="text-2xl">This one has gone</h2><p className="mt-3">{b.customer} chose another designer. {v.quote ? "Your quote is closed and nothing is owed either way." : ""}</p><Link href="/designer" className="btn btn-plain mt-6">Back to your briefs</Link></>}
+            {v.state === "closed" && <><h2 className="text-2xl">{v.dropped ? "No longer needed" : "This one has gone"}</h2><p className="mt-3">{b.customer} {v.dropped ? "closed this brief" : "chose another designer"}. {v.quote ? "Your quote is closed and nothing is owed either way." : ""}</p><Link href="/designer" className="btn btn-plain mt-6">Back to your briefs</Link></>}
             {v.state === "passed" && <><h2 className="text-2xl">You passed on this one</h2><p className="mt-3">{b.customer} can see that you are not able to take it.</p><div className="mt-6"><Pass code={b.code} undo /></div></>}
           </div>
         </aside>

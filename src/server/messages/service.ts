@@ -68,10 +68,10 @@ export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { b
 
 /** Conversations for a signed-in person, on either side, newest first. */
 export async function inbox(userId: string) {
-  const { rows } = await db.execute<{ id: string; title: string; code: string; kind: string; side: string; other: string; last_at: Date; preview: string | null; unread: boolean }>(sql`
+  const { rows } = await db.execute<{ id: string; title: string; code: string; kind: string; side: string; other: string; other_slug: string | null; last_at: Date; preview: string | null; unread: boolean }>(sql`
     select t.id, coalesce(o.title, r.title) as title, coalesce(o.code, r.code) as code, case when o.id is null then 'request' else 'order' end as kind,
       case when coalesce(m.user_id, d.user_id) = ${userId} then 'provider' else 'customer' end as side,
-      case when coalesce(m.user_id, d.user_id) = ${userId} then split_part(coalesce(o.customer_name, r.name), ' ', 1) else coalesce(m.display_name, d.display_name) end as other,
+      case when coalesce(m.user_id, d.user_id) = ${userId} then split_part(coalesce(o.customer_name, r.name), ' ', 1) else coalesce(m.display_name, d.display_name) end as other, d.slug as other_slug,
       coalesce(t.last_message_at, t.created_at) as last_at, lm.body as preview,
       t.last_message_at is not null and t.last_message_at > coalesce(case when coalesce(m.user_id, d.user_id) = ${userId} then t.provider_read_at else t.customer_read_at end, 'epoch') as unread
     from threads t left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id left join makers m on m.id = t.maker_id left join designers d on d.id = t.designer_id

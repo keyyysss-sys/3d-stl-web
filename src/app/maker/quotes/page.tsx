@@ -9,6 +9,7 @@ import { handQuotes } from "@/server/orders/maker-view";
 import { Empty, Notice, Specs, Status } from "@/ui/bits";
 import { Viewer } from "@/ui/viewer";
 import { DETAIL, STRENGTH } from "@/ui/words";
+import { Seen } from "@/ui/seen";
 import { AnswerQuote } from "./answer";
 
 export const metadata: Metadata = { title: "Parts to price" };
@@ -23,6 +24,7 @@ async function Quotes() {
   const { open, past } = await handQuotes(m);
   return (
     <>
+      <Seen path="/maker/quotes" />
       <h1 className="pt-9 text-2xl">Parts to price</h1>
       <p className="mt-2 max-w-prose text-ash">Now and then the slicer cannot price a file by itself, so we ask up to three makers nearby. The customer picks one price, and it becomes an order.</p>
       {open.length === 0 && <div className="mt-8"><Empty title="Nothing to price">If a part needs your eye, it shows up here and we let you know.</Empty></div>}

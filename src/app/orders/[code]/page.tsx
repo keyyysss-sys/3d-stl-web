@@ -17,6 +17,7 @@ import { one } from "@/ui/searched";
 import { Steps } from "@/ui/steps";
 import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
+import { Seen } from "@/ui/seen";
 import { AgainButton, CancelButton, ProblemForm, ReceivedButton, ReviewForm, WaitButton } from "./actions";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false }, referrer: "no-referrer" };
@@ -39,6 +40,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
   return (
     <div className="wrap pb-20">
       {busy && <KeepFresh />}
+      <Seen path={`/orders/${o.code}`} />
       <header className="pt-8 pb-6 md:pt-12">
         <p className="figures text-sm text-ash">Order {o.code}{o.placedAt && <>, placed {when(o.placedAt)}</>}</p>
         <h1 className="mt-1 text-3xl break-words">{fresh && o.status === "finding_maker" ? "Thank you. It is ordered." : o.title}</h1>

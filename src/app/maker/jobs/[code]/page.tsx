@@ -12,6 +12,7 @@ import { KeepFresh } from "@/ui/keep-fresh";
 import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
 import { DETAIL, STRENGTH } from "@/ui/words";
+import { Seen } from "@/ui/seen";
 import { Answer, Copy, GiveUp, HandOver, Post, Ready, Start } from "./actions";
 
 export const metadata: Metadata = { title: "Job" };
@@ -34,6 +35,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
   return (
     <>
       <KeepFresh seconds={30} />
+      <Seen path={`/maker/jobs/${o.code}`} />
       <header className="pt-8 pb-6"><p className="figures text-sm text-ash">Job {o.code}{o.placedAt && `, paid ${when(o.placedAt)}`}</p><h1 className="mt-1 text-3xl break-words">{o.title}</h1></header>
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="min-w-0">

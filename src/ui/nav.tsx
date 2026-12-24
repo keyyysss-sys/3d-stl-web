@@ -19,7 +19,7 @@ export const WORK = [
 export function NavLinks({ items, className }: { items: typeof LINKS; className?: string }) {
   const path = usePathname();
   return items.map((l) => (
-    <Link key={l.href} href={l.href} aria-current={path.startsWith(l.href) ? "page" : undefined} className={cx("border-b-[3px] border-transparent py-1 whitespace-nowrap hover:border-ink aria-[current]:border-ink", className)}>{l.label}</Link>
+    <Link key={l.href} href={l.href} aria-current={path === l.href || path.startsWith(`${l.href}/`) ? "page" : undefined} className={cx("border-b-[3px] border-transparent py-1 whitespace-nowrap hover:border-ink aria-[current]:border-ink", className)}>{l.label}</Link>
   ));
 }
 

@@ -20,8 +20,9 @@ import { Steps } from "@/ui/steps";
 import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
 import { AVAILABLE, KIND, URGENCY } from "@/ui/words";
+import { Seen } from "@/ui/seen";
 import { ProblemForm, ReviewForm } from "../../orders/[code]/actions";
-import { AskSomeoneElse, ChooseDesigners, Decide, HireButton, PrintProject, type Option } from "./actions";
+import { AskSomeoneElse, ChooseDesigners, CloseBrief, Decide, HireButton, PrintProject, type Option } from "./actions";
 
 export const metadata: Metadata = { title: "Your brief", robots: { index: false }, referrer: "no-referrer" };
 
@@ -41,15 +42,16 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
   const r = v.request, p = v.project, hired = p && v.asked.find((a) => a.id === p.designerId);
   const talk = hired ?? v.asked.find((a) => a.slug === one(q.chat)) ?? v.asked.filter((a) => a.thread?.last).toSorted((a, b) => +b.thread!.last! - +a.thread!.last!)[0] ?? null;
   const quotes = v.asked.filter((a) => a.quote && !a.declined), waiting = v.asked.filter((a) => !a.quote && !a.declined), passed = v.asked.filter((a) => a.declined);
-  const over = !!p && (p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status));
-  const choosing = !p && v.room > 0 && (!v.asked.length || !!one(q.choose));
+  const closed = !p && r.status === "closed", over = closed || (!!p && (p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status)));
+  const choosing = !p && !closed && v.room > 0 && (!v.asked.length || !!one(q.choose));
   const options: Option[] = choosing ? (await designers({ limit: 200 })).filter((d) => !v.asked.some((a) => a.id === d.id) && d.userId !== viewer.userId).map((d) => ({
     id: d.id, slug: d.slug, name: d.displayName, headline: d.headline, place: `${d.suburb}, ${d.state}`, free: AVAILABLE[d.availability], from: d.minimumProjectCents, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount,
     fits: d.specs.some((s) => s.id === r.specialisationId), pictures: d.portfolio.filter((w) => w.imagePath || w.imageFileId).slice(0, 3).map((w) => w.imagePath ?? `/api/files/${w.imageFileId}`),
   })) : [];
   return (
     <div className="wrap pb-24">
-      {(waiting.length > 0 || (p && !["approved", "settled", "cancelled"].includes(p.stage)) || v.deliveries.some((d) => d.files.some((f) => f.reading))) && <KeepFresh seconds={v.deliveries.some((d) => d.files.some((f) => f.reading)) ? 4 : 25} />}
+      {((waiting.length > 0 && !closed) || (p && !["approved", "settled", "cancelled"].includes(p.stage)) || v.deliveries.some((d) => d.files.some((f) => f.reading))) && <KeepFresh seconds={v.deliveries.some((d) => d.files.some((f) => f.reading)) ? 4 : 25} />}
+      <Seen path={`/requests/${r.code}`} />
       <header className="pt-8 pb-7 md:pt-12">
         <p className="figures text-sm text-ash">{r.kind === "repair" || r.kind === "reverse_engineer" ? "Repair" : "Design"} brief {r.code}, written {when(r.at)}</p>
         <h1 className="mt-1 text-3xl break-words">{r.title}</h1>
@@ -58,7 +60,9 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
       {!over && <Steps className="mb-10 sm:mb-12" steps={designSteps(v)} />}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0">
-          {p && hired ? <Project v={v} name={hired.name} /> : (
+          {closed ? (
+            <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">You closed this brief</h2><p className="mt-3 max-w-prose">Nobody is working on it and you owe nothing. If you need it after all, your words and photos are still here.</p><div className="mt-6"><AskSomeoneElse code={r.code} label="Ask again" /></div></section>
+          ) : p && hired ? <Project v={v} name={hired.name} /> : (
             <>
               {quotes.length > 0 && <Compare code={r.code} quotes={quotes} />}
               {v.asked.length > 0 && !quotes.length && (
@@ -101,6 +105,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
             ["Needed", URGENCY[r.urgency]], ["Budget", r.budgetCents ? moneyShort(r.budgetCents) : "Not given"],
           ]} />
           {p && <ProjectSide v={v} />}
+          {!p && !closed && <div className="mt-6"><CloseBrief code={r.code} told={quotes.length + waiting.length} /></div>}
         </aside>
       </div>
     </div>

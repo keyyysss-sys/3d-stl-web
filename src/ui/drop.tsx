@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { quoteUpload } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { fileSize } from "@/lib/format";
+import { useForm } from "./form";
 import { uploadFile, UploadError, type Purpose, type Uploaded } from "./upload";
 
 export const MODEL_TYPES = ".stl,.3mf,.obj,.step,.stp";
@@ -126,7 +127,8 @@ export function FilesField({ name = "fileIds", label, hint, purpose, accept, max
   const id = useId();
   const [done, setDone] = useState<Uploaded[]>([]);
   const [busy, setBusy] = useState<Record<string, number>>({});
-  const [error, setError] = useState("");
+  const [failed, setError] = useState("");
+  const asked = useForm().state.fields?.[name], error = failed || (!done.length && !Object.keys(busy).length ? asked : "");
   const told = useRef(onChange);
   useEffect(() => { told.current = onChange; });
   useEffect(() => told.current?.(done), [done]);
@@ -161,13 +163,13 @@ export function FilesField({ name = "fileIds", label, hint, purpose, accept, max
         ))}
         {Object.entries(busy).map(([k, p]) => <div key={k} role="status" className={cx("grid content-center gap-2 rounded-control bg-road px-4 text-sm", images ? "size-28" : "min-h-12")}>{Math.round(p * 100)}%<div className="working" /></div>)}
         {(one ? !done.length : done.length < max) && (
-          <label htmlFor={id} className={cx("grid place-items-center rounded-control border-2 border-dashed border-ash px-4 text-center text-sm font-bold hover:border-ink hover:bg-road has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink", images ? "size-28" : "min-h-13")}>
-            <input id={id} type="file" multiple={!one} accept={accept ?? (images ? "image/*" : undefined)} className="sr-only" aria-labelledby={`${id}-l`} onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+          <label htmlFor={id} className={cx("grid place-items-center rounded-control border-2 border-dashed border-ash px-4 text-center text-sm font-bold hover:border-ink hover:bg-road has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink", images ? "size-28" : "min-h-13", error && "border-stop!")}>
+            <input id={id} type="file" multiple={!one} accept={accept ?? (images ? "image/*" : undefined)} className="sr-only" aria-labelledby={`${id}-l`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined} onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
             {images ? (one ? "Add a photo" : "Add photos") : one ? "Choose a file" : "Add files"}
           </label>
         )}
       </div>
-      {error && <p role="alert" className="mt-2 text-sm font-bold text-stop">{error}</p>}
+      {error && <p id={`${id}-e`} role="alert" className="mt-2 text-sm font-bold text-stop">{error}</p>}
     </div>
   );
 }

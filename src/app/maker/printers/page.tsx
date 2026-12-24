@@ -13,6 +13,7 @@ import { worked } from "@/server/public";
 import { Notice, Status, Swatch } from "@/ui/bits";
 import { BuildSpace } from "@/ui/build-space";
 import { one } from "@/ui/searched";
+import { Seen } from "@/ui/seen";
 import { PrinterSwitch } from "../controls";
 import { PrinterForm } from "./printer-form";
 
@@ -36,6 +37,7 @@ async function Printers({ searchParams }: PageProps<"/maker/printers">) {
   );
   return (
     <>
+      <Seen path="/maker/printers" />
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 pt-9"><h1 className="text-2xl">Your printers</h1><Link href="/maker/printers?add=1" className="btn btn-sm btn-plain">Add a printer</Link></div>
       {one(q.added) && <Notice className="mt-6">Printer added. We check each new one by hand before customers see it.</Notice>}
       <ul className="mt-7">

@@ -7,6 +7,7 @@ import { freshAccount } from "@/server/payments/service";
 import { designerForUser } from "@/server/requests/service";
 import { Earnings } from "@/ui/earnings";
 import { one } from "@/ui/searched";
+import { Seen } from "@/ui/seen";
 
 export const metadata: Metadata = { title: "Earnings" };
 
@@ -18,5 +19,5 @@ async function Payouts({ searchParams }: PageProps<"/designer/payouts">) {
   const q = await searchParams, { userId } = await requireUser("/designer/payouts");
   if (!(await designerForUser(userId))) redirect("/offer-design");
   if (one(q.back)) await freshAccount(userId);
-  return <Earnings e={await earnings(userId, "design")} page="designer" back={!!one(q.back)} again={!!one(q.again)} job={(c) => `/designer/projects/${c}`} />;
+  return <><Seen path="/designer/payouts" /><Earnings e={await earnings(userId, "design")} page="designer" back={!!one(q.back)} again={!!one(q.again)} job={(c) => `/designer/projects/${c}`} /></>;
 }

@@ -4,7 +4,7 @@ import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { attempt, f, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
-import { submitDesign } from "@/server/catalogue/service";
+import { submitDesign, withdrawDesign } from "@/server/catalogue/service";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
 import { limit } from "@/server/limits";
@@ -96,11 +96,20 @@ export async function listDesign(_: State, form: FormData): Promise<State> {
     const v = await requireUser("/sell-designs");
     await limit(`list:${v.userId}`, 20, 86_400);
     const { confirmsRights, sourceUrl, ...i } = read(form, {
-      title: f.text("a title", 80, 4), summary: f.text("one line about it", 160, 15), description: f.maybe(4000), categoryId: f.text("a category", 40), licenceId: f.text("a licence", 40), creatorName: f.text("the name to credit", 80, 2),
-      sourceUrl: f.maybe(300), modelFileId: f.id("Add the 3D file people will print."), imageFileId: f.id("Add a photo or render of the design."), confirmsRights: f.tick(),
+      title: f.text("a title", 80, 4), summary: f.text("one line about it", 160, 15), description: f.maybe(4000), categoryId: f.choice("a category"), licenceId: f.choice("a licence"), creatorName: f.text("the name to credit", 80, 2),
+      sourceUrl: f.maybe(300), modelFileId: f.id("Add the 3D file people will print."), imageFileId: f.id("Add a photo or render of the design."), confirmsRights: f.agreed("Tick this to confirm it is yours to list."),
     });
     await submitDesign({ id: v.userId }, await getViewer(), { ...i, description: i.description ?? "", sourceUrl, confirmsRights });
+    redirect("/account/designs?sent=1");
+  });
+}
+
+/** The creator's own decision, so it needs nobody's approval. Orders already placed go ahead. */
+export async function takeDownDesign(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const v = await requireUser("/account/designs");
+    await withdrawDesign(v.userId, read(form, { id: f.id() }).id);
+    updateTag("designs");
     refresh();
-    return "Sent for review. We check the file and the licence, then email you.";
   });
 }

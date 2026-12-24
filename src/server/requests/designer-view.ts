@@ -69,7 +69,7 @@ export async function designerBrief(userId: string, code: string) {
   const live = quotes.find((q) => q.status === "submitted" || q.status === "accepted") ?? null;
   return {
     designer, brief: words(r, kind.name), files: files.map(({ x, y, z, ...f }) => ({ ...f, size: x ? ([x, y!, z!] as [number, number, number]) : null })), threadId: thread?.id ?? null,
-    quote: live && { priceCents: live.priceCents, deliveryDays: live.deliveryDays, revisions: live.revisions, scope: live.scope, at: live.createdAt }, projectCode: order?.code ?? null,
+    quote: live && { priceCents: live.priceCents, deliveryDays: live.deliveryDays, revisions: live.revisions, scope: live.scope, at: live.createdAt }, projectCode: order?.code ?? null, dropped: r.status === "closed",
     state: invite.declinedAt ? ("passed" as const) : order ? ("hired" as const) : paid || r.status !== "open" ? ("closed" as const) : live ? ("quoted" as const) : ("open" as const),
   };
 }

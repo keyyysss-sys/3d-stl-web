@@ -1,6 +1,7 @@
 "use server";
 
 import { APIError } from "better-auth/api";
+import { refresh } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -134,6 +135,7 @@ export async function saveName(_: State, form: FormData): Promise<State> {
     const { user } = await requireUser("/account/settings");
     const { name } = read(form, { name: f.text("your name", 80) });
     await db.update(schema.users).set({ name }).where(eq(schema.users.id, user.id));
+    refresh();
     return "Saved.";
   });
 }

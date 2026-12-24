@@ -17,6 +17,9 @@ export const when = (d: Date | string) => WHEN.format(new Date(d));
 const DATE = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Sydney" });
 export const date = (d: Date | string) => DATE.format(new Date(d));
 
+const DAY_MONTH = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "short", timeZone: "Australia/Sydney" });
+export const dayMonth = (d: Date | string) => DAY_MONTH.format(new Date(d));
+
 export function duration(seconds: number): string {
   const m = Math.max(1, Math.round(seconds / 60));
   if (m < 60) return `${m} min`;

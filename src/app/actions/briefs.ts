@@ -6,14 +6,14 @@ import { attempt, f, read, type State } from "@/server/action";
 import { clientIp, getViewer } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { limit } from "@/server/limits";
-import { acceptProposal, approveDesign, askForChanges, copyRequest, createRequest, inviteDesigners } from "@/server/requests/service";
+import { acceptProposal, approveDesign, askForChanges, closeRequest, copyRequest, createRequest, inviteDesigners } from "@/server/requests/service";
 import { track } from "@/server/track";
 
 export async function sendBrief(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const v = await getViewer();
     const i = read(form, {
-      kind: f.pick(["design", "modify", "repair", "reverse_engineer"]), specialisationId: f.text("the kind of work", 40), title: f.text("a short title", 90, 4), description: f.text("a description", 6000, 20), name: f.text("your name", 80, 2), email: f.email(),
+      kind: f.pick(["design", "modify", "repair", "reverse_engineer"]), specialisationId: f.choice("the kind of work"), title: f.text("a short title", 90, 4), description: f.text("a description", 6000, 20), name: f.text("your name", 80, 2), email: f.email(),
       whatBroke: f.maybe(2000), productModel: f.maybe(160), measurements: f.maybe(1000), budgetCents: f.maybeDollars("a budget", 100_000), urgency: f.pick(["flexible", "month", "week", "urgent"], "Choose when you need it."), fileIds: f.ids(), designerIds: f.ids(),
     });
     await limit(`brief:${await clientIp()}`, 12, 86_400);
@@ -64,5 +64,12 @@ export async function askSomeoneElse(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const r = await copyRequest(await getViewer(), read(form, { code: f.text("brief", 20) }).code);
     redirect(`/requests/${r.code}?choose=1`);
+  });
+}
+
+export async function closeBrief(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    await closeRequest(await getViewer(), read(form, { code: f.text("brief", 20) }).code);
+    refresh();
   });
 }

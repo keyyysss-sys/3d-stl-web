@@ -48,6 +48,9 @@ export const f = {
   dollars: (what: string, min = 0, max = 100_000) => z.preprocess((v) => (typeof v === "string" ? v.replace(/[$,\s]/g, "") : v), z.string({ error: `Enter ${what}.` }).regex(/^\d{1,6}(\.\d{1,2})?$/, `Enter ${what} in dollars, like 12.50.`)).transform((v) => Math.round(Number(v) * 100)).refine((c) => c >= min * 100 && c <= max * 100, `${what[0].toUpperCase()}${what.slice(1)} should be between $${min} and $${max.toLocaleString("en-AU")}.`),
   maybeDollars: (what: string, max = 100_000) => z.preprocess((v) => (typeof v === "string" ? v.replace(/[$,\s]/g, "") || undefined : v), z.string().regex(/^\d{1,6}(\.\d{1,2})?$/, `Enter ${what} in dollars, or leave it empty.`).optional()).transform((v) => (v ? Math.round(Number(v) * 100) || null : null)).refine((c) => c === null || c <= max * 100, "That amount is too large."),
   whole: (what: string, min: number, max: number) => z.preprocess(blank, z.coerce.number({ error: `Enter ${what}.` }).int("Use a whole number.").min(min, `This cannot be less than ${min}.`).max(max, `This cannot be more than ${max}.`)),
+  /** A choice from a list whose values we look up later. */
+  choice: (what: string) => z.preprocess((v) => v ?? "", z.string().trim().min(1, `Choose ${what}.`).max(40)),
+  agreed: (message: string) => z.preprocess((v) => v === "on" || v === "true" || v === "1", z.literal(true, { error: message })),
   tick: () => z.preprocess((v) => v === "on" || v === "true" || v === "1", z.boolean()),
   pick: <const T extends readonly [string, ...string[]]>(values: T, message = "Choose one.") => z.enum(values, { error: message }),
   id: (message = "Choose one from the list.") => z.uuid(message),

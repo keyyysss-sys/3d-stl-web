@@ -40,7 +40,7 @@ export async function acceptOrder(userId: string, orderId: string): Promise<Orde
       makerId: maker.id, printerId: a.printerId, platformFeeCents: o.totalCents - a.earningsCents, price: { ...o.price, earningsCents: a.earningsCents, platformFeeCents: o.totalCents - a.earningsCents }, ...dates,
     });
     await tx.insert(schema.threads).values({ orderId: o.id, makerId: maker.id }).onConflictDoNothing();
-    await notify(tx, o.userId, { title: `${maker.displayName} is printing ${o.title}`, href: `/orders/${o.code}` });
+    await notify(tx, o.userId, { title: `${maker.displayName} accepted ${o.title}`, href: `/orders/${o.code}` });
     await sendEmail(tx, {
       kind: "order-accepted", to: o.email, orderId: o.id, dedupeKey: `order-accepted:${a.id}`, subject: `${maker.displayName} has accepted your order`,
       body: [`${maker.displayName} in ${maker.suburb} will print ${o.title}.`, [[o.delivery === "ship" ? "Posted by" : "Ready by", next.dispatchBy ? day(next.dispatchBy) : "To be confirmed"], ...(next.arriveTo && o.delivery === "ship" ? [["Expected by", day(next.arriveTo)] as [string, string]] : [])], "You can message them from your order page."],

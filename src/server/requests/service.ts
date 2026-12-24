@@ -24,6 +24,7 @@ export type NewRequest = {
 };
 
 export const MAX_INVITES = 5;
+const CLOSED = "You closed this brief. Use “Ask again” to start a new one with the same words.";
 export const requestLink = (r: Pick<DesignRequest, "id" | "code">) => `${env().APP_URL}/r/${r.code}/${orderToken(r.id)}`;
 
 /** Saves a brief and sends it to the designers the customer picked. Nobody else can read it. */
@@ -40,7 +41,7 @@ export async function createRequest(viewer: Viewer, i: NewRequest): Promise<Desi
 export async function copyRequest(viewer: ReqViewer, code: string): Promise<DesignRequest> {
   const r = await getRequestFor({ ...viewer, staff: false }, code);
   const [p] = await db.select().from(Proj).where(eq(Proj.requestId, r.id));
-  if (p?.stage !== "cancelled") throw new Refused("This brief is still in use. Message your designer instead.", 409);
+  if (p?.stage !== "cancelled" && r.status !== "closed") throw new Refused("This brief is still in use. Message your designer instead.", 409);
   const files = await db.select().from(schema.designRequestFiles).where(eq(schema.designRequestFiles.requestId, r.id));
   const { kind, specialisationId, title, description, name, email, whatBroke, productModel, measurements, budgetCents, urgency } = r;
   return saveRequest({ ...viewer, userId: viewer.userId ?? r.userId }, { kind, specialisationId, title, description, name, email, whatBroke, productModel, measurements, budgetCents, urgency, fileIds: files.map((f) => f.fileId), designerIds: [] });
@@ -85,7 +86,7 @@ export const URGENCY: Record<DesignRequest["urgency"], string> = { flexible: "No
 
 export async function inviteDesigners(viewer: ReqViewer, code: string, designerIds: string[]): Promise<void> {
   const r = await getRequestFor(viewer, code);
-  if (r.status !== "open") throw new Refused("You have already hired a designer for this.", 409);
+  if (r.status !== "open") throw new Refused(r.status === "closed" ? CLOSED : "You have already hired a designer for this.", 409);
   await db.transaction(async (tx) => {
     const now = await tx.select().from(Inv).where(eq(Inv.requestId, r.id)).for("update");
     if (now.length + designerIds.filter((d) => !now.some((n) => n.designerId === d)).length > MAX_INVITES) throw new Refused(`You can ask up to ${MAX_INVITES} designers for one brief.`);
@@ -123,7 +124,7 @@ async function notWhilePaying(tx: Tx, requestId: string, designerId: string): Pr
 
 export async function submitProposal(userId: string, code: string, i: { priceCents: number; deliveryDays: number; scope: string; revisions: number }): Promise<void> {
   const { designer, request: r } = await getRequestForDesigner(userId, code);
-  if (r.status !== "open") throw new Refused("The customer has already chosen a designer for this.", 409);
+  if (r.status !== "open") throw new Refused(r.status === "closed" ? "The customer closed this brief, so there is nothing to answer." : "The customer has already chosen a designer for this.", 409);
   await db.transaction(async (tx) => {
     await notWhilePaying(tx, r.id, designer.id);
     await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), inArray(Prop.status, ["submitted", "accepted"])));
@@ -137,7 +138,7 @@ export async function submitProposal(userId: string, code: string, i: { priceCen
 /** Passing takes back any quote with it. Passing by mistake can be undone while the brief is open. */
 export async function declineInvite(userId: string, code: string, undo = false): Promise<void> {
   const { designer, request: r } = await getRequestForDesigner(userId, code);
-  if (r.status !== "open") throw new Refused("The customer has already chosen a designer for this.", 409);
+  if (r.status !== "open") throw new Refused(r.status === "closed" ? "The customer closed this brief, so there is nothing to answer." : "The customer has already chosen a designer for this.", 409);
   await db.transaction(async (tx) => {
     await notWhilePaying(tx, r.id, designer.id);
     await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), inArray(Prop.status, ["submitted", "accepted"])));
@@ -148,6 +149,7 @@ export async function declineInvite(userId: string, code: string, undo = false):
 /** Hiring: agree the scope, then pay. The project starts only once payment is confirmed. */
 export async function acceptProposal(viewer: ReqViewer, code: string, proposalId: string): Promise<{ url: string }> {
   const r = await getRequestFor(viewer, code);
+  if (r.status === "closed") throw new Refused(CLOSED, 409);
   const [p] = await db.select().from(Prop).where(and(eq(Prop.id, proposalId), eq(Prop.requestId, r.id)));
   if (!p || p.status === "withdrawn" || p.status === "declined") throw new Refused("That quote is no longer available.", 409);
   const [existing] = await db.select().from(Proj).where(eq(Proj.requestId, r.id));
@@ -168,6 +170,20 @@ export async function acceptProposal(viewer: ReqViewer, code: string, proposalId
     price: { materialCents: 0, machineCents: 0, setupCents: 0, minimumTopUpCents: 0, itemsCents: p.priceCents, shippingCents: 0, shippingLabel: "", shippingSource: "manual", totalCents: p.priceCents, platformFeeCents: fee, earningsCents: p.priceCents - fee, gstIncludedCents: 0, grams: 0, printSeconds: 0 },
     line: { name: `Design work: ${r.title}`, detail: `By ${d.displayName}, ready in ${p.deliveryDays} days, ${p.revisions} rounds of changes`, amountCents: p.priceCents },
   }], `/requests/${r.code}`);
+}
+
+/** The customer no longer needs it. Everyone still thinking about a price is told, so nobody works for nothing. */
+export async function closeRequest(viewer: ReqViewer, code: string): Promise<void> {
+  const r = await getRequestFor({ ...viewer, staff: false }, code);
+  const [p] = await db.select().from(Proj).where(eq(Proj.requestId, r.id));
+  if (p?.stage === "awaiting_payment") await closeAttemptsForProject(p.id);
+  await db.transaction(async (tx) => {
+    const [closed] = await tx.update(Req).set({ status: "closed" }).where(and(eq(Req.id, r.id), eq(Req.status, "open"))).returning({ id: Req.id });
+    if (!closed) throw new Refused("You have already hired a designer for this, so message them instead.", 409);
+    await tx.update(Prop).set({ status: "declined" }).where(and(eq(Prop.requestId, r.id), inArray(Prop.status, ["submitted", "accepted"])));
+    const asked = await tx.select({ userId: D.userId }).from(Inv).innerJoin(D, eq(D.id, Inv.designerId)).where(and(eq(Inv.requestId, r.id), isNull(Inv.declinedAt)));
+    for (const d of asked) await notify(tx, d.userId, { title: `${r.title} is no longer needed`, body: "The customer closed this brief. You do not need to do anything.", href: `/designer/requests/${r.code}` });
+  });
 }
 
 async function projectOrder(tx: Tx, code: string) {

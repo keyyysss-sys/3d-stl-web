@@ -14,6 +14,7 @@ import { Steps, type Step } from "@/ui/steps";
 import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
 import { KIND, URGENCY } from "@/ui/words";
+import { Seen } from "@/ui/seen";
 import { Deliver, HandBack } from "./actions";
 
 export const metadata: Metadata = { title: "Project" };
@@ -42,6 +43,7 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
   return (
     <>
       <KeepFresh seconds={reading ? 4 : 30} />
+      <Seen path={`/designer/projects/${o.code}`} />
       <header className="pt-8 pb-7"><p className="figures text-sm text-ash">Project {o.code}{o.placedAt && `, paid ${when(o.placedAt)}`}</p><h1 className="mt-1 max-w-4xl text-3xl break-words">{o.title}</h1></header>
       {!ended && <Steps className="mb-11" steps={milestones(v)} />}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_23rem]">

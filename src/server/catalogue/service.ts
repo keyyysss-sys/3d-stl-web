@@ -1,4 +1,4 @@
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
@@ -37,6 +37,10 @@ export async function getListing(slug: string): Promise<Listing | undefined> {
   return (await base().where(and(eq(D.slug, slug), eq(D.status, "published"))))[0];
 }
 
+export async function listingsById(ids: string[]): Promise<Listing[]> {
+  return ids.length ? base().where(and(inArray(D.id, ids), eq(D.status, "published"))) : [];
+}
+
 export async function categoryCounts() {
   return db.select({ id: C.id, name: C.name, blurb: C.blurb, n: sql<number>`count(${D.id})::int` }).from(C).leftJoin(D, and(eq(D.categoryId, C.id), eq(D.status, "published"))).groupBy(C.id).orderBy(C.position);
 }
@@ -67,6 +71,12 @@ export async function submitDesign(user: { id: string }, viewer: Viewer, i: Subm
     const [d] = await tx.insert(D).values({ ...rest, slug, sourceId: "creators", sourceRef: model.id, creatorId: user.id, contentSha: model.sha256, status: "pending_review", imageNote: "Picture supplied by the creator", search: searchText(i) }).returning();
     return d.id;
   });
+}
+
+/** The creator takes their own design down. */
+export async function withdrawDesign(userId: string, id: string): Promise<void> {
+  const [d] = await db.update(D).set({ status: "hidden", featuredRank: null }).where(and(eq(D.id, id), eq(D.creatorId, userId), inArray(D.status, ["published", "pending_review"]))).returning({ id: D.id });
+  if (!d) throw new Refused("That design is not listed any more.", 409);
 }
 
 export const searchText = (i: { title: string; summary: string; description?: string; creatorName: string }, extra = "") => [i.title, i.title, i.summary, i.description ?? "", i.creatorName, extra].join(" ");

@@ -49,6 +49,11 @@ export async function materials() {
   cacheLife("hours");
   return db.select().from(schema.materials).orderBy(schema.materials.position);
 }
+export async function licences() {
+  "use cache";
+  cacheLife("hours");
+  return db.select().from(schema.licences).orderBy(schema.licences.id);
+}
 export async function specialisations() {
   "use cache";
   cacheLife("hours");

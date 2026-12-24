@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { approve, askSomeoneElse, hire, invite, requestChanges } from "@/app/actions/briefs";
+import { approve, askSomeoneElse, closeBrief, hire, invite, requestChanges } from "@/app/actions/briefs";
 import { printProject } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { count, moneyShort } from "@/lib/format";
@@ -82,6 +82,19 @@ export function PrintProject({ projectId, again }: { projectId: string; again: b
   return <Form action={printProject} quiet><input type="hidden" name="projectId" value={projectId} /><Submit look={again ? "plain" : "go"} busy="Getting the price">{again ? "Print another" : "Print this design"}</Submit><FormMessage /></Form>;
 }
 
-export function AskSomeoneElse({ code }: { code: string }) {
-  return <Form action={askSomeoneElse} quiet><input type="hidden" name="code" value={code} /><Submit busy="Copying your brief">Ask someone else</Submit><FormMessage /></Form>;
+export function AskSomeoneElse({ code, label = "Ask someone else" }: { code: string; label?: string }) {
+  return <Form action={askSomeoneElse} quiet><input type="hidden" name="code" value={code} /><Submit busy="Copying your brief">{label}</Submit><FormMessage /></Form>;
+}
+
+export function CloseBrief({ code, told }: { code: string; told: number }) {
+  const [sure, setSure] = useState(false);
+  if (!sure) return <button type="button" className="btn-quiet text-sm" onClick={() => setSure(true)}>I no longer need this</button>;
+  return (
+    <Form action={closeBrief} quiet className="border-l-[6px] border-ink bg-road p-4 text-sm">
+      <input type="hidden" name="code" value={code} />
+      <p>Close this brief?{told > 0 && ` We will tell the ${told === 1 ? "designer" : `${told} designers`} you asked, so they can stop working on a price.`}</p>
+      <div className="mt-3 flex flex-wrap gap-3"><Submit look="stop" small busy="Closing">Yes, close it</Submit><button type="button" className="btn btn-sm btn-plain" onClick={() => setSure(false)}>Keep it open</button></div>
+      <FormMessage />
+    </Form>
+  );
 }

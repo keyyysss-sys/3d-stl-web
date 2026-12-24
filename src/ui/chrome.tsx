@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { signOut } from "@/app/actions/auth";
 import { BRAND } from "@/config";
 import { cx } from "@/lib/cx";
+import { unreadNews } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
 import { bagIds } from "@/server/bag";
 import { env } from "@/server/env";
@@ -14,13 +15,15 @@ export function Plate({ className }: { className?: string }) {
   return <span className={cx("inline-flex h-10 items-center rounded-[7px] bg-ink px-3.5 text-[1.375rem] leading-none font-extrabold tracking-tight text-paper shadow-[inset_0_0_0_2px_#000,inset_0_0_0_3.5px_#fff]", className)}>{BRAND.name}</span>;
 }
 
+const Count = ({ n, of }: { n: number; of?: string }) => <span className="figures ml-1.5 inline-grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs text-paper">{n}{of && <span className="sr-only"> {of}</span>}</span>;
+
 async function Who() {
   const v = await getViewer();
-  const bag = await bagIds(v);
+  const [bag, news] = await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0]);
   return (
     <>
-      <Link href={v.user ? "/account" : "/sign-in"} className="hidden py-1 text-sm font-bold whitespace-nowrap hover:underline sm:inline">{v.user ? "Account" : "Sign in"}</Link>
-      <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag{bag.length > 0 && <span className="figures ml-1.5 inline-grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs text-paper">{bag.length}</span>}</Link>
+      <Link href={v.user ? "/account" : "/sign-in"} className={cx("py-1 text-sm font-bold whitespace-nowrap hover:underline", !news && "hidden sm:inline")}>{v.user ? "Account" : "Sign in"}{news > 0 && <Count n={news} of="new" />}</Link>
+      <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag{bag.length > 0 && <Count n={bag.length} />}</Link>
     </>
   );
 }
