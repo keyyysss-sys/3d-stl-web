@@ -96,6 +96,8 @@ export async function completeUpload(viewer: Viewer, id: string): Promise<FileRo
 export async function startAnalysis(conn: Conn, file: FileRow): Promise<void> {
   const format = formatFromName(file.filename);
   if (!format) return;
+  const [known] = await conn.select({ status: schema.modelAnalyses.status }).from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, file.id));
+  if (known?.status === "ready") return;
   await conn.insert(schema.modelAnalyses).values({ fileId: file.id, format }).onConflictDoNothing();
   await enqueue(conn, "model.analyse", { fileId: file.id }, { dedupeKey: `analyse:${file.id}`, maxAttempts: 2 });
 }

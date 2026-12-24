@@ -116,8 +116,13 @@
 /* The enamel road sign: a white plate with a black line set in from its edge. */
 @utility sign {
   background: var(--color-paper);
+  border: 5px solid var(--color-paper);
   border-radius: var(--radius-sign);
-  box-shadow: inset 0 0 0 5px var(--color-paper), inset 0 0 0 8px var(--color-ink);
+  box-shadow: inset 0 0 0 3px var(--color-ink);
+}
+/* On a white page the plate's own white edge is invisible, so the line is pulled out to meet the column. */
+@utility sign-flush {
+  margin-inline: -5px;
 }
 @utility link {
   text-decoration-line: underline;
@@ -136,8 +141,8 @@
   .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; }
   .btn-sm { min-height: 2.75rem; padding-inline: 1.0625rem; font-size: 0.9375rem; }
   /* One per screen. The keyline makes it read as a sign, not a web button. */
-  .btn-go { background: var(--color-go); color: var(--color-ink); box-shadow: inset 0 0 0 3px var(--color-go), inset 0 0 0 5px var(--color-ink); }
-  .btn-go:hover:not(:disabled) { background: var(--color-go-dark); box-shadow: inset 0 0 0 3px var(--color-go-dark), inset 0 0 0 5px var(--color-ink); }
+  .btn-go { background: var(--color-go); color: var(--color-ink); border: 3px solid var(--color-go); box-shadow: inset 0 0 0 2px var(--color-ink); }
+  .btn-go:hover:not(:disabled) { background: var(--color-go-dark); border-color: var(--color-go-dark); }
   .btn-plain { background: var(--color-paper); color: var(--color-ink); border: 2px solid var(--color-ink); }
   .btn-plain:hover:not(:disabled) { background: var(--color-ink); color: var(--color-paper); }
   .btn-stop { background: var(--color-paper); color: var(--color-stop); border: 2px solid var(--color-stop); }

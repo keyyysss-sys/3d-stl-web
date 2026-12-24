@@ -713,6 +713,8 @@ export const designs = pgTable(
     imageFileId: uuid("image_file_id").references(() => files.id, { onDelete: "set null" }),
     /** What the picture is, so a render is never passed off as a photo. */
     imageNote: text("image_note"),
+    /** The plastic colour in the picture, so a print starts out looking like what was chosen. */
+    shownColour: text("shown_colour"),
     tint: text("tint"),
     defaultMaterialId: text("default_material_id").references(() => materials.id, { onDelete: "set null" }),
     defaultStrength: strength("default_strength").notNull().default("everyday"),

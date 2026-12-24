@@ -11,10 +11,12 @@ import { KnobDrawing } from "@/ui/drawing";
 import { UploadButton } from "@/ui/drop";
 import { MakerMap } from "@/ui/map";
 import { PlaceForm } from "@/ui/place-form";
+import { Track } from "@/ui/track";
 
 export default function Home() {
   return (
     <>
+      <Track event="landing" />
       <Hero />
       <Suspense fallback={<Holding />}><Ready /></Suspense>
       <Suspense fallback={<Holding />}><Nearby /></Suspense>
@@ -41,7 +43,7 @@ function Hero() {
       </div>
       <div className="wrap relative pt-10 pb-0 md:pt-14 md:pb-16 lg:pt-20 lg:pb-24">
         <h1 className="max-w-[11ch] text-4xl font-extrabold">Someone near you can print that.</h1>
-        <div className="sign mt-7 max-w-[34rem] overflow-hidden p-2 md:mt-9">
+        <div className="sign mt-7 max-w-[34rem] overflow-hidden p-[3px] md:mt-9">
           <form action="/search" role="search" className="flex gap-2 p-3 sm:p-4">
             <label htmlFor="q" className="sr-only">What do you need?</label>
             <input id="q" name="q" required maxLength={300} placeholder="What do you need?" autoComplete="off" enterKeyHint="search" className="input min-w-0 flex-1" />
@@ -49,7 +51,7 @@ function Hero() {
           </form>
           <Link href="/designs" className={row}><Row title="Find something to print" detail={<Suspense fallback="Ready-made designs"><DesignCount /></Suspense>} /></Link>
           <UploadButton className={row}><Row title="Upload a 3D file" detail="STL, 3MF, OBJ, STEP" /></UploadButton>
-          <Link href="/brief" className={`${row} rounded-b-[8px]`}><Row title="Get something designed" detail={<Suspense fallback="Fixed price or hourly"><DesignFrom /></Suspense>} /></Link>
+          <Link href="/brief" className={`${row} rounded-b-[6px]`}><Row title="Get something designed" detail={<Suspense fallback="Fixed price or hourly"><DesignFrom /></Suspense>} /></Link>
         </div>
       </div>
       <div className="relative mt-5 aspect-[14/15] md:hidden"><Image src="/renders/hero-tall.webp" alt="" fill priority quality={85} sizes="(min-width: 52rem) 1px, 100vw" className="object-cover" /></div>

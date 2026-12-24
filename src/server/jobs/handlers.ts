@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { syncSource } from "../catalogue/sync";
 import { db, schema } from "../db";
 import { deliverEmail } from "../email/outbox";
@@ -24,7 +24,8 @@ export const HANDLERS: { [K in JobKind]: Handler<K> } = {
       await refreshWaitingQuotes({ fileId });
     },
     dead: async ({ fileId }) => {
-      await db.update(schema.modelAnalyses).set({ status: "failed", error: "We could not read this file. A maker can look at it and quote by hand." }).where(eq(schema.modelAnalyses.fileId, fileId));
+      // A later step may be what failed. A file we did read stays read.
+      await db.update(schema.modelAnalyses).set({ status: "failed", error: "We could not read this file. A maker can look at it and quote by hand." }).where(and(eq(schema.modelAnalyses.fileId, fileId), ne(schema.modelAnalyses.status, "ready")));
       await refreshWaitingQuotes({ fileId });
     },
   },

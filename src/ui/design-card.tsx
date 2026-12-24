@@ -1,24 +1,11 @@
-"use client";
-
 import Image from "next/image";
 import Link from "next/link";
-import { printDesign } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { moneyShort } from "@/lib/format";
-import { Form, FormMessage, Submit } from "./form";
+import { PrintButton } from "./print-button";
 
 export type CardDesign = { id: string; slug: string; title: string; summary: string; creatorName: string; imagePath: string | null; imageFileId: string | null; tint: string | null; allowsPaidPrinting: boolean; modelFileId: string | null; from: { cents: number } | null };
 export const pictureOf = (d: Pick<CardDesign, "imagePath" | "imageFileId">) => d.imagePath ?? (d.imageFileId ? `/api/files/${d.imageFileId}` : null);
-
-export function PrintButton({ designId, children = "Print this design", look = "go", small, className }: { designId: string; children?: string; look?: "go" | "plain"; small?: boolean; className?: string }) {
-  return (
-    <Form action={printDesign} quiet className={className}>
-      <input type="hidden" name="designId" value={designId} />
-      <Submit look={look} small={small} busy="Pricing" className={small ? undefined : "w-full"}>{children}</Submit>
-      <FormMessage />
-    </Form>
-  );
-}
 
 /** Picture first, then the name, what it costs and one way to buy it. */
 export function DesignCard({ d, big, priority, sizes, className }: { d: CardDesign; big?: boolean; priority?: boolean; sizes?: string; className?: string }) {

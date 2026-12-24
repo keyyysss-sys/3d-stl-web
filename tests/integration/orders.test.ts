@@ -1,14 +1,16 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { db, schema } from "@/server/db";
+import { buryJob } from "@/server/jobs/handlers";
 import { checkoutQuotes, PriceChanged } from "@/server/orders/checkout";
 import { confirmReceived } from "@/server/orders/customer";
 import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
+import { createQuote, getQuote } from "@/server/quotes/service";
 import { signedEvent } from "./fake-stripe";
 import { bought, contact, emails, history, home, openShop, order, priced } from "./shop";
-import { drain, maker, pay, visitor } from "./world";
+import { drain, maker, pay, place, visitor } from "./world";
 
 const stripe = openShop();
 
@@ -141,5 +143,19 @@ describe("payment webhooks", () => {
     await drain({ expectFailures: true });
     expect((await order()).status).toBe("awaiting_payment");
     expect((await db.select().from(schema.webhookEvents))[0].error).toMatch(/expected/);
+  });
+});
+
+describe("a model that has already been read", () => {
+  it("is not read twice, and a failure later on does not mark it unreadable", async () => {
+    await maker("Coburg Prints", "coburg vic");
+    const v = visitor();
+    const q = await priced(v);
+    const again = await createQuote(v, { fileId: q.modelFileId }, await place("brunswick vic"));
+    expect(await db.select().from(schema.jobs).where(and(eq(schema.jobs.kind, "model.analyse"), eq(schema.jobs.status, "queued")))).toHaveLength(0);
+    expect((await getQuote(v, again)).status).toBe("priced");
+    await buryJob({ kind: "model.analyse", payload: { fileId: q.modelFileId } } as unknown as Parameters<typeof buryJob>[0], "Something after the analysis failed");
+    const [a] = await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId));
+    expect(a.status).toBe("ready");
   });
 });

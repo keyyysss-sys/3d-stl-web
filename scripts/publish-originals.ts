@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
+import sharp from "sharp";
 import { BRAND } from "../src/config";
 import { searchText } from "../src/server/catalogue/service";
 import { sliceAhead } from "../src/server/catalogue/prices";
@@ -15,6 +16,13 @@ import { ORIGINALS } from "./originals/models";
 import { toStl } from "./originals/shapes";
 
 const { designs: D, modelAnalyses: A } = schema;
+
+/** The background shade the picture was really drawn with, so the page behind it matches at the edges. */
+async function shade(path: string): Promise<string> {
+  const { data } = await sharp(path).extract({ left: 0, top: 0, width: 24, height: 24 }).resize(1, 1).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  return `#${[...data].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 let added = 0, changed = 0;
 for (const [i, o] of ORIGINALS.entries()) {
   const stl = toStl(o.build(), o.slug);
@@ -31,10 +39,10 @@ for (const [i, o] of ORIGINALS.entries()) {
     modelFileId = file.id;
     if (now) changed++;
   }
-  const image = `/renders/${o.slug}.webp`;
+  const image = `/renders/${o.slug}.webp`, drawn = existsSync(`public${image}`);
   const values = {
-    title: o.title, summary: o.summary, description: o.description, creatorName: `${BRAND.name} originals`, categoryId: o.categoryId, licenceId: "original", modelFileId, contentSha: sha, tint: o.field,
-    imagePath: existsSync(`public${image}`) ? image : null, imageNote: "Drawn from the slicer's own toolpath for this file. Not a photo.",
+    title: o.title, summary: o.summary, description: o.description, creatorName: `${BRAND.name} originals`, categoryId: o.categoryId, licenceId: "original", modelFileId, contentSha: sha, tint: drawn ? await shade(`public${image}`) : o.field,
+    imagePath: drawn ? image : null, imageNote: "Drawn from the slicer's own toolpath for this file. Not a photo.", shownColour: o.filament,
     defaultMaterialId: o.materialId, defaultStrength: o.strength, needsSupports: false, featuredRank: o.featured ?? null, status: "published" as const,
     search: searchText({ title: o.title, summary: o.summary, description: o.description, creatorName: "" }, o.keywords),
   };

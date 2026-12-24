@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { closest } from "../../lib/colour";
 import { db, schema, type Conn } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
 import { arrivalWindow, dispatchDay, type State } from "../delivery/calendar";
@@ -10,6 +11,7 @@ import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service"
 import { fits } from "../matching/eligibility";
 import { findPrinters, type Candidate } from "../matching/query";
 import { ensureSlice, type Slice } from "../slicing/service";
+import { journeyOf, track } from "../track";
 import { priceSliced } from "./pricing";
 
 export type Quote = typeof schema.quotes.$inferSelect;
@@ -27,8 +29,11 @@ export async function getQuote(viewer: Viewer, id: string): Promise<Quote> {
 
 type Start = { fileId: string } | { designId: string } | { projectId: string };
 
-/** Starts a quote from an uploaded file, a library design or a finished design project. No account needed. */
-export async function createQuote(viewer: Viewer, from: Start, dest: Destination | null): Promise<string> {
+/**
+ * Starts a quote from an uploaded file, a library design or a finished design project. No account needed.
+ * Starting from a maker's page asks for their printer first; if it cannot do the job, the nearest one is used.
+ */
+export async function createQuote(viewer: Viewer, from: Start, dest: Destination | null, printerId?: string): Promise<string> {
   if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your quote.");
   let base: Pick<typeof Q.$inferInsert, "title" | "modelFileId" | "materialId" | "strength" | "supports" | "autoOrient" | "designId" | "projectId">;
   if ("fileId" in from) {
@@ -53,7 +58,7 @@ export async function createQuote(viewer: Viewer, from: Start, dest: Destination
     const file = await getFile(base.modelFileId, tx);
     await startAnalysis(tx, file!);
     return tx.insert(Q).values({
-      ...base, visitorId: viewer.visitorId!, userId: viewer.userId, expiresAt: new Date(Date.now() + VALID_DAYS * 86_400_000),
+      ...base, visitorId: viewer.visitorId!, userId: viewer.userId, ...(printerId && { printerId, printerPinned: true }), expiresAt: new Date(Date.now() + VALID_DAYS * 86_400_000),
       ...(dest && { destSuburb: dest.suburb, destState: dest.state, destPostcode: dest.postcode, destLat: dest.lat, destLng: dest.lng, destPrecision: dest.precision }),
     }).returning({ id: Q.id });
   });
@@ -142,7 +147,10 @@ export async function refreshQuote(id: string): Promise<Quote> {
     if (["ordered", "expired", "manual_requested"].includes(q.status) || q.basis === "manual") return q;
     const next = await evaluate(q);
     const [saved] = await db.update(Q).set(next).where(and(eq(Q.id, id), ne(Q.status, "ordered"), sql`date_trunc('milliseconds', ${Q.updatedAt}) = ${q.updatedAt.toISOString()}::timestamptz`)).returning();
-    if (saved) return saved;
+    if (saved) {
+      if (saved.status === "priced" && q.status !== "priced") await track(saved.visitorId, "quote_priced", journeyOf(saved), saved.id);
+      return saved;
+    }
     if (attempt >= 4) throw new Error(`Quote ${id} kept changing while it was being priced`);
   }
 }
@@ -162,10 +170,13 @@ async function evaluate(q: Quote): Promise<Outcome> {
   if (!nearest.length) return { status: "needs_manual", problem: PROBLEMS.noPrinter, printerId: null, printerPinned: false };
 
   const rates = await ratesFor(nearest.map((c) => c.makerId));
+  const [design] = q.designId && !q.colour ? await db.select({ shown: schema.designs.shownColour }).from(schema.designs).where(eq(schema.designs.id, q.designId)) : [];
+  // Keep what the customer picked. Otherwise start with the colour in the picture, if this maker has it.
+  const colourFrom = (c: Candidate) => c.colours.find((x) => x.name === q.colour) ?? (design?.shown ? closest(c.colours, design.shown) : null) ?? c.colours[0];
   let problem: string = PROBLEMS.notSliced;
   for (const c of nearest) {
     const slice = await sliceFor(db, q, a, c);
-    const printer = { printerId: c.printerId, printerPinned: !!chosen, colour: c.colours.some((x) => x.name === q.colour) ? q.colour : (c.colours[0]?.name ?? null) };
+    const printer = { printerId: c.printerId, printerPinned: !!chosen, colour: colourFrom(c)?.name ?? null };
     if (slice && (slice.status === "queued" || slice.status === "running")) return { status: "slicing", ...printer, problem: null };
     if (!slice || slice.status === "failed") continue;
     const offer = await offerFrom({ candidate: c, slice, size, quantity: q.quantity, method: q.delivery, shippingId: q.shippingRateId, dest, rates: rates.get(c.makerId) ?? [] });

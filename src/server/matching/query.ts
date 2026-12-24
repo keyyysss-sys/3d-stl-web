@@ -81,7 +81,8 @@ const toCandidate = (r: Row): Candidate => ({
 export async function findPrinters(q: Search, conn: Conn = db): Promise<Candidate[]> {
   const [x, y, z] = q.need.size;
   const where: SQL[] = [LIVE(), sql`pm.in_stock`, sql`mm.support in ('stock', 'needs_upgrade')`];
-  where.push(q.need.autoOrient ? sql`greatest(md.usable_x, md.usable_y, md.usable_z) >= ${Math.max(x, y, z)}` : sql`md.usable_z >= ${z} and greatest(md.usable_x, md.usable_y) >= ${Math.max(x, y)}`);
+  // Beds are whole millimetres and parts are not, so say which kind of number this is.
+  where.push(q.need.autoOrient ? sql`greatest(md.usable_x, md.usable_y, md.usable_z) >= ${Math.max(x, y, z)}::float8` : sql`md.usable_z >= ${z}::float8 and greatest(md.usable_x, md.usable_y) >= ${Math.max(x, y)}::float8`);
   if (q.method === "ship") where.push(sql`m.offers_shipping`);
   if (q.method === "collect") where.push(sql`m.offers_collection`);
   if (q.excludeMakers?.length) where.push(sql`m.id not in (${sql.join(q.excludeMakers.map((i) => sql`${i}::uuid`), sql`, `)})`);

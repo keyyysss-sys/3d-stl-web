@@ -22,7 +22,7 @@ export type QuoteView = {
   destination: { suburb: string; state: string; postcode: string } | null;
   price: CustomerPrice | null; timing: Timing | null;
   part: { size: [number, number, number]; volumeCm3: number; meshId: string | null; issues: { severity: string; message: string }[]; pieces: number } | null;
-  origin: { kind: "upload" } | { kind: "design"; slug: string; imagePath: string | null; imageFileId: string | null; creator: string; licence: string } | { kind: "project"; code: string };
+  origin: { kind: "upload" } | { kind: "design"; slug: string; imagePath: string | null; imageFileId: string | null; shownColour: string | null; creator: string; licence: string } | { kind: "project"; code: string };
   printer: PrinterCard | null; others: PrinterCard[]; deliveries: DeliveryChoice[];
   materials: { id: string; name: string; goodFor: string; watchOut: string; makers: number; why: string | null }[];
   colours: { name: string; hex: string }[];
@@ -43,7 +43,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   const q = await getQuote(viewer, id);
   const [[a], design, project, materials, slicer, hand, order] = await Promise.all([
     db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId)),
-    q.designId ? db.select({ slug: schema.designs.slug, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
+    q.designId ? db.select({ slug: schema.designs.slug, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, shownColour: schema.designs.shownColour, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
     q.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, q.projectId)) : [],
     db.select().from(schema.materials).orderBy(schema.materials.position),
     q.sliceId ? slicerFacts(q.sliceId) : null,

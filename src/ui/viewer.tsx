@@ -78,7 +78,7 @@ async function build(el: HTMLElement, meshId: string, size: [number, number, num
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  renderer.shadowMap.type = T.PCFShadowMap;
   renderer.localClippingEnabled = true;
   renderer.toneMapping = T.NoToneMapping;
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:pan-y";

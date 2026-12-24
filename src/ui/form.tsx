@@ -12,16 +12,17 @@ export const useForm = () => use(Ctx);
  * A form that posts to a server action. It keeps what people typed when something is wrong, moves focus to
  * the first problem, and still works before scripts have loaded.
  */
-export function Form({ action, children, className, clearWhenDone, onDone, quiet, ...rest }: { action: Action; children: ReactNode; clearWhenDone?: boolean; onDone?: (s: State) => void; /** Leave messages to the caller. */ quiet?: boolean } & Omit<ComponentProps<"form">, "action" | "onSubmit">) {
+export function Form({ action, children, className, clearWhenDone, onDone, onError, quiet, ...rest }: { action: Action; children: ReactNode; clearWhenDone?: boolean; onDone?: (s: State) => void; onError?: (s: State) => void; /** Leave messages to the caller. */ quiet?: boolean } & Omit<ComponentProps<"form">, "action" | "onSubmit" | "onError">) {
   const [state, run, pending] = useActionState(action, {} as State);
   const ref = useRef<HTMLFormElement>(null);
-  const done = useRef(onDone);
-  useEffect(() => { done.current = onDone; });
+  const done = useRef({ onDone, onError });
+  useEffect(() => { done.current = { onDone, onError }; });
   useEffect(() => {
+    if (state.error) done.current.onError?.(state);
     if (state.error) (ref.current?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? ref.current?.querySelector<HTMLElement>("[data-form-error]"))?.focus();
     if (state.at) {
       if (clearWhenDone) ref.current?.reset();
-      done.current?.(state);
+      done.current.onDone?.(state);
     }
   }, [state, clearWhenDone]);
   return (

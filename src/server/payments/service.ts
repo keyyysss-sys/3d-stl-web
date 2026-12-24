@@ -6,6 +6,7 @@ import { Refused } from "../errors";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "../orders/core";
+import { journeyOf, track } from "../track";
 import { payments } from "./driver";
 
 const { payments: P, transfers: T, refunds: R, payoutAccounts: PA } = schema;
@@ -15,10 +16,12 @@ const { payments: P, transfers: T, refunds: R, payoutAccounts: PA } = schema;
  * labelled simulator) and safe to call twice.
  */
 export async function recordPaid(i: { sessionId: string; paymentIntentId: string; chargeId: string | null; amountCents: number; livemode: boolean }): Promise<"paid" | "already" | "late"> {
-  return db.transaction(async (tx) => {
+  // Counted after the money is safely recorded, so a lost statistic can never undo a payment.
+  let step: (() => Promise<void>) | null = null;
+  const outcome = await db.transaction(async (tx) => {
     const [pay] = await tx.select().from(P).where(eq(P.sessionId, i.sessionId)).for("update");
     if (!pay) throw new Error(`No payment for session ${i.sessionId}`);
-    if (["succeeded", "partially_refunded", "refunded"].includes(pay.status)) return "already";
+    if (["succeeded", "partially_refunded", "refunded"].includes(pay.status)) return "already" as const;
     if (pay.amountCents !== i.amountCents) throw new Error(`Session ${i.sessionId} paid ${i.amountCents}, expected ${pay.amountCents}`);
     await tx.update(P).set({ status: "succeeded", paymentIntentId: i.paymentIntentId, chargeId: i.chargeId, livemode: i.livemode, paidAt: new Date() }).where(eq(P.id, pay.id));
     const [c] = await tx.select().from(schema.checkouts).where(eq(schema.checkouts.id, pay.checkoutId)).for("update");
@@ -26,7 +29,7 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
     if (c.status !== "open") {
       // Money arrived for a checkout we had closed. Send it straight back rather than keep it.
       for (const o of orders) await requestRefundRow(tx, o, pay.id, { amountCents: o.totalCents, reason: "Paid after the checkout had closed", by: "system", approved: true });
-      return "late";
+      return "late" as const;
     }
     await tx.update(schema.checkouts).set({ status: "paid" }).where(eq(schema.checkouts.id, c.id));
     for (const o of orders) {
@@ -44,6 +47,8 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
       }
     }
     const first = orders[0];
+    const [q] = first.quoteId ? await tx.select({ designId: schema.quotes.designId, projectId: schema.quotes.projectId }).from(schema.quotes).where(eq(schema.quotes.id, first.quoteId)) : [];
+    step = () => track(c.visitorId, "paid", q ? journeyOf(q) : "brief", first.quoteId);
     await sendEmail(tx, {
       kind: "order-paid", to: c.email, orderId: first.id, dedupeKey: `order-paid:${c.id}`, subject: `We have your order${orders.length > 1 ? "s" : ""}`,
       body: [
@@ -54,8 +59,10 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
       ],
       action: { label: orders.length > 1 ? `See ${first.title}` : "See your order", url: orderLink(first) },
     });
-    return "paid";
+    return "paid" as const;
   });
+  await (step as (() => Promise<void>) | null)?.();
+  return outcome;
 }
 
 /** Closes the brief to everyone who was not hired, and starts the clock on delivery. */

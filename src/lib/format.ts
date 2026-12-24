@@ -28,6 +28,6 @@ export const grams = (g: number) => (g < 10 ? `${g.toFixed(1)} g` : `${Math.roun
 export const mm = (n: number) => (n >= 100 ? n.toFixed(0) : n.toFixed(1).replace(/\.0$/, ""));
 export const size = (x: number, y: number, z: number) => `${mm(x)} × ${mm(y)} × ${mm(z)} mm`;
 /** Never more precise than the offset we apply to makers' locations. */
-export const km = (d: number) => (d < 1.5 ? "About 1 km" : d < 20 ? `${Math.round(d)} km` : `${Math.round(d / 5) * 5} km`);
+export const km = (d: number) => (d < 1.5 ? "About 1 km" : d < 20 ? `${Math.round(d)} km` : `${(Math.round(d / 5) * 5).toLocaleString("en-AU")} km`);
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-AU")} ${n === 1 ? one : many}`;
 export const fileSize = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);

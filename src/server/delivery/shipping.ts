@@ -29,7 +29,13 @@ export async function shippingOptions(rates: Rate[], from: From, parcel: Parcel,
   const ship = [
     ...makerOptions(rates, from, parcel, dest?.state ?? null),
     ...live.map((s) => ({ id: `auspost:${s.code}`, method: "ship" as const, label: `Australia Post ${s.name}`, priceCents: s.priceCents, source: "auspost" as const, transit: s.transit })),
-  ].sort((a, b) => a.priceCents - b.priceCents);
+  ].sort((a, b) => a.priceCents - b.priceCents || (a.transit?.max ?? 99) - (b.transit?.max ?? 99));
   const collect: ShippingOption[] = from.offersCollection ? [{ id: "collect", method: "collect", label: `Collect in ${from.suburb}`, priceCents: 0, source: "collect", transit: null }] : [];
-  return [...ship, ...collect];
+  return [...worthwhile(ship), ...collect];
+}
+
+/** Leaves out any option that costs more than another without being faster. Nobody should pick it by mistake. */
+export function worthwhile(cheapestFirst: ShippingOption[]): ShippingOption[] {
+  const speed = (o: ShippingOption) => (o.transit ? [o.transit.max, o.transit.min] : [99, 99]);
+  return cheapestFirst.filter((o, i) => !cheapestFirst.slice(0, i).some((b) => speed(b)[0] <= speed(o)[0] && speed(b)[1] <= speed(o)[1]));
 }

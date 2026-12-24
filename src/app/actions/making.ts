@@ -4,7 +4,7 @@ import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { attempt, f, read, type State } from "@/server/action";
-import { requireUser } from "@/server/auth/viewer";
+import { getViewer, requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
 import { limit } from "@/server/limits";
@@ -69,8 +69,11 @@ export async function saveRates(s: State, form: FormData) {
 }
 
 const submit = act(async (userId) => {
+  const v = await getViewer();
+  // Everything about a job goes to this address, so it has to be one they can read.
+  if (!v.user?.emailVerified) throw new Refused("Confirm your email address first. Open the link we emailed you, then come back and press this again.");
   await submitMaker(userId);
-  await track(null, "sell_submitted", "sell");
+  await track(v.visitorId, "sell_submitted", "sell");
   return "Sent. We check every new maker and printer by hand, and will email you when you are live.";
 });
 export async function submitForReview(s: State, form: FormData) { return submit(s, form); }

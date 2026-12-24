@@ -55,9 +55,11 @@ async function canRead(viewer: Reader, file: FileRow): Promise<boolean> {
     if (mine) return true;
   }
 
-  // Customers without an account: the same two customer-side reasons, by browser or by emailed link.
+  // Customers without an account: files on their own brief, project or conversation, by browser or by emailed link.
   const { rows: subjects } = await db.execute<{ code: string; visitor_id: string; access_token_hash: string }>(sql`
     select r.code, r.visitor_id, r.access_token_hash from project_deliveries pd join projects p on p.id = pd.project_id join design_requests r on r.id = p.request_id where pd.file_id = ${file.id}
+    union all
+    select r.code, r.visitor_id, r.access_token_hash from design_request_files rf join design_requests r on r.id = rf.request_id where rf.file_id = ${file.id}
     union all
     select coalesce(o.code, r.code), coalesce(o.visitor_id, r.visitor_id), coalesce(o.access_token_hash, r.access_token_hash) from message_files mf join messages msg on msg.id = mf.message_id join threads t on t.id = msg.thread_id
       left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id where mf.file_id = ${file.id}`);

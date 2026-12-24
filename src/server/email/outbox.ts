@@ -37,13 +37,16 @@ export function render(c: Pick<EmailContent, "subject" | "body" | "action">): { 
   return { html, text };
 }
 
+/** Whether emails really go out. Pages use this so they never promise an email that will not arrive. */
+export const emailLive = () => !!env().RESEND_API_KEY;
+
 /**
  * Writes the email in the same transaction as the change it reports. Without a Resend key it is
  * stored as "held": visible to staff, and never described as sent.
  */
 export async function sendEmail(conn: Conn, c: EmailContent): Promise<void> {
   const { html, text } = render(c);
-  const live = !!env().RESEND_API_KEY;
+  const live = emailLive();
   const [row] = await conn.insert(schema.emails).values({
     kind: c.kind, toEmail: c.to, subject: c.subject, html, textBody: text, dedupeKey: c.dedupeKey, orderId: c.orderId, status: live ? "queued" : "held",
   }).onConflictDoNothing().returning({ id: schema.emails.id });

@@ -50,8 +50,11 @@ const work = act(async (userId, form) => {
 });
 const dropWork = act(async (userId, form) => { await removePortfolioItem(userId, read(form, { id: f.id() }).id); });
 const submit = act(async (userId) => {
+  const v = await getViewer();
+  // Everything about a job goes to this address, so it has to be one they can read.
+  if (!v.user?.emailVerified) throw new Refused("Confirm your email address first. Open the link we emailed you, then come back and press this again.");
   await submitDesigner(userId);
-  await track(null, "sell_submitted", "sell");
+  await track(v.visitorId, "sell_submitted", "sell");
   return "Sent. We look at every new designer by hand, and will email you when you are live.";
 });
 const pause = act(async (userId, form) => {

@@ -124,7 +124,7 @@ export async function markHandedOver(userId: string, orderId: string): Promise<v
     const { order, maker } = await orderForMaker(tx, userId, orderId);
     const o = await move(tx, order, "delivered", { actor: "maker", userId, message: `${maker.displayName} says this has been handed over.` }, { deliveredAt: new Date() });
     await scheduleFinish(tx, o);
-    await sendEmail(tx, { kind: "order-delivered", to: o.email, orderId, dedupeKey: `order-delivered:${orderId}`, subject: `How is ${o.title}?`, body: [`${maker.displayName} has marked your order as handed over. If something is not right, tell us within ${POLICY.daysToCheck} days and we will hold their payment while it is sorted out.`], action: { label: "Confirm or report a problem", url: orderLink(o) } });
+    await sendEmail(tx, { kind: "order-delivered", to: o.email, orderId, dedupeKey: `order-delivered:${orderId}`, subject: `How is ${o.title}?`, body: [`${maker.displayName} has marked your order as handed over. If something is not right, tell us within ${POLICY.daysToCheck} days and they will not be paid until it is sorted out.`], action: { label: "Confirm or report a problem", url: orderLink(o) } });
   });
 }
 

@@ -22,6 +22,13 @@
       "when": 1798092158021,
       "tag": "0002_bag",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798093801822,
+      "tag": "0003_shown_colour",
+      "breakpoints": true
     }
   ]
 }

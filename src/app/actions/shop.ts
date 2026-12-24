@@ -44,11 +44,12 @@ export async function printDesign(_: State, form: FormData): Promise<State> {
 }
 
 /** Journey B. Called as soon as an upload finishes. */
-export async function quoteUpload(fileId: string): Promise<{ url: string } | { error: string }> {
+export async function quoteUpload(fileId: string, wanted?: { printerId: string; slug: string }): Promise<{ url: string } | { error: string }> {
   try {
     const v = await getViewer();
     await limit(`quote:${await clientIp()}`, 120, 3600);
-    return { url: `/quote/${await createQuote(v, { fileId: z.uuid().parse(fileId) }, await getPlace())}` };
+    const id = await createQuote(v, { fileId: z.uuid().parse(fileId) }, await getPlace(), wanted && z.uuid().parse(wanted.printerId));
+    return { url: `/quote/${id}${wanted ? `?with=${encodeURIComponent(z.string().max(80).parse(wanted.slug))}` : ""}` };
   } catch (e) {
     return { error: explain(e).error! };
   }

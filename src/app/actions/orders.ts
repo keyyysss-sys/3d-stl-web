@@ -10,7 +10,7 @@ import { Refused } from "@/server/errors";
 import { limit } from "@/server/limits";
 import { sendMessage } from "@/server/messages/service";
 import { getOrderFor } from "@/server/orders/core";
-import { cancelOrder, confirmReceived, keepWaiting, PROBLEMS, reportProblem } from "@/server/orders/customer";
+import { cancelOrder, confirmReceived, DESIGN_PROBLEMS, keepWaiting, PROBLEMS, reportProblem } from "@/server/orders/customer";
 import { getPlace } from "@/server/place";
 import { createQuote, updateQuote } from "@/server/quotes/service";
 import { leaveReview, reportContent } from "@/server/reviews/service";
@@ -33,7 +33,7 @@ const cancelIt = change(async ({ order, by }) => { await cancelOrder(order.id, b
 const waitForIt = change(async ({ order, by }) => { await keepWaiting(order.id, by); });
 const gotIt = change(async ({ order, by }) => { await confirmReceived(order.id, by); });
 const problem = change(async ({ order, by }, form) => {
-  const i = read(form, { problem: f.pick(PROBLEMS, "Choose what went wrong."), detail: f.text("a short description", 2000, 10) });
+  const i = read(form, { problem: f.pick([...PROBLEMS, ...DESIGN_PROBLEMS], "Choose what went wrong."), detail: f.text("a short description", 2000, 10) });
   await reportProblem(order.id, by, i);
 });
 const rate = change(async ({ v, order }, form) => {

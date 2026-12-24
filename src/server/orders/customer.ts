@@ -52,6 +52,7 @@ export async function confirmReceived(orderId: string, by: By): Promise<void> {
 }
 
 export const PROBLEMS = ["It has not arrived", "It arrived broken", "It is the wrong size or shape", "The quality is not good enough", "It is the wrong material or colour", "Something else"] as const;
+export const DESIGN_PROBLEMS = ["I have not heard from the designer", "The files do not match what we agreed", "The files do not open or print", "Something else"] as const;
 
 /** Stops the maker being paid until staff have looked at it. */
 export async function reportProblem(orderId: string, by: By, i: { problem: string; detail: string }): Promise<void> {
@@ -59,7 +60,7 @@ export async function reportProblem(orderId: string, by: By, i: { problem: strin
     const o = await lockOrder(tx, orderId);
     if (!["printing", "ready", "dispatched", "delivered", "completed", "in_progress"].includes(o.status)) throw new Refused(CUSTOMER_CAN_CANCEL.includes(o.status) ? "You can cancel this order for a full refund instead." : "There is nothing to report on this order yet.", 409);
     const left = await openRefund(tx, o, { amountCents: o.totalCents, reason: `${i.problem}. ${i.detail}`.trim().slice(0, 2000), by: "customer", approved: false });
-    await tx.insert(schema.orderEvents).values({ orderId, actor: "customer", actorUserId: by.userId, message: `You reported a problem: ${i.problem.toLowerCase()}. Our team will reply by email, and the maker is not paid until this is settled.` });
+    await tx.insert(schema.orderEvents).values({ orderId, actor: "customer", actorUserId: by.userId, message: `You reported a problem: ${i.problem.toLowerCase()}. Our team will reply by email, and nobody is paid until this is settled.` });
     await sendEmail(tx, { kind: "refund-requested", to: o.email, orderId, dedupeKey: `refund-requested:${left}`, subject: `We are looking into ${o.title}`, body: ["Thanks for telling us. A person on our team will look at this and reply by email.", [["Problem", i.problem]], "Photos help. You can add them in the messages on your order page."], action: { label: "Add photos or details", url: orderLink(o) } });
   });
 }

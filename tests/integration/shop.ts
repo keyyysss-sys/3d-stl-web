@@ -9,7 +9,8 @@ import { binaryStl, boxTris } from "../shapes";
 import { FakeStripe } from "./fake-stripe";
 import { drain, pay, place, upload, visitor, wipe } from "./world";
 
-export const part = binaryStl(boxTris(40, 30, 25));
+/** Real parts are never a whole number of millimetres, so neither is this one. */
+export const part = binaryStl(boxTris(40.3, 30.25, 25.17));
 export const home: ShipTo = { name: "Sam Nguyen", line1: "1 Test Street", line2: null, suburb: "Brunswick", state: "VIC", postcode: "3056" };
 export const contact = { name: "Sam Nguyen", email: "sam@example.test" };
 

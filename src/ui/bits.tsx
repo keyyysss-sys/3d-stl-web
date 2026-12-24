@@ -51,7 +51,7 @@ export function Docket({ lines, totalCents, totalLabel = "Total", foot }: { line
   return (
     <div className="figures">
       {lines.map((l, i) => (
-        <div key={i} className="flex items-baseline justify-between gap-6 border-b border-line py-2.5">
+        <div key={i} className="flex items-baseline justify-between gap-6 border-b border-line py-2 leading-snug">
           <div>{l.label}{l.note && <div className="text-xs text-ash">{l.note}</div>}</div>
           <div className="whitespace-nowrap">{l.cents === 0 ? "Free" : money(l.cents)}</div>
         </div>

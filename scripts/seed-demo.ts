@@ -36,7 +36,7 @@ type Printer = Omit<PrinterInput, "limitations" | "nozzleHardened" | "hasEnclosu
 type Maker = { name: string; login: string; owner: string; place: string; street: string; profile?: Partial<MakerProfile>; bio: string; post: [number, number, number]; printers: Printer[] };
 
 const MAKERS: Maker[] = [
-  { name: "Merri Creek Prints", login: "maker", owner: "Dana Whitlock", place: "Brunswick VIC", street: "1 Example Street", post: [980, 2, 4], bio: "Two enclosed printers in a ventilated garage. Mostly brackets, clips and garden parts, plus the odd school project. Collection is after 5 pm on weekdays.",
+  { name: "Merri Creek Prints", login: "maker", owner: "Dana Whitlock", place: "Brunswick VIC", street: "1 Example Street", post: [980, 2, 4], bio: "Two printers in a ventilated garage. Mostly brackets, clips and garden parts, plus the odd school project. Collection is after 5 pm on weekdays.",
     profile: { offersCollection: true, collectionNotes: "Side gate, after 5 pm on weekdays. Message when you are ten minutes away.", dailyPrintHours: 16, maxOpenJobs: 6 },
     printers: [{ modelId: "bambu-p1s", nickname: "Left bench", hasEnclosure: true, hasFiltration: true, hourlyRateCents: 380, setupFeeCents: 450, materials: [mat("pla", 42, C.black, C.white, C.yellow, C.terracotta, C.blue), mat("petg", 46, C.black, C.white, C.terracotta, C.yellow), mat("asa", 58, C.black, C.white, C.grey), mat("tpu", 70, C.black)] },
       { modelId: "prusa-mk4s", nickname: "Right bench", hourlyRateCents: 340, setupFeeCents: 450, materials: [mat("pla", 42, C.black, C.white, C.red), mat("petg", 46, C.black, C.orange), mat("tpu", 70, C.black, C.grey)] }] },

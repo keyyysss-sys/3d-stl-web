@@ -9,6 +9,7 @@ import { auth } from "@/server/auth";
 import { KEYS_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
 import { clientIp, getViewer, requireUser } from "@/server/auth/viewer";
 import { db, schema } from "@/server/db";
+import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
 import { claimVisitorWork } from "@/server/files/service";
 import { limit } from "@/server/limits";
@@ -71,7 +72,7 @@ export async function askReset(_: State, form: FormData): Promise<State> {
     await limit(`forgot:${await clientIp()}`, 10, 3600);
     await limit(`forgot:${email}`, 4, 3600);
     await auth().api.requestPasswordReset({ body: { email } });
-    return "If there is an account with that email, a link to choose a new password is on its way. It works for one hour.";
+    return emailLive() ? "If there is an account with that email, a link to choose a new password is on its way. It works for one hour." : "If there is an account with that email, we have written it a link. This test site does not send email, so ask someone with staff access to open it for you.";
   });
 }
 
@@ -95,7 +96,21 @@ export async function resendConfirmation(): Promise<State> {
     if (user.emailVerified) return "Your email is already confirmed.";
     await limit(`verify:${user.id}`, 4, 3600);
     await auth().api.sendVerificationEmail({ body: { email: user.email } });
-    return "We have written you a new confirmation email.";
+    return emailLive() ? "A new confirmation email is on its way." : "Written, but this test site does not send email. Someone with staff access can open it for you.";
+  });
+}
+
+export async function confirmEmail(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { token } = read(form, { token: f.text("the link from your email", 2000) });
+    await limit(`confirm:${await clientIp()}`, 30, 3600);
+    try {
+      await auth().api.verifyEmail({ query: { token } });
+    } catch (e) {
+      if (e instanceof APIError) throw new Refused("This link has expired. Sign in and ask for a new one from your account.");
+      throw e;
+    }
+    redirect("/account?confirmed=1");
   });
 }
 

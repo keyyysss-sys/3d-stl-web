@@ -10,7 +10,7 @@ import { uploadFile, UploadError, type Purpose, type Uploaded } from "./upload";
 export const MODEL_TYPES = ".stl,.3mf,.obj,.step,.stp";
 
 /** Upload a model, then go straight to its price. Shared by the homepage, the header and the upload page. */
-export function useModelUpload() {
+export function useModelUpload(wanted?: { printerId: string; slug: string }) {
   const router = useRouter();
   const [state, setState] = useState<{ step: "idle" } | { step: "sending"; name: string; part: number } | { step: "pricing"; name: string } | { step: "failed"; message: string }>({ step: "idle" });
   const send = async (file: File | undefined) => {
@@ -19,7 +19,7 @@ export function useModelUpload() {
     try {
       const { id } = await uploadFile(file, "model", (part) => setState({ step: "sending", name: file.name, part }));
       setState({ step: "pricing", name: file.name });
-      const r = await quoteUpload(id);
+      const r = await quoteUpload(id, wanted);
       if ("error" in r) throw new UploadError(r.error);
       router.push(r.url);
       setTimeout(() => setState({ step: "idle" }), 4000);
@@ -43,8 +43,8 @@ export function UploadState({ state }: { state: ReturnType<typeof useModelUpload
 }
 
 /** A button or a row that opens the file picker directly. */
-export function UploadButton({ children, className, idleOnly }: { children: ReactNode; className?: string; idleOnly?: ReactNode }) {
-  const { state, send, busy } = useModelUpload();
+export function UploadButton({ children, className, idleOnly, with: wanted }: { children: ReactNode; className?: string; idleOnly?: ReactNode; /** Ask for this maker first. */ with?: { printerId: string; slug: string } }) {
+  const { state, send, busy } = useModelUpload(wanted);
   const id = useId();
   return (
     <>
