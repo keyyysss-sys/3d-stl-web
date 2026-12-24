@@ -163,7 +163,7 @@ export function FilesField({ name = "fileIds", label, hint, purpose, accept, max
         {(one ? !done.length : done.length < max) && (
           <label htmlFor={id} className={cx("grid place-items-center rounded-control border-2 border-dashed border-ash px-4 text-center text-sm font-bold hover:border-ink hover:bg-road has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink", images ? "size-28" : "min-h-13")}>
             <input id={id} type="file" multiple={!one} accept={accept ?? (images ? "image/*" : undefined)} className="sr-only" aria-labelledby={`${id}-l`} onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
-            {images ? "Add photos" : one ? "Choose a file" : "Add files"}
+            {images ? (one ? "Add a photo" : "Add photos") : one ? "Choose a file" : "Add files"}
           </label>
         )}
       </div>

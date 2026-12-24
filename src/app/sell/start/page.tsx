@@ -22,6 +22,7 @@ import { PayoutSetup } from "@/ui/earnings";
 import { ConfirmFirst } from "@/ui/confirm-first";
 import { one } from "@/ui/searched";
 import { SetupNav, type SetupStep } from "@/ui/setup-nav";
+import { StepHeading } from "@/ui/step-heading";
 import { Track } from "@/ui/track";
 import { inline, plain } from "@/ui/words";
 
@@ -52,7 +53,7 @@ async function Setup({ searchParams }: PageProps<"/sell/start">) {
   const asked = all.find((x) => x.id === one(q.step) && x.open)?.id;
   const at: StepId = m?.status === "pending_review" ? "check" : asked ?? (one(q.back) || one(q.again) ? (s.payouts ? next : "payouts") : next);
 
-  const changes = m?.status === "draft" ? await askedToChange(v.user.id) : null;
+  const changes = m?.status === "draft" ? await askedToChange(v.user.id, "maker") : null;
 
   return (
     <div className="wrap grid gap-x-16 gap-y-8 pt-8 pb-24 md:grid-cols-[15rem_minmax(0,1fr)] md:pt-14">
@@ -62,7 +63,7 @@ async function Setup({ searchParams }: PageProps<"/sell/start">) {
         {m?.status === "pending_review" ? <Waiting m={m} payouts={s.payouts || !pay} /> : (
           <>
             {changes && <Notice className="mb-8" title="We looked at your workshop and need one change">{changes}</Notice>}
-            <h1 className="text-3xl">{TITLE[at]}</h1>
+            <StepHeading step={at}>{TITLE[at]}</StepHeading>
             <div className="mt-8">
               {at === "you" && <ProfileForm setup profile={m} place={m ? undefined : await getPlace()} />}
               {at === "printers" && <Printers m={m!} adding={!!one(q.add) || !s.printers} next={posts ? "postage" : pay ? "payouts" : "check"} />}
@@ -100,7 +101,7 @@ async function Check({ m, email, confirmed }: { m: MakerRow; email: string; conf
   const price = run && stock ? whatYouKeep(run, { hourlyRateCents: p.hourlyRateCents, setupFeeCents: p.setupFeeCents, minimumJobCents: p.minimumJobCents, pricePerKgCents: stock.pricePerKgCents }, env().PLATFORM_FEE_BPS) : null;
   return (
     <>
-      <p className="max-w-prose">This is what people nearby will see. We look over every new maker by hand and email you when you are live.</p>
+      <p className="max-w-prose">This is what people nearby will see. We look over every new maker by hand and let you know when you are live.</p>
       <div className="sign sign-flush mt-6 p-6 sm:p-7">
         <h2 className="text-2xl">{m.displayName}</h2>
         <p className="mt-1">{m.suburb}, {m.state}. {m.offersShipping && m.offersCollection ? "Posts, or you can collect" : m.offersShipping ? "Posts only" : "Collection only"}.</p>
@@ -119,7 +120,7 @@ function Waiting({ m, payouts }: { m: MakerRow; payouts: boolean }) {
   return (
     <>
       <h1 className="text-3xl">We are checking {m.displayName}</h1>
-      <p className="prose mt-5">A person looks at every new workshop and printer. We will email you as soon as it is done, and your first jobs will show up in your workshop.</p>
+      <p className="prose mt-5">A person looks at every new workshop and printer. We will let you know as soon as it is done, and your first jobs will show up in your workshop.</p>
       <div className="mt-8 flex flex-wrap gap-3"><Link href="/maker" className="btn btn-plain">Go to your workshop</Link>{!payouts && <Link href="/maker/payouts" className="btn btn-plain">Set up payouts while you wait</Link>}</div>
     </>
   );

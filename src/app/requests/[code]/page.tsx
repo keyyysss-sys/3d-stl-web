@@ -21,7 +21,7 @@ import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
 import { AVAILABLE, KIND, URGENCY } from "@/ui/words";
 import { ProblemForm, ReviewForm } from "../../orders/[code]/actions";
-import { ChooseDesigners, Decide, HireButton, PrintProject, type Option } from "./actions";
+import { AskSomeoneElse, ChooseDesigners, Decide, HireButton, PrintProject, type Option } from "./actions";
 
 export const metadata: Metadata = { title: "Your brief", robots: { index: false }, referrer: "no-referrer" };
 
@@ -41,6 +41,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
   const r = v.request, p = v.project, hired = p && v.asked.find((a) => a.id === p.designerId);
   const talk = hired ?? v.asked.find((a) => a.slug === one(q.chat)) ?? v.asked.filter((a) => a.thread?.last).toSorted((a, b) => +b.thread!.last! - +a.thread!.last!)[0] ?? null;
   const quotes = v.asked.filter((a) => a.quote && !a.declined), waiting = v.asked.filter((a) => !a.quote && !a.declined), passed = v.asked.filter((a) => a.declined);
+  const over = !!p && (p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status));
   const choosing = !p && v.room > 0 && (!v.asked.length || !!one(q.choose));
   const options: Option[] = choosing ? (await designers({ limit: 200 })).filter((d) => !v.asked.some((a) => a.id === d.id) && d.userId !== viewer.userId).map((d) => ({
     id: d.id, slug: d.slug, name: d.displayName, headline: d.headline, place: `${d.suburb}, ${d.state}`, free: AVAILABLE[d.availability], from: d.minimumProjectCents, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount,
@@ -54,18 +55,11 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
         <h1 className="mt-1 text-3xl break-words">{r.title}</h1>
       </header>
       {p?.simulated && <Notice className="mb-7">This project was paid with a simulated payment. No money was taken.</Notice>}
-      <Steps className="mb-12" steps={designSteps(v)} />
+      {!over && <Steps className="mb-10 sm:mb-12" steps={designSteps(v)} />}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0">
           {p && hired ? <Project v={v} name={hired.name} /> : (
             <>
-              {choosing && (
-                <section aria-labelledby="choose">
-                  <h2 id="choose" className="text-2xl">{v.asked.length ? "Ask more designers" : "Who should see it?"}</h2>
-                  <p className="mt-2 mb-6 max-w-prose">Only the people you tick can read your brief. They reply here with a price{emailLive() ? ", and we email you each time." : "."}</p>
-                  {options.length ? <ChooseDesigners code={r.code} options={options} room={v.room} kind={r.specialisation} /> : <p className="border-y-2 border-ink py-8">Nobody is taking work right now. Your brief is saved, so come back and choose when someone joins.</p>}
-                </section>
-              )}
               {quotes.length > 0 && <Compare code={r.code} quotes={quotes} />}
               {v.asked.length > 0 && !quotes.length && (
                 <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">Waiting for quotes</h2><p className="mt-3 max-w-prose">Sent to {count(v.asked.length, "designer")}. Their prices appear on this page{emailLive() && `, and we will email ${r.email}`}. Most people answer faster if you reply to their questions below.</p></section>
@@ -78,10 +72,17 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
                   </ul>
                 </section>
               )}
-              {!choosing && v.room > 0 && v.asked.length > 0 && <p className="mt-5"><Link className="link font-bold" href={`/requests/${r.code}?choose=1`}>Ask more designers</Link></p>}
+              {choosing && (
+                <section aria-labelledby="choose" className={v.asked.length ? "mt-14 scroll-mt-6 border-t-2 border-ink pt-7" : undefined} id="more">
+                  <h2 id="choose" className="text-2xl">{v.asked.length ? "Ask more designers" : "Who should see it?"}</h2>
+                  <p className="mt-2 mb-6 max-w-prose">Only the people you tick can read your brief. They reply here with a price{emailLive() ? ", and we email you each time." : "."}</p>
+                  {options.length ? <ChooseDesigners code={r.code} options={options} room={v.room} nobody={!v.asked.length && !options.some((o) => o.fits) ? r.specialisation : null} /> : <p className="border-y-2 border-ink py-8">Nobody is taking work right now. Your brief is saved, so come back and choose when someone joins.</p>}
+                </section>
+              )}
+              {!choosing && v.room > 0 && v.asked.length > 0 && <p className="mt-5"><Link className="link font-bold" href={`/requests/${r.code}?choose=1#more`}>Ask more designers</Link></p>}
             </>
           )}
-          {talk?.thread && (
+          {talk?.thread && !(over && !talk.thread.last) && (
             <section id="messages" className="mt-14 scroll-mt-6 border-t-2 border-ink pt-5">
               <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
                 <h2 className="text-xl">Messages with {talk.name}</h2>
@@ -139,7 +140,13 @@ function Project({ v, name }: { v: RequestView; name: string }) {
   return (
     <>
       <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now">
-        {p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status) ? <><h2 id="now" className="text-2xl">{p.order.status === "refunded" ? "Refunded" : "Cancelled"}</h2><p className="mt-3">This project has ended. {p.refunds.some((x) => x.status === "succeeded") ? "Your money has been sent back." : ""}</p></>
+        {p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status) ? (
+          <>
+            <h2 id="now" className="text-2xl">{p.order.status === "refunded" ? "Refunded" : "This project has ended"}</h2>
+            <p className="mt-3 max-w-prose">{(p.order.status === "refunded" ? p.ended?.replace("is being refunded", "has been refunded") : p.ended) ?? (p.refunds.some((x) => x.status === "succeeded") ? "Your money has been sent back." : "Nothing more will happen on it.")}</p>
+            {p.stage === "cancelled" && <><p className="mt-3 max-w-prose">Your brief, photos and files are saved, so you can send the same brief to another designer.</p><div className="mt-6"><AskSomeoneElse code={v.request.code} /></div></>}
+          </>
+        )
           : done ? (
             <>
               <h2 id="now" className="text-2xl">{v.prints.length ? "Approved and sent to print" : "Approved. Ready to print."}</h2>

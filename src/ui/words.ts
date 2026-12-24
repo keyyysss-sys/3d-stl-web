@@ -11,3 +11,4 @@ export const plain = (material: string) => material.replace(", flexible", "");
 export const inline = (title: string) => title.charAt(0).toLowerCase() + title.slice(1);
 /** Staff send a profile back under this title, and the set-up page looks for it. */
 export const SENT_BACK = "Your profile needs a change";
+export const SETUP_PAGE = { maker: "/sell/start", designer: "/offer-design/start" } as const;

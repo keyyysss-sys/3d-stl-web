@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
-import { SENT_BACK } from "../../ui/words";
+import { SENT_BACK, SETUP_PAGE } from "../../ui/words";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
 import { hasOpenProblem, makerForUser } from "./core";
@@ -125,9 +125,9 @@ export async function setupOf(maker: MakerRow | undefined, userId: string) {
 }
 
 /** What staff asked someone to change, if their profile came back. */
-export async function askedToChange(userId: string): Promise<string | null> {
+export async function askedToChange(userId: string, kind: keyof typeof SETUP_PAGE): Promise<string | null> {
   const N = schema.notifications;
-  const [n] = await db.select().from(N).where(and(eq(N.userId, userId), eq(N.title, SENT_BACK))).orderBy(desc(N.createdAt)).limit(1);
+  const [n] = await db.select().from(N).where(and(eq(N.userId, userId), eq(N.title, SENT_BACK), eq(N.href, SETUP_PAGE[kind]))).orderBy(desc(N.createdAt)).limit(1);
   return n?.body || null;
 }
 

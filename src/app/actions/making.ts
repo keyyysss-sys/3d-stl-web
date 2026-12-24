@@ -8,7 +8,8 @@ import { getViewer, requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
 import { limit } from "@/server/limits";
-import { acceptOrder, CARRIERS, DECLINE_REASONS, declineOrder, giveUpOrder, markHandedOver, markPosted, markReady, startPrinting } from "@/server/orders/maker";
+import { CARRIERS, DECLINE_REASONS } from "@/config";
+import { acceptOrder, declineOrder, giveUpOrder, markHandedOver, markPosted, markReady, startPrinting } from "@/server/orders/maker";
 import { saveMakerProfile, savePrinter, saveShippingRates, setMakerPaused, setPrinterStatus, submitMaker } from "@/server/people/makers";
 import { startPayoutSetup } from "@/server/payments/service";
 import { answerManualQuote } from "@/server/quotes/manual";
@@ -28,7 +29,7 @@ const orderId = (form: FormData) => read(form, { orderId: f.id() }).orderId;
 const profile = act(async (userId, form) => {
   const { place, workdays, abn, ...i } = read(form, {
     displayName: f.text("a name customers will see", 60, 3), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2),
-    dailyPrintHours: f.whole("hours", 1, 24), maxOpenJobs: f.whole("a number of jobs", 1, 100), handlingDays: f.whole("days", 0, 14), cutoffHour: f.whole("an hour", 0, 23), workdays: z.array(z.coerce.number().int().min(0).max(6)),
+    dailyPrintHours: f.whole("hours", 1, 24), maxOpenJobs: f.whole("a number of jobs", 1, 100), handlingDays: f.whole("how many days", 0, 14), cutoffHour: f.whole("an hour", 0, 23), workdays: z.array(z.coerce.number().int().min(0).max(6)),
     offersShipping: f.tick(), offersCollection: f.tick(), collectionNotes: f.maybe(500), abn: f.maybe(20), gstRegistered: f.tick(),
   });
   const [p] = await searchPlaces(place, 1);
@@ -125,7 +126,7 @@ const answer = act(async (userId, form) => {
     await answerManualQuote(userId, id, null);
     return "Declined.";
   }
-  const i = read(form, { itemsCents: f.dollars("a price", 5, 20_000), shippingCents: f.dollars("a postage price", 0, 500), productionDays: f.whole("days", 1, 60), note: f.maybe(1000) });
+  const i = read(form, { itemsCents: f.dollars("a price", 5, 20_000), shippingCents: f.dollars("a postage price", 0, 500), productionDays: f.whole("how many days", 1, 60), note: f.maybe(1000) });
   await answerManualQuote(userId, id, { ...i, note: i.note ?? "" });
   return "Price sent.";
 });

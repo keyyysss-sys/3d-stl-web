@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { date, money } from "../../lib/format";
 import { humanCode, uuidv7 } from "../../lib/ids";
@@ -11,7 +11,7 @@ import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { closeAttemptsForProject, openCheckout } from "../orders/checkout";
 import { hashToken, lockOrder, move, O, orderToken, site, tokenMatches, userEmail } from "../orders/core";
-import { finishOrder } from "../payments/service";
+import { finishOrder, openRefund } from "../payments/service";
 import { platformFee } from "../quotes/pricing";
 
 const { designRequests: Req, requestInvites: Inv, proposals: Prop, projects: Proj, designers: D } = schema;
@@ -28,12 +28,26 @@ export const requestLink = (r: Pick<DesignRequest, "id" | "code">) => `${env().A
 
 /** Saves a brief and sends it to the designers the customer picked. Nobody else can read it. */
 export async function createRequest(viewer: Viewer, i: NewRequest): Promise<DesignRequest> {
-  if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your request.");
   if (i.designerIds.length > MAX_INVITES) throw new Refused(`You can ask up to ${MAX_INVITES} designers at once.`);
   for (const id of i.fileIds) {
     const f = await getFile(id);
     if (!f || f.status !== "stored" || !ownsFile(f, viewer)) throw new Refused("One of your files did not finish uploading. Please add it again.");
   }
+  return saveRequest(viewer, i);
+}
+
+/** Starts again with the same words and files, so nobody has to write a brief twice because a project ended. */
+export async function copyRequest(viewer: ReqViewer, code: string): Promise<DesignRequest> {
+  const r = await getRequestFor({ ...viewer, staff: false }, code);
+  const [p] = await db.select().from(Proj).where(eq(Proj.requestId, r.id));
+  if (p?.stage !== "cancelled") throw new Refused("This brief is still in use. Message your designer instead.", 409);
+  const files = await db.select().from(schema.designRequestFiles).where(eq(schema.designRequestFiles.requestId, r.id));
+  const { kind, specialisationId, title, description, name, email, whatBroke, productModel, measurements, budgetCents, urgency } = r;
+  return saveRequest({ ...viewer, userId: viewer.userId ?? r.userId }, { kind, specialisationId, title, description, name, email, whatBroke, productModel, measurements, budgetCents, urgency, fileIds: files.map((f) => f.fileId), designerIds: [] });
+}
+
+async function saveRequest(viewer: Viewer, i: NewRequest): Promise<DesignRequest> {
+  if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your request.");
   const id = uuidv7();
   return db.transaction(async (tx) => {
     const { fileIds, designerIds, ...fields } = i;
@@ -100,20 +114,35 @@ export async function getRequestForDesigner(userId: string, code: string) {
   return { designer, request: row.r, invite: row.i };
 }
 
+/** Once a customer is on the payment page, the price in front of them must not move. */
+async function notWhilePaying(tx: Tx, requestId: string, designerId: string): Promise<void> {
+  const [paying] = await tx.select({ id: O.id }).from(O).innerJoin(Proj, eq(Proj.id, O.projectId)).innerJoin(schema.checkouts, eq(schema.checkouts.id, O.checkoutId))
+    .where(and(eq(Proj.requestId, requestId), eq(O.designerId, designerId), eq(O.status, "awaiting_payment"), eq(schema.checkouts.status, "open"), gt(schema.checkouts.expiresAt, new Date()))).limit(1);
+  if (paying) throw new Refused("They have chosen your quote and are paying for it now, so it cannot change. Send them a message if something is wrong.", 409);
+}
+
 export async function submitProposal(userId: string, code: string, i: { priceCents: number; deliveryDays: number; scope: string; revisions: number }): Promise<void> {
   const { designer, request: r } = await getRequestForDesigner(userId, code);
   if (r.status !== "open") throw new Refused("The customer has already chosen a designer for this.", 409);
   await db.transaction(async (tx) => {
-    await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), eq(Prop.status, "submitted")));
+    await notWhilePaying(tx, r.id, designer.id);
+    await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), inArray(Prop.status, ["submitted", "accepted"])));
+    await tx.update(Inv).set({ declinedAt: null }).where(and(eq(Inv.requestId, r.id), eq(Inv.designerId, designer.id)));
     const [p] = await tx.insert(Prop).values({ requestId: r.id, designerId: designer.id, ...i }).returning();
     await notify(tx, r.userId, { title: `${designer.displayName} quoted ${money(i.priceCents)}`, body: r.title, href: `/requests/${r.code}` });
     await sendEmail(tx, { kind: "quote-received", to: r.email, dedupeKey: `quote-received:${p.id}`, subject: `${designer.displayName} quoted ${money(i.priceCents)}`, body: [[["For", r.title], ["Price", money(i.priceCents)], ["Ready in", `${i.deliveryDays} days`], ["Rounds of changes", String(i.revisions)]], i.scope.slice(0, 600)], action: { label: "Compare your quotes", url: requestLink(r) } });
   });
 }
 
-export async function declineInvite(userId: string, code: string): Promise<void> {
+/** Passing takes back any quote with it. Passing by mistake can be undone while the brief is open. */
+export async function declineInvite(userId: string, code: string, undo = false): Promise<void> {
   const { designer, request: r } = await getRequestForDesigner(userId, code);
-  await db.update(Inv).set({ declinedAt: new Date() }).where(and(eq(Inv.requestId, r.id), eq(Inv.designerId, designer.id)));
+  if (r.status !== "open") throw new Refused("The customer has already chosen a designer for this.", 409);
+  await db.transaction(async (tx) => {
+    await notWhilePaying(tx, r.id, designer.id);
+    await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), inArray(Prop.status, ["submitted", "accepted"])));
+    await tx.update(Inv).set({ declinedAt: undo ? null : new Date() }).where(and(eq(Inv.requestId, r.id), eq(Inv.designerId, designer.id)));
+  });
 }
 
 /** Hiring: agree the scope, then pay. The project starts only once payment is confirmed. */
@@ -168,6 +197,26 @@ export async function deliverDesign(userId: string, code: string, i: { fileIds: 
     await enqueue(tx, "order.auto-complete", { orderId: o.id }, { runAt: new Date(Date.now() + POLICY.designReviewDays * 86_400_000), dedupeKey: `finish:${o.id}:v${version}` });
     await notify(tx, o.userId, { title: `${designer.displayName} sent your design`, body: o.title, href: `/requests/${request.code}` });
     await sendEmail(tx, { kind: "design-delivered", to: o.email, orderId: o.id, dedupeKey: `design-delivered:${project.id}:${version}`, subject: `Your design is ready to check`, body: [`${designer.displayName} has sent version ${version} of ${o.title}.`, ...(i.note ? [i.note] : []), `Approve it, or ask for changes, by ${date(new Date(Date.now() + POLICY.designReviewDays * 86_400_000))}. After that it counts as approved.`], action: { label: "Check the design", url: requestLink(request) } });
+  });
+}
+
+/** A designer who cannot finish hands the project back, and the customer gets all their money back. */
+export async function giveUpProject(userId: string, code: string, reason: string): Promise<void> {
+  const why = reason.trim();
+  if (why.length < 10) throw new Refused("Please tell the customer why, in a sentence.");
+  const designer = await designerForUser(userId);
+  await db.transaction(async (tx) => {
+    const { o, project, request } = await projectOrder(tx, code);
+    if (!designer || project.designerId !== designer.id) throw new Refused("We could not find that project.", 404);
+    const next = await move(tx, o, "cancelled", { actor: "designer", userId, message: `${designer.displayName} can no longer do this, so ${money(o.totalCents)} is being refunded. They said: ${why}` });
+    await openRefund(tx, next, { amountCents: o.totalCents, reason: `Handed back by the designer: ${why}`, by: "system", approved: true });
+    await tx.update(Proj).set({ stage: "cancelled" }).where(eq(Proj.id, project.id));
+    await notify(tx, o.userId, { title: `${designer.displayName} can no longer do ${o.title}`, body: `${money(o.totalCents)} is being refunded. You can send the same brief to someone else.`, href: `/requests/${request.code}` });
+    await sendEmail(tx, {
+      kind: "design-handed-back", to: o.email, orderId: o.id, dedupeKey: `design-handed-back:${o.id}`, subject: `${designer.displayName} can no longer do ${o.title}`,
+      body: [`We are sorry. ${designer.displayName} has handed your project back, and we are refunding ${money(o.totalCents)} to the card you paid with.`, `They said: ${why}`, "Your brief and photos are saved. You can send them to another designer without writing anything again."],
+      action: { label: "Ask someone else", url: requestLink(request) },
+    });
   });
 }
 

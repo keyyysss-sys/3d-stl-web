@@ -24,7 +24,7 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
   const r = await getRequestFor({ ...viewer, staff: false }, code);
   const [[kind], files, invited, proposals, [project], threads] = await Promise.all([
     db.select({ name: schema.specialisations.name }).from(schema.specialisations).where(eq(schema.specialisations.id, r.specialisationId)),
-    db.select({ id: F.id, filename: F.filename, bytes: F.bytes, contentType: F.contentType }).from(schema.designRequestFiles).innerJoin(F, eq(F.id, schema.designRequestFiles.fileId)).where(eq(schema.designRequestFiles.requestId, r.id)),
+    db.select({ id: F.id, filename: F.filename, bytes: F.bytes, contentType: F.contentType }).from(schema.designRequestFiles).innerJoin(F, eq(F.id, schema.designRequestFiles.fileId)).where(eq(schema.designRequestFiles.requestId, r.id)).orderBy(asc(F.createdAt), asc(F.id)),
     db.select({ d: D, declinedAt: Inv.declinedAt, at: Inv.createdAt }).from(Inv).innerJoin(D, eq(D.id, Inv.designerId)).where(eq(Inv.requestId, r.id)).orderBy(asc(Inv.createdAt)),
     db.select().from(Prop).where(and(eq(Prop.requestId, r.id), inArray(Prop.status, ["submitted", "accepted"]))),
     db.select().from(Proj).where(eq(Proj.requestId, r.id)),
@@ -33,13 +33,14 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
   const { portfolio } = await detailsOf(invited.map((i) => i.d.id));
   const [order] = project ? await db.select().from(O).where(and(eq(O.projectId, project.id), eq(O.kind, "design"))).orderBy(desc(O.createdAt)).limit(1) : [];
   const live = order && order.status !== "awaiting_payment" && !(order.status === "cancelled" && !order.placedAt) ? order : null;
-  const [deliveries, prints, [review], [transfer], refunds, [payment]] = await Promise.all([
+  const [deliveries, prints, [review], [transfer], refunds, [payment], [ended]] = await Promise.all([
     project ? deliveriesOf(project.id) : [],
     project ? db.select({ code: O.code, status: O.status, at: O.placedAt }).from(O).innerJoin(schema.quotes, eq(schema.quotes.id, O.quoteId)).where(and(eq(schema.quotes.projectId, project.id), eq(O.kind, "print"))).orderBy(asc(O.createdAt)) : [],
     live ? db.select().from(schema.reviews).where(eq(schema.reviews.orderId, live.id)) : [],
     live ? db.select().from(schema.transfers).where(eq(schema.transfers.orderId, live.id)) : [],
     live ? db.select().from(schema.refunds).where(eq(schema.refunds.orderId, live.id)).orderBy(asc(schema.refunds.createdAt)) : [],
     live ? db.select().from(schema.payments).where(eq(schema.payments.checkoutId, live.checkoutId)).orderBy(desc(schema.payments.createdAt)).limit(1) : [],
+    project?.stage === "cancelled" && live ? db.select({ message: schema.orderEvents.message }).from(schema.orderEvents).where(and(eq(schema.orderEvents.orderId, live.id), eq(schema.orderEvents.toStatus, "cancelled"), eq(schema.orderEvents.customerVisible, true))).orderBy(desc(schema.orderEvents.createdAt)).limit(1) : [],
   ]);
   const agreed = project && live ? proposals.find((p) => p.id === project.proposalId) ?? null : null;
   const openProblem = refunds.some((x) => ["requested", "approved", "processing"].includes(x.status));
@@ -58,7 +59,7 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
       order: { code: live.code, status: live.status, paidAt: live.placedAt, completedAt: live.completedAt }, settledAt: transfer?.paidAt ?? null,
       autoApproveAt: project.stage === "delivered" && live.deliveredAt ? new Date(live.deliveredAt.getTime() + POLICY.designReviewDays * 86_400_000) : null,
       review: review ? { rating: review.rating, body: review.body } : null, openProblem, refunds: refunds.map((x) => ({ id: x.id, status: x.status, amountCents: x.amountCents, note: x.decisionNote })),
-      simulated: payment?.provider === "simulated",
+      simulated: payment?.provider === "simulated", ended: ended?.message ?? null,
     } : null,
     deliveries, prints,
   };
@@ -69,10 +70,17 @@ export type RequestView = Awaited<ReturnType<typeof requestView>>;
 export function designSteps(v: Pick<RequestView, "request" | "project" | "deliveries" | "prints" | "asked">): { label: string; at: Date | null; state: "done" | "now" | "next" }[] {
   const p = v.project, sent = v.deliveries.at(-1)?.at ?? null, printed = v.prints.find((x) => x.at)?.at ?? null;
   const settled = !!p && (["approved", "settled"].includes(p.stage) || p.order.status === "completed");
-  const happened: [string, Date | null, boolean][] = [
-    ["Brief sent", v.asked[0]?.at ?? null, v.asked.length > 0], ["Designer chosen", p?.hiredAt ?? null, !!p], ["Scope and price agreed", p?.order.paidAt ?? null, !!p], ["Designing", null, !!sent],
-    ["Files sent", sent, !!sent && p?.stage !== "changes_requested"], ["You approved", p?.approvedAt ?? null, !!p?.approvedAt], ["Designer paid", p?.settledAt ?? null, settled && !!p?.settledAt], ["Printed near you", printed, v.prints.some((x) => x.status === "completed" || x.status === "delivered")],
+  // What each step is called once it is done, and what it is called until then.
+  const path: [string, string, Date | null, boolean][] = [
+    ["Brief sent", "Send your brief", v.asked[0]?.at ?? null, v.asked.length > 0],
+    ["Designer chosen", "Choose a designer", p?.hiredAt ?? null, !!p],
+    ["Scope and price agreed", "Agree the price", p?.order.paidAt ?? null, !!p],
+    ["Designed", "Designing", null, !!sent],
+    ["Files sent", p?.stage === "changes_requested" ? "Making your changes" : "Get the files", sent, !!sent && p?.stage !== "changes_requested"],
+    ["You approved", "Check the files", p?.approvedAt ?? null, !!p?.approvedAt],
+    ["Designer paid", "Paying your designer", p?.settledAt ?? null, settled && !!p?.settledAt],
+    ["Printed near you", "Have it printed", printed, v.prints.some((x) => x.status === "completed" || x.status === "delivered")],
   ];
-  const at = happened.findIndex(([, , done]) => !done);
-  return happened.map(([label, when, done], i) => ({ label, at: done ? when : null, state: done && (at === -1 || i < at) ? "done" : i === at ? "now" : "next" }));
+  const at = path.findIndex(([, , , done]) => !done);
+  return path.map(([was, is, when, done], i) => { const past = done && (at === -1 || i < at); return { label: past ? was : is, at: past ? when : null, state: past ? "done" : i === at ? "now" : "next" }; });
 }

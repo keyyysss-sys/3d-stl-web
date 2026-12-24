@@ -1,7 +1,7 @@
 import { cx } from "@/lib/cx";
 
 /** A dimension line with stops at each end and its figure in the gap. */
-function Dim({ x1, y1, x2, y2, text, gap = 6 }: { x1: number; y1: number; x2: number; y2: number; text: string; gap?: number }) {
+export function Dim({ x1, y1, x2, y2, text, gap = 6 }: { x1: number; y1: number; x2: number; y2: number; text: string; gap?: number }) {
   const up = x1 === x2, mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
   return (
     <g>

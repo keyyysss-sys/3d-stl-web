@@ -17,3 +17,7 @@ export const POLICY = {
   /** Basket payments left open this long are closed. */
   checkoutMinutes: 60,
 } as const;
+
+/** Why a maker passes on a job. The customer never sees which one. */
+export const DECLINE_REASONS = ["Too busy right now", "Out of this material or colour", "Printer is out of action", "I do not think this will print well", "This should not be printed", "Something else"] as const;
+export const CARRIERS = ["Australia Post", "StarTrack", "Sendle", "Aramex", "CouriersPlease", "Other"] as const;

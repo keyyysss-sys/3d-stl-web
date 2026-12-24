@@ -1,19 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { CARRIERS, DECLINE_REASONS } from "@/config";
 import { acceptJob, declineJob, giveUpJob, handOverJob, postJob, readyJob, startJob } from "@/app/actions/making";
 import { Form, FormMessage, SelectField, Submit, TextArea, TextField } from "@/ui/form";
 
 const Id = ({ id }: { id: string }) => <input type="hidden" name="orderId" value={id} />;
-const REASONS = ["Too busy right now", "Out of this material or colour", "Printer is out of action", "I do not think this will print well", "Something else"];
-const CARRIERS = ["Australia Post", "StarTrack", "Sendle", "Aramex", "CouriersPlease", "Other"];
 
 export function Answer({ id }: { id: string }) {
   const [no, setNo] = useState(false);
   if (no) return (
     <Form action={declineJob} className="max-w-md">
       <Id id={id} />
-      <SelectField label="Why not this one?" name="reason" placeholder="Choose one" options={REASONS.map((v) => ({ value: v, label: v }))} hint="The customer does not see this. It helps us send you better jobs." />
+      <SelectField label="Why not this one?" name="reason" placeholder="Choose one" options={DECLINE_REASONS.map((v) => ({ value: v, label: v }))} hint="The customer does not see this. If you say it should not be printed, our team looks at it before anyone else is asked." />
       <div className="mt-4 flex flex-wrap items-center gap-5"><Submit look="plain" busy="Passing it on">Pass it on</Submit><button type="button" className="btn-quiet" onClick={() => setNo(false)}>Back</button></div>
     </Form>
   );

@@ -216,7 +216,7 @@ function Panel({ view, busy, error, ready, waiting, who, mode, place, change, lo
           ) : p && (
             <div className={cx("mt-5 transition-opacity", busy && "opacity-50")} aria-busy={busy}>
               <Docket lines={lines} totalCents={p.totalCents} foot={p.gstIncludedCents ? `Includes ${money(p.gstIncludedCents)} GST` : "This maker is not registered for GST"} />
-              {t && <p className="mt-4 text-sm"><b>{view.delivery === "collect" ? "Ready to collect" : "Posted"} by {dayLong(t.dispatchBy)}.</b>{t.arriveFrom && t.arriveTo && view.delivery === "ship" && <> Should arrive {dayRange(t.arriveFrom, t.arriveTo)}.</>} <span className="text-ash">Estimates, counted from today, skipping weekends and public holidays.</span></p>}
+              {t && <p className="mt-4 text-sm"><b>{view.delivery === "collect" ? "Ready to collect" : "Posted"} by {dayLong(t.dispatchBy)}.</b>{t.arriveFrom && t.arriveTo && view.delivery === "ship" && <> Should arrive {dayRange(t.arriveFrom, t.arriveTo)}.</>} <span className="text-ash">Estimates, counted from today. They skip public holidays and the days this maker is closed.</span></p>}
             </div>
           )}
           {ready && p && <Pay {...{ view, busy, who, mode, look }} />}

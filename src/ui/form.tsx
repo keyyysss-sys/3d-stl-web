@@ -52,7 +52,7 @@ export function FormMessage({ className }: { className?: string }) {
 
 export function Submit({ children, busy, look = "go", small, className, ...rest }: { children: ReactNode; busy?: string; look?: "go" | "plain" | "quiet" | "stop"; small?: boolean } & ComponentProps<"button">) {
   const { pending } = useForm();
-  return <button type="submit" aria-disabled={pending || undefined} className={cx("btn", `btn-${look}`, small && look !== "quiet" && "btn-sm", className)} {...rest}>{pending ? (busy ?? "One moment") : children}</button>;
+  return <button type="submit" aria-disabled={pending || undefined} className={cx(look === "quiet" ? "btn-quiet" : `btn btn-${look}`, small && look !== "quiet" && "btn-sm", className)} {...rest}>{pending ? (busy ?? "One moment") : children}</button>;
 }
 
 type Shared = { label: ReactNode; name: string; hint?: ReactNode; optional?: boolean; className?: string; hideLabel?: boolean };
@@ -87,7 +87,7 @@ export function TextField({ label, name, hint, optional, className, hideLabel, p
 }
 export const MoneyField = (p: Shared & { cents?: number | null } & Omit<ComponentProps<"input">, "name" | "prefix">) => {
   const { cents, ...rest } = p;
-  return <TextField inputMode="decimal" prefix="$" defaultValue={cents === null || cents === undefined ? "" : (cents / 100).toFixed(cents % 100 ? 2 : 0)} {...rest} />;
+  return <TextField inputMode="decimal" prefix="$" {...("value" in rest ? {} : { defaultValue: cents === null || cents === undefined ? "" : (cents / 100).toFixed(cents % 100 ? 2 : 0) })} {...rest} />;
 };
 export function TextArea({ label, name, hint, optional, className, hideLabel, ...input }: Shared & Omit<ComponentProps<"textarea">, "name">) {
   const { id, error, described } = useField(name, hint);

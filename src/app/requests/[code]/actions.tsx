@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { approve, hire, invite, requestChanges } from "@/app/actions/briefs";
+import { approve, askSomeoneElse, hire, invite, requestChanges } from "@/app/actions/briefs";
 import { printProject } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { count, moneyShort } from "@/lib/format";
@@ -13,7 +13,7 @@ import { Form, FormMessage, Submit, TextArea } from "@/ui/form";
 export type Option = { id: string; slug: string; name: string; headline: string; place: string; free: string; from: number; isDemo: boolean; ratingSum: number; ratingCount: number; fits: boolean; pictures: string[] };
 
 /** Tick the people you want to hear from. Those who do this kind of work come first. */
-export function ChooseDesigners({ code, options, room, kind }: { code: string; options: Option[]; room: number; kind: string }) {
+export function ChooseDesigners({ code, options, room, nobody }: { code: string; options: Option[]; room: number; /** The kind of work, when no designer lists it. */ nobody: string | null }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [all, setAll] = useState(!options.some((o) => o.fits));
   const shown = all ? options : options.filter((o) => o.fits);
@@ -42,7 +42,7 @@ export function ChooseDesigners({ code, options, room, kind }: { code: string; o
       {!all && options.length > shown.length && <button type="button" className="btn-quiet mt-1 text-sm" onClick={() => setAll(true)}>Show {count(options.length - shown.length, "designer")} who mostly do other work</button>}
       <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
         <Submit busy="Sending" disabled={!picked.length}>{picked.length ? `Send to ${count(picked.length, "designer")}` : "Send"}</Submit>
-        <p className="text-sm text-ash">{full ? `That is the most you can ask for one brief.` : `Pick up to ${room}. Three is usually enough to compare.`}{!options.some((o) => o.fits) && ` Nobody lists ${kind.toLowerCase()} yet, so this is everyone.`}</p>
+        <p className="text-sm text-ash">{full ? `That is the most you can ask for one brief.` : `Pick up to ${room}. Three is usually enough to compare.`}{nobody && ` Nobody lists ${nobody.toLowerCase()} yet, so this is everyone.`}</p>
       </div>
       <FormMessage />
     </Form>
@@ -80,4 +80,8 @@ export function Decide({ orderCode, files, left }: { orderCode: string; files: {
 
 export function PrintProject({ projectId, again }: { projectId: string; again: boolean }) {
   return <Form action={printProject} quiet><input type="hidden" name="projectId" value={projectId} /><Submit look={again ? "plain" : "go"} busy="Getting the price">{again ? "Print another" : "Print this design"}</Submit><FormMessage /></Form>;
+}
+
+export function AskSomeoneElse({ code }: { code: string }) {
+  return <Form action={askSomeoneElse} quiet><input type="hidden" name="code" value={code} /><Submit busy="Copying your brief">Ask someone else</Submit><FormMessage /></Form>;
 }

@@ -1,6 +1,6 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
-import { SENT_BACK } from "../../ui/words";
+import { SENT_BACK, SETUP_PAGE } from "../../ui/words";
 import { db, schema, type Tx } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
@@ -38,7 +38,7 @@ export async function reviewProvider(s: Staff, kind: "maker" | "designer", id: s
     const [p] = await tx.update(table).set({ status: d.approve ? "active" : "draft" }).where(and(eq(table.id, id), eq(table.status, "pending_review"))).returning({ userId: table.userId, name: table.displayName });
     if (!p) throw new Refused("This profile has already been reviewed.", 409);
     const who = await userEmail(tx, p.userId);
-    const page = kind === "maker" ? "/maker" : "/designer";
+    const page = d.approve ? (kind === "maker" ? "/maker" : "/designer") : SETUP_PAGE[kind];
     await audit(tx, s, `${kind}.${d.approve ? "approved" : "returned"}`, p.name, d.note);
     await notify(tx, p.userId, { title: d.approve ? "Your profile is live" : SENT_BACK, body: d.note, href: page });
     await sendEmail(tx, {

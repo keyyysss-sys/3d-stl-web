@@ -63,7 +63,11 @@ export async function removePortfolioItem(userId: string, id: string): Promise<v
 
 export async function submitDesigner(userId: string): Promise<void> {
   const d = await own(userId);
-  if (d.status === "draft") await db.update(D).set({ status: "pending_review" }).where(eq(D.id, d.id));
+  if (d.status !== "draft") return;
+  const { services, portfolio } = await detailsOf([d.id]);
+  if (!services.length) throw new Refused("Add at least one service first, so customers know what to ask you for.");
+  if (!portfolio.length) throw new Refused("Add at least one piece of work first. It is the first thing customers look at.");
+  await db.update(D).set({ status: "pending_review" }).where(eq(D.id, d.id));
 }
 export async function setDesignerPaused(userId: string, paused: boolean): Promise<void> {
   await db.update(D).set({ pausedAt: paused ? new Date() : null }).where(eq(D.id, (await own(userId)).id));

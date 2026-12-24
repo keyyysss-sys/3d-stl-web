@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { POLICY } from "../../config";
+import { DECLINE_REASONS, POLICY } from "../../config";
 import { day } from "../../lib/format";
 import { db, schema } from "../db";
 import { arrivalWindow, dispatchDay, type State } from "../delivery/calendar";
@@ -57,7 +57,6 @@ function shift(o: Order, dispatch: string) {
   return arrivalWindow(dispatch, { min: working(days(o.dispatchBy!, o.arriveFrom!)), max: working(days(o.dispatchBy!, o.arriveTo!)) }, o.shipTo!.state as State);
 }
 
-export const DECLINE_REASONS = ["Too busy right now", "Out of this material or colour", "Printer is out of action", "I do not think this will print well", "This should not be printed", "Something else"] as const;
 const UNSAFE = "This should not be printed" satisfies (typeof DECLINE_REASONS)[number];
 
 export async function declineOrder(userId: string, orderId: string, reason: string): Promise<void> {
@@ -96,7 +95,6 @@ const TRACKING: Record<string, (n: string) => string> = {
   "Australia Post": (n) => `https://auspost.com.au/mypost/track/#/details/${encodeURIComponent(n)}`,
   StarTrack: (n) => `https://startrack.com.au/track/details/${encodeURIComponent(n)}`,
 };
-export const CARRIERS = ["Australia Post", "StarTrack", "Sendle", "Aramex", "CouriersPlease", "Other"] as const;
 
 export async function markPosted(userId: string, orderId: string, i: { carrier: string; trackingNumber: string | null }): Promise<void> {
   await db.transaction(async (tx) => {

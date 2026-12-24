@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { POLICY } from "@/config";
 import { date, day, money, when } from "@/lib/format";
 import type { earnings } from "@/server/orders/maker-view";
 import { paymentMode } from "@/server/payments/driver";
@@ -48,7 +49,7 @@ export function Earnings({ e, page, back, again, job }: { e: Data; page: "maker"
         </div>
         <aside>
           <PayoutSetup e={e} page={page} back={back} again={again} />
-          <p className="mt-6 text-sm text-ash">You are paid when the customer says the job is right, or a few days after it should have arrived if they say nothing. If they report a problem, the money waits until it is settled.</p>
+          <p className="mt-6 text-sm text-ash">{page === "designer" ? `You are paid when the customer approves your files, or ${POLICY.designReviewDays} days after you send them if they say nothing.` : "You are paid when the customer says the job is right, or a few days after it should have arrived if they say nothing."} If they report a problem, the money waits until it is settled.</p>
         </aside>
       </div>
     </>

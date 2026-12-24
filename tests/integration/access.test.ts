@@ -3,6 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, db, schema } from "@/server/db";
 import { readableFile } from "@/server/files/access";
 import { checkUpload, claimVisitorWork, startUpload } from "@/server/files/service";
+import { addPortfolioItem, saveService, submitDesigner } from "@/server/people/designers";
 import { listMakers, savePrinter, saveMakerProfile, setPrinterStatus } from "@/server/people/makers";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
 import { findPrinters } from "@/server/matching/query";
@@ -10,7 +11,7 @@ import { listDesigns, submitDesign } from "@/server/catalogue/service";
 import { itemsFromTree } from "@/server/catalogue/nasa";
 import { syncSource } from "@/server/catalogue/sync";
 import { asciiStl, binaryStl, boxTris } from "../shapes";
-import { drain, maker, place, upload, user, visitor, wipe } from "./world";
+import { designer, drain, maker, place, upload, user, visitor, wipe } from "./world";
 
 afterAll(closeDb);
 beforeEach(wipe);
@@ -92,6 +93,18 @@ describe("maker privacy and rules", () => {
     await db.update(schema.printers).set({ verification: "rejected" });
     await savePrinter(m.user.id, m.printerId, mine);
     expect(await state()).toBe("pending");
+  });
+
+  it("takes a designer for checking only once customers would have something to look at", async () => {
+    const d = await designer("Priya Designs");
+    const status = async () => (await db.select().from(schema.designers))[0].status;
+    await db.update(schema.designers).set({ status: "draft" });
+    await expect(submitDesigner(d.user.id)).rejects.toThrow(/at least one service/);
+    await saveService(d.user.id, null, { title: "Replacement parts", description: "I measure and redraw broken plastic parts.", pricing: "fixed", priceCents: 9000, deliveryDays: 5 });
+    await expect(submitDesigner(d.user.id)).rejects.toThrow(/at least one piece of work/);
+    await addPortfolioItem(d.user.id, { title: "Dishwasher wheel", description: "", imageFileId: null, externalUrl: "https://example.test/wheel" });
+    await submitDesigner(d.user.id);
+    expect(await status()).toBe("pending_review");
   });
 
   it("does not offer a printer until staff have checked it, or while it is paused", async () => {

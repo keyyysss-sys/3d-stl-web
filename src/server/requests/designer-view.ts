@@ -5,7 +5,7 @@ import { Refused } from "../errors";
 import { hasOpenProblem } from "../orders/core";
 import { historyFor } from "../orders/history";
 import { firstName } from "../orders/maker-view";
-import type { Designer } from "../people/designers";
+import { detailsOf, type Designer } from "../people/designers";
 import { designerForUser, getRequestForDesigner } from "./service";
 import { deliveriesOf } from "./view";
 
@@ -49,7 +49,7 @@ export async function briefsWaiting(designerId: string): Promise<number> {
 }
 
 const filesOn = (requestId: string) => db.select({ id: F.id, filename: F.filename, bytes: F.bytes, contentType: F.contentType, meshId: schema.modelAnalyses.meshFileId, x: schema.modelAnalyses.sizeX, y: schema.modelAnalyses.sizeY, z: schema.modelAnalyses.sizeZ })
-  .from(RF).innerJoin(F, eq(F.id, RF.fileId)).leftJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, F.id)).where(eq(RF.requestId, requestId)).orderBy(asc(F.createdAt));
+  .from(RF).innerJoin(F, eq(F.id, RF.fileId)).leftJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, F.id)).where(eq(RF.requestId, requestId)).orderBy(asc(F.createdAt), asc(F.id));
 
 /** What the brief says, without the customer's email or full name. The brief form promises designers never get those. */
 const words = (r: typeof Req.$inferSelect, kind: string) => ({
@@ -106,4 +106,14 @@ export async function studioSetup(d: Designer | undefined, userId: string) {
     db.select().from(schema.payoutAccounts).where(eq(schema.payoutAccounts.userId, userId)),
   ]);
   return { profile: true, services: s.n, work: w.n, payouts: !!acct?.transfersActive };
+}
+
+/** What a designer can edit about themselves, in the shape the forms want. */
+export async function studioPage(d: Designer) {
+  const { specs, services, portfolio } = await detailsOf([d.id]);
+  return {
+    studio: { displayName: d.displayName, company: d.company, headline: d.headline, bio: d.bio, yearsExperience: d.yearsExperience, software: d.software, hourlyRateCents: d.hourlyRateCents, minimumProjectCents: d.minimumProjectCents, availability: d.availability, suburb: d.suburb, state: d.state, postcode: d.postcode, links: d.links, specialisationIds: specs.map((s) => s.id) },
+    services: services.map((s) => ({ id: s.id, title: s.title, description: s.description, pricing: s.pricing, priceCents: s.priceCents, deliveryDays: s.deliveryDays })),
+    work: portfolio.map((p) => ({ id: p.id, title: p.title, description: p.description, image: p.imagePath ?? (p.imageFileId ? `/api/files/${p.imageFileId}` : null), externalUrl: p.externalUrl })),
+  };
 }

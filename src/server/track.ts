@@ -2,7 +2,7 @@ import { describeError } from "../lib/describe-error";
 import { db, schema, type Conn } from "./db";
 
 export const EVENTS = ["landing", "search", "design_view", "print_design", "upload_start", "upload_done", "quote_priced", "quote_manual", "bag_add", "checkout_start", "paid", "brief_start", "brief_sent", "proposal_accepted", "sell_start", "sell_submitted"] as const;
-export const JOURNEYS = ["design", "upload", "brief", "sell", "none"] as const;
+export const JOURNEYS = ["design", "upload", "brief", "sell", "offer", "none"] as const;
 export type FunnelEvent = (typeof EVENTS)[number];
 export type Journey = (typeof JOURNEYS)[number];
 

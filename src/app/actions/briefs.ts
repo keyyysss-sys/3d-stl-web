@@ -4,8 +4,9 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { attempt, f, read, type State } from "@/server/action";
 import { clientIp, getViewer } from "@/server/auth/viewer";
+import { Refused } from "@/server/errors";
 import { limit } from "@/server/limits";
-import { acceptProposal, approveDesign, askForChanges, createRequest, inviteDesigners } from "@/server/requests/service";
+import { acceptProposal, approveDesign, askForChanges, copyRequest, createRequest, inviteDesigners } from "@/server/requests/service";
 import { track } from "@/server/track";
 
 export async function sendBrief(_: State, form: FormData): Promise<State> {
@@ -25,10 +26,9 @@ export async function sendBrief(_: State, form: FormData): Promise<State> {
 export async function invite(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { code: f.text("brief", 20), designerIds: f.ids() });
-    if (!i.designerIds.length) return "Tick at least one designer.";
+    if (!i.designerIds.length) throw new Refused("Tick at least one designer.");
     await inviteDesigners(await getViewer(), i.code, i.designerIds);
-    refresh();
-    return `Sent to ${i.designerIds.length} ${i.designerIds.length === 1 ? "designer" : "designers"}.`;
+    redirect(`/requests/${i.code}`);
   });
 }
 
@@ -56,5 +56,13 @@ export async function approve(_: State, form: FormData): Promise<State> {
     const i = read(form, { orderCode: f.text("project", 20), fileId: f.id("Choose which file to approve.") });
     await approveDesign(await getViewer(), i.orderCode, i.fileId);
     refresh();
+  });
+}
+
+/** The last project ended without a design. Same brief, new choice of designers. */
+export async function askSomeoneElse(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const r = await copyRequest(await getViewer(), read(form, { code: f.text("brief", 20) }).code);
+    redirect(`/requests/${r.code}?choose=1`);
   });
 }

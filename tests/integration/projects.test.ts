@@ -9,7 +9,8 @@ import { orderToken } from "@/server/orders/core";
 import { acceptOrder } from "@/server/orders/maker";
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
 import { createQuote, getQuote } from "@/server/quotes/service";
-import { acceptProposal, approveDesign, askForChanges, createRequest, deliverDesign, getRequestForDesigner, submitProposal, type NewRequest } from "@/server/requests/service";
+import { acceptProposal, approveDesign, askForChanges, copyRequest, createRequest, declineInvite, deliverDesign, getRequestForDesigner, giveUpProject, submitProposal, type NewRequest } from "@/server/requests/service";
+import { designerBrief, designerProject } from "@/server/requests/designer-view";
 import { leaveReview } from "@/server/reviews/service";
 import { binaryStl, boxTris, stepBox } from "../shapes";
 import { FakeStripe } from "./fake-stripe";
@@ -91,6 +92,75 @@ describe("getting something designed", () => {
     // The maker can now open the file they have to print. The designer who was not hired cannot.
     expect(await readableFile(as(m.user.id), v2.id)).not.toBeNull();
     expect(await readableFile(as(other.user.id), v2.id)).toBeNull();
+  });
+
+  it("shows designers a first name only, and closes the photos to the ones who were not hired", async () => {
+    const [a, b] = [await designer("Priya Designs"), await designer("Someone Else")];
+    const v = visitor(), as = (userId: string): Viewer => ({ userId, visitorId: null });
+    const photo = await upload(v, PNG, "broken gear.png", "photo");
+    const r = await createRequest(v, brief({ fileIds: [photo.id], designerIds: [a.id, b.id] }));
+    const quote = { priceCents: 9000, deliveryDays: 4, scope: "Measure from photos and model the gear.", revisions: 1 };
+    await submitProposal(a.user.id, r.code, quote);
+    await submitProposal(b.user.id, r.code, quote);
+    expect(await readableFile(as(b.user.id), photo.id)).not.toBeNull();
+
+    const [first] = await db.select().from(schema.proposals).where(eq(schema.proposals.designerId, a.id));
+    await acceptProposal(v, r.code, first.id);
+    const [o] = await orders();
+    await pay(stripe, o.checkoutId);
+    await drain();
+    expect(await readableFile(as(a.user.id), photo.id)).not.toBeNull();
+    expect(await readableFile(as(b.user.id), photo.id)).toBeNull();
+    expect((await designerBrief(b.user.id, r.code)).state).toBe("closed");
+
+    // Neither page a designer opens carries the customer's email or surname.
+    const seen = JSON.stringify([await designerBrief(a.user.id, r.code), await designerProject(a.user.id, o.code)]);
+    expect(seen).toContain("Sam");
+    expect(seen).not.toMatch(/sam@example|Nguyen/);
+    await expect(designerProject(b.user.id, o.code)).rejects.toThrow(/could not find/);
+  });
+
+  it("holds a quote still while the customer is paying for it, and lets it change if they walk away", async () => {
+    const d = await designer("Priya Designs");
+    const v = visitor();
+    const r = await createRequest(v, brief({ designerIds: [d.id] }));
+    const quote = { priceCents: 9000, deliveryDays: 4, scope: "Measure from photos and model the gear.", revisions: 1 };
+    await submitProposal(d.user.id, r.code, quote);
+    await acceptProposal(v, r.code, (await db.select().from(schema.proposals))[0].id);
+    await expect(submitProposal(d.user.id, r.code, { ...quote, priceCents: 12000 })).rejects.toThrow(/paying for it now/);
+    await expect(declineInvite(d.user.id, r.code)).rejects.toThrow(/paying for it now/);
+
+    await db.update(schema.checkouts).set({ expiresAt: new Date(Date.now() - 1000) });
+    await submitProposal(d.user.id, r.code, { ...quote, priceCents: 12000 });
+    const live = (await designerBrief(d.user.id, r.code)).quote;
+    expect(live?.priceCents).toBe(12000);
+    // Passing on the brief takes the quote back with it.
+    await declineInvite(d.user.id, r.code);
+    expect((await db.select().from(schema.proposals)).map((p) => p.status)).toEqual(["withdrawn", "withdrawn"]);
+  });
+
+  it("refunds everything when a designer hands a project back, and keeps the brief to send again", async () => {
+    const [d, next] = [await designer("Priya Designs"), await designer("Someone Else")];
+    const v = visitor();
+    const photo = await upload(v, PNG, "broken gear.png", "photo");
+    const r = await createRequest(v, brief({ fileIds: [photo.id], designerIds: [d.id] }));
+    await submitProposal(d.user.id, r.code, { priceCents: 9000, deliveryDays: 4, scope: "Measure from photos and model the gear.", revisions: 1 });
+    await acceptProposal(v, r.code, (await db.select().from(schema.proposals))[0].id);
+    const [o] = await orders();
+    await pay(stripe, o.checkoutId);
+    await drain();
+    await expect(copyRequest(v, r.code)).rejects.toThrow(/still in use/);
+    await expect(giveUpProject(next.user.id, o.code, "Not mine to give up.")).rejects.toThrow(/could not find/);
+    await giveUpProject(d.user.id, o.code, "I am in hospital for a few weeks.");
+    await drain();
+    expect((await orders())[0].status).toBe("refunded");
+    expect((await db.select().from(schema.refunds))[0]).toMatchObject({ amountCents: 9000, status: "succeeded" });
+    expect(await db.select().from(schema.transfers)).toHaveLength(0);
+
+    const again = await copyRequest(v, r.code);
+    expect(again).toMatchObject({ title: r.title, description: r.description, status: "open" });
+    expect(again.code).not.toBe(r.code);
+    expect((await db.select().from(schema.designRequestFiles).where(eq(schema.designRequestFiles.requestId, again.id))).map((f) => f.fileId)).toEqual([photo.id]);
   });
 
   it("will not print a design that has not been approved", async () => {

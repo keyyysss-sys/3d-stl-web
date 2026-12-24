@@ -10,7 +10,7 @@ export type EmailKind =
   | "order-paid" | "maker-new-order" | "order-accepted" | "order-reassigned" | "order-waitlisted" | "order-needs-decision"
   | "order-printing" | "order-dispatched" | "order-ready" | "order-delivered" | "order-cancelled" | "maker-order-withdrawn"
   | "refund-requested" | "refund-decided" | "refund-paid" | "review-invite" | "payout-sent" | "payout-blocked" | "payout-failed"
-  | "request-received" | "designer-invited" | "quote-received" | "quote-accepted" | "design-delivered" | "design-changes" | "design-approved"
+  | "request-received" | "designer-invited" | "quote-received" | "quote-accepted" | "design-delivered" | "design-changes" | "design-approved" | "design-handed-back"
   | "manual-quote-asked" | "manual-quote-answered" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder";
 
 /** Emails whose link is as good as a password. */

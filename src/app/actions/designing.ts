@@ -9,7 +9,7 @@ import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
 import { limit } from "@/server/limits";
 import { addPortfolioItem, removePortfolioItem, removeService, saveDesignerProfile, saveService, setDesignerPaused, submitDesigner } from "@/server/people/designers";
-import { declineInvite, deliverDesign, submitProposal } from "@/server/requests/service";
+import { declineInvite, deliverDesign, giveUpProject, submitProposal } from "@/server/requests/service";
 import { track } from "@/server/track";
 
 const act = (fn: (userId: string, form: FormData) => Promise<string | void>) => async (_: State, form: FormData): Promise<State> =>
@@ -22,9 +22,9 @@ const act = (fn: (userId: string, form: FormData) => Promise<string | void>) => 
 
 const profile = act(async (userId, form) => {
   const { place, software, link1, link2, link3, bio, ...i } = read(form, {
-    displayName: f.text("the name customers will see", 60, 3), company: f.maybe(80), headline: f.text("one line about what you do", 100, 10), bio: f.maybe(2000), yearsExperience: f.whole("years", 0, 60), software: f.maybe(200),
+    displayName: f.text("the name customers will see", 60, 3), company: f.maybe(80), headline: f.text("one line about what you do", 100, 10), bio: f.maybe(2000), yearsExperience: f.whole("how many years", 0, 60), software: f.maybe(200),
     hourlyRateCents: f.maybeDollars("an hourly rate", 1000), minimumProjectCents: f.dollars("your smallest project", 10, 50_000), availability: f.pick(["now", "two_weeks", "booked"]), place: f.text("your suburb", 80, 2),
-    link1: f.maybe(300), link2: f.maybe(300), link3: f.maybe(300), specialisationIds: f.list(12),
+    link1: f.maybe(300), link2: f.maybe(300), link3: f.maybe(300), specialisationIds: f.list(12).min(1, "Choose at least one kind of work."),
   });
   const [p] = await searchPlaces(place, 1);
   if (!p) throw new Refused("We could not find that suburb. Choose one from the list as you type.");
@@ -33,12 +33,12 @@ const profile = act(async (userId, form) => {
 });
 export async function saveProfile(s: State, form: FormData) {
   const r = await profile(s, form);
-  if (!r.error && form.get("setup")) redirect("/designer?started=1");
+  if (!r.error && form.get("setup")) redirect("/offer-design/start");
   return r;
 }
 
 const service = act(async (userId, form) => {
-  const { id, priceCents, ...i } = read(form, { id: f.maybeId(), title: f.text("a title", 80, 5), description: f.text("a description", 600, 15), pricing: f.pick(["fixed", "hourly"]), priceCents: f.dollars("a price", 10, 50_000), deliveryDays: f.whole("days", 1, 180) });
+  const { id, priceCents, ...i } = read(form, { id: f.maybeId(), title: f.text("a title", 80, 5), description: f.text("a description", 600, 15), pricing: f.pick(["fixed", "hourly"]), priceCents: f.dollars("a price", 10, 50_000), deliveryDays: f.whole("how many days", 1, 180) });
   await saveService(userId, id, { ...i, priceCents });
   return "Service saved.";
 });
@@ -54,7 +54,7 @@ const submit = act(async (userId) => {
   // Everything about a job goes to this address, so it has to be one they can read.
   if (!v.user?.emailVerified) throw new Refused("Confirm your email address first. Open the link we emailed you, then come back and press this again.");
   await submitDesigner(userId);
-  await track(v.visitorId, "sell_submitted", "sell");
+  await track(v.visitorId, "sell_submitted", "offer");
   return "Sent. We look at every new designer by hand, and will email you when you are live.";
 });
 const pause = act(async (userId, form) => {
@@ -63,15 +63,20 @@ const pause = act(async (userId, form) => {
   return paused ? "You are paused. Your profile is hidden and no new briefs will arrive." : "You are taking briefs again.";
 });
 const propose = act(async (userId, form) => {
-  const { code, ...i } = read(form, { code: f.text("brief", 20), priceCents: f.dollars("a price", 10, 50_000), deliveryDays: f.whole("days", 1, 365), revisions: f.whole("rounds of changes", 0, 20), scope: f.text("what is included", 4000, 30) });
+  const { code, ...i } = read(form, { code: f.text("brief", 20), priceCents: f.dollars("a price", 10, 50_000), deliveryDays: f.whole("how many days", 1, 365), revisions: f.whole("how many rounds of changes", 0, 20), scope: f.text("what is included", 4000, 30) });
   await submitProposal(userId, code, i);
   return "Quote sent. We will tell you as soon as they decide.";
 });
-const pass = act(async (userId, form) => { await declineInvite(userId, read(form, { code: f.text("brief", 20) }).code); });
+const pass = act(async (userId, form) => { await declineInvite(userId, read(form, { code: f.text("brief", 20) }).code, form.get("undo") === "1"); });
 const deliver = act(async (userId, form) => {
   const i = read(form, { code: f.text("project", 20), fileIds: f.ids(), note: f.maybe(2000) });
   await deliverDesign(userId, i.code, { fileIds: i.fileIds, note: i.note ?? "" });
   return "Sent. The customer has been told it is ready to check.";
+});
+
+const giveUp = act(async (userId, form) => {
+  const i = read(form, { code: f.text("project", 20), reason: f.text("what happened", 600, 10) });
+  await giveUpProject(userId, i.code, i.reason);
 });
 
 export async function addService(s: State, form: FormData) { return service(s, form); }
@@ -83,6 +88,7 @@ export async function pauseDesigner(s: State, form: FormData) { return pause(s, 
 export async function sendProposal(s: State, form: FormData) { return propose(s, form); }
 export async function passOnBrief(s: State, form: FormData) { return pass(s, form); }
 export async function deliverFiles(s: State, form: FormData) { return deliver(s, form); }
+export async function handBack(s: State, form: FormData) { return giveUp(s, form); }
 
 /** Creators list their own designs. Staff look at each one before it is public. */
 export async function listDesign(_: State, form: FormData): Promise<State> {

@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
+import { POLICY } from "../../config";
 import { db, schema, type Conn } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { describeError } from "../../lib/describe-error";
@@ -130,6 +131,7 @@ export async function settleRefund(providerRefundId: string, status: "succeeded"
     const full = total >= o.totalCents;
     if (full) o = await move(tx, o, "refunded", { actor: "system", message: `${money(r.amountCents)} refunded to your card.` });
     else await logEvent(tx, o.id, { actor: "system", message: `${money(r.amountCents)} refunded to your card.` });
+    if (full && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
     await clawBack(tx, o, r.id, r.amountCents, full);
     await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });
     await sendEmail(tx, {
@@ -214,7 +216,7 @@ export async function autoComplete(orderId: string): Promise<void> {
     let o = await lockOrder(tx, orderId);
     if (!["dispatched", "delivered"].includes(o.status) || (await hasOpenProblem(tx, orderId))) return;
     if (o.status === "dispatched") o = await move(tx, o, "delivered", { actor: "system", message: "The delivery window has passed, so we have marked this as delivered." }, { deliveredAt: new Date() });
-    await finishOrder(tx, o, { actor: "system", message: `No problems were reported, so this order is finished.` });
+    await finishOrder(tx, o, { actor: "system", message: o.kind === "design" ? `Nobody asked for changes within ${POLICY.designReviewDays} days, so the design counts as approved.` : "No problems were reported, so this order is finished." });
     if (o.kind === "design") {
       // Silence counts as approval of the newest printable file.
       const sent = await tx.select({ id: schema.files.id, name: schema.files.filename }).from(schema.projectDeliveries).innerJoin(schema.files, eq(schema.files.id, schema.projectDeliveries.fileId)).where(eq(schema.projectDeliveries.projectId, o.projectId!)).orderBy(desc(schema.projectDeliveries.version));
