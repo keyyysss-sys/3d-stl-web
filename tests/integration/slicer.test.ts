@@ -20,6 +20,14 @@ function crashesOn(pattern: string) {
   process.env.ORCA_BIN = bin;
   resetEnvForTests();
 }
+/** Runs the real slicer, then wipes the weight from its answer, which is what it writes itself for a speck of plastic. */
+function weighsNothing() {
+  const bin = join(mkdtempSync(join(tmpdir(), "slicer-")), "orca");
+  writeFileSync(bin, `#!/bin/sh\n${real} "$@"; c=$?\nfor a in "$@"; do [ "$b" = --outputdir ] && out="$a"; b="$a"; done\nsed -i 's/^; filament used .g. = .*/; filament used [g] = 0.00/' "$out"/*.gcode\nexit $c\n`);
+  chmodSync(bin, 0o755);
+  process.env.ORCA_BIN = bin;
+  resetEnvForTests();
+}
 afterEach(() => {
   delete process.env.ORCA_BIN;
   resetEnvForTests();
@@ -50,6 +58,20 @@ describe("when the slicer crashes", () => {
     const [s] = await db.select().from(schema.slices);
     expect(s.status).toBe("failed");
     expect(s.error).toContain("SIGSEGV");
+    expect((await getQuote(v, id)).status).toBe("needs_manual");
+  });
+});
+
+describe("when the slicer answers without usable figures", () => {
+  it("believes it the first time, and asks people instead of guessing", async () => {
+    weighsNothing();
+    const { v, id } = await quoteFor("speck.stl");
+    await drain();
+    const [s] = await db.select().from(schema.slices);
+    expect(s).toMatchObject({ status: "failed", printSeconds: null, filamentGrams: null });
+    expect(s.error).toContain("missing its time or material");
+    const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.kind, "slice.run"));
+    expect(job).toMatchObject({ status: "done", attempts: 1 });
     expect((await getQuote(v, id)).status).toBe("needs_manual");
   });
 });

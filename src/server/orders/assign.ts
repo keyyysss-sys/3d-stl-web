@@ -5,7 +5,7 @@ import { db, schema, type Conn } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { enqueue } from "../jobs/queue";
-import { findPrinters, type Candidate } from "../matching/query";
+import { anySize, findPrinters, type Candidate } from "../matching/query";
 import { offerFrom, ratesFor, sizeOf, sliceFor, type Quote } from "../quotes/service";
 import type { State } from "../delivery/calendar";
 import { liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Assignment, type Order } from "./core";
@@ -46,7 +46,7 @@ export async function offerOrder(orderId: string): Promise<"offered" | "waiting"
   // A price typed in by one maker is that maker's promise. It cannot be handed to somebody else.
   if (q.basis === "manual") {
     if (past.length) return endOfTheLine(order, 1);
-    const [c] = await findPrinters({ need: { size: [1, 1, 1], materialId: q.materialId, autoOrient: true }, printerId: q.printerId!, method: order.delivery, from: pointOf(order), ignoreCapacity: true, limit: 1 });
+    const [c] = await findPrinters({ need: anySize(q.materialId), printerId: q.printerId!, method: order.delivery, from: pointOf(order), ignoreCapacity: true, limit: 1 });
     if (!c) return endOfTheLine(order, 0);
     return makeOffer(order, q, c, { sliceId: null, earningsCents: order.price.earningsCents, attempt: 1 });
   }

@@ -77,7 +77,7 @@ export async function runOrca(input: SliceInput): Promise<SliceOutput> {
     if (plates.length !== 1) throw new SliceRejected("The part does not fit on one build plate.");
     const gcode = await readFile(join(out, plates[0]), "utf8");
     return {
-      ...summariseGcode(gcode),
+      ...figures(gcode),
       settings,
       warnings: (result.sliced_plates ?? []).map((p) => p.warning_message ?? "").filter(Boolean),
       gcode,
@@ -86,6 +86,11 @@ export async function runOrca(input: SliceInput): Promise<SliceOutput> {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** A part with almost nothing in it prints in no time and weighs nothing, as far as the slicer can say. Asking again gives the same answer. */
+function figures(gcode: string): GcodeSummary {
+  try { return summariseGcode(gcode); } catch (e) { throw new SliceRejected((e as Error).message); }
 }
 
 function run(bin: string, args: string[], cwd: string, childEnv: Record<string, string>, timeoutMs: number) {

@@ -15,7 +15,7 @@ async function Said({ params }: { params: PageProps<"/upload">["searchParams"] }
 const NOTES: [string, string][] = [
   ["We measure it", "Size, volume, and whether the surface is closed. If something is wrong we tell you what."],
   ["A slicer prices it", "OrcaSlicer prepares your part for the exact printer that will make it. The time and plastic in your price come from that run, not from a rule of thumb."],
-  ["It stays private", "Only you, and the maker who accepts your order, can open your file. Nobody else can see it or find it."],
+  ["It is not published", "Your file never appears on the site. You can open it, and so can a maker we offer the job to or ask for a price, and our staff when something needs checking."],
 ];
 
 export default function Page({ searchParams }: PageProps<"/upload">) {
@@ -29,7 +29,7 @@ export default function Page({ searchParams }: PageProps<"/upload">) {
           {NOTES.map(([t, d]) => <div key={t} className="border-t-[3px] border-ink pt-4"><dt className="text-lg font-extrabold tracking-tight">{t}</dt><dd className="mt-2 font-text text-[1.0625rem] leading-relaxed">{d}</dd></div>)}
         </dl>
         <div className="mt-14 flex flex-wrap items-baseline gap-x-8 gap-y-3 border-t-2 border-ink pt-6">
-          <p className="text-lg font-bold">No file yet?</p>
+          <p className="text-lg font-bold max-sm:w-full">No file yet?</p>
           <Link href="/designs" className="link">Choose a ready-made design</Link><Link href="/brief" className="link">Have something designed</Link><Link href="/brief/fix" className="link">Have a broken part remade</Link><Link href="/prohibited" className="link">What we will not print</Link>
         </div>
       </div>

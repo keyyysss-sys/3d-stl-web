@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build && node scripts/pack.mjs",
+    "start": "NODE_ENV=production node .next/standalone/server.js",
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
+    "e2e": "tsx e2e/prepare.ts && playwright test",
     "db:seed": "tsx scripts/seed-reference.ts",
     "worker": "tsx worker/index.ts",
     "build:worker": "esbuild worker/index.ts worker/analyse-child.ts --bundle --platform=node --format=esm --packages=external --outdir=dist --log-level=warning",
@@ -40,6 +41,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^22.20.8",

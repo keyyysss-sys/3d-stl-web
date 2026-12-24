@@ -54,7 +54,7 @@ const printer = act(async (userId, form) => {
 });
 export async function savePrinterForm(s: State, form: FormData) {
   const r = await printer(s, form);
-  if (!r.error && !form.get("printerId")) redirect(form.get("setup") ? "/sell/start" : "/maker/printers?added=1");
+  if (!r.error && !form.get("printerId")) redirect(form.get("setup") ? "/sell/start?step=printers" : "/maker/printers?added=1");
   return r;
 }
 

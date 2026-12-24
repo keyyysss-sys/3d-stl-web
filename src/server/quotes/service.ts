@@ -10,7 +10,7 @@ import { env } from "../env";
 import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
 import { fits } from "../matching/eligibility";
-import { findPrinters, type Candidate } from "../matching/query";
+import { anySize, findPrinters, type Candidate } from "../matching/query";
 import { originalOf, resizedCopy, UNITS, type Unit } from "../mesh/resize";
 import { ensureSlice, type Slice } from "../slicing/service";
 import { journeyOf, track } from "../track";
@@ -76,6 +76,12 @@ export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch)
   const q = await getQuote(viewer, id);
   if (q.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
   const { destination: d, ...rest } = patch;
+  // Colour is the one thing that can change without asking again, as long as this maker has it on the shelf.
+  if (q.basis === "manual" && rest.colour && Object.keys(patch).length === 1) {
+    const [c] = await findPrinters({ need: anySize(q.materialId), printerId: q.printerId!, ignoreCapacity: true, limit: 1 });
+    if (!c?.colours.some((x) => x.name === rest.colour)) throw new Refused("This maker does not have that colour.", 409);
+    return (await db.update(Q).set({ colour: rest.colour }).where(and(eq(Q.id, id), ne(Q.status, "ordered"))).returning())[0] ?? q;
+  }
   // A price a maker worked out by hand was for the job as it stood. Change the job and they have to be asked again.
   if (d || JOB.some((k) => rest[k] !== undefined && rest[k] !== q[k])) await db.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id));
   await db.update(Q).set({
@@ -148,7 +154,8 @@ export const PROBLEMS = {
   unreadable: "We could not read this file.",
   blocked: "This model needs a person to look at it before anyone can price it.",
   noPrinter: "No available printer can make this part in that material right now.",
-  noShipping: "None of the makers who can print this can post a parcel of this size.",
+  noCollection: "None of the makers who can print this offer collection right now.",
+  noShipping: "None of the makers who can print this can post it to you right now.",
   notSliced: "The slicer could not prepare this part on that printer.",
 } as const;
 
@@ -185,7 +192,10 @@ async function evaluate(q: Quote): Promise<Outcome> {
   const search = { need: { size, materialId: q.materialId, autoOrient: q.autoOrient }, method: q.delivery, from: dest, excludeUserId: q.userId };
   const chosen = q.printerPinned && q.printerId ? (await findPrinters({ ...search, printerId: q.printerId, limit: 1 }))[0] : undefined;
   const nearest = chosen ? [chosen] : await findPrinters({ ...search, limit: 5 });
-  if (!nearest.length) return { status: "needs_manual", problem: PROBLEMS.noPrinter, printerId: null, printerPinned: false };
+  if (!nearest.length) {
+    const [other] = await findPrinters({ ...search, method: q.delivery === "ship" ? "collect" : "ship", limit: 1 });
+    return { status: "needs_manual", problem: !other ? PROBLEMS.noPrinter : q.delivery === "ship" ? PROBLEMS.noShipping : PROBLEMS.noCollection, printerId: null, printerPinned: false };
+  }
 
   const rates = await ratesFor(nearest.map((c) => c.makerId));
   const [design] = q.designId && !q.colour ? await db.select({ shown: schema.designs.shownColour }).from(schema.designs).where(eq(schema.designs.id, q.designId)) : [];

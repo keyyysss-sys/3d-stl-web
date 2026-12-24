@@ -40,7 +40,7 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
             <p className="mt-5 max-w-md text-lg text-[#d9dcde]">{everyone.length ? `${count(everyone.length, "maker")} taking orders. When you price something, the nearest one who can make it is chosen for you, and you can switch.` : "Nobody is taking orders yet."}</p>
             <div className="mt-8 max-w-md [&_.btn-plain]:border-paper [&_label]:text-paper [&_p]:text-[#d9dcde] [&_button.link]:text-paper"><PlaceForm place={place} label={place ? "Change suburb" : "Your suburb or postcode"} /></div>
           </div>
-          <MakerMap dark className="-mb-10 w-full max-w-2xl justify-self-center lg:my-6" pins={list.filter((m) => m.publicLat !== null).map((m, i) => ({ id: m.id, label: `${m.displayName}, ${m.suburb}`, lat: m.publicLat!, lng: m.publicLng!, near: !!place && i === 0 }))} you={place && { ...place, label: place.suburb }} />
+          <MakerMap dark className="mb-8 w-full max-w-2xl justify-self-center lg:my-6" pins={list.filter((m) => m.publicLat !== null).map((m, i) => ({ id: m.id, label: `${m.displayName}, ${m.suburb}`, lat: m.publicLat!, lng: m.publicLng!, near: !!place && i === 0 }))} you={place && { ...place, label: place.suburb }} />
         </div>
       </section>
       <div className="wrap pb-24">

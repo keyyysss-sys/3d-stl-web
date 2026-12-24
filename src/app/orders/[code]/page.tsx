@@ -40,7 +40,8 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
   const o = v.order, fresh = one((await searchParams).new) === "1", busy = !["completed", "cancelled", "refunded"].includes(o.status);
   return (
     <div className="wrap pb-20">
-      {busy && <KeepFresh />}
+      {/* Choosing the first maker takes a second or two, so look again soon until there is a name to show. */}
+      {busy && <KeepFresh seconds={o.status === "finding_maker" && !v.asked ? 3 : 20} />}
       <Seen path={`/orders/${o.code}`} />
       <header className="pt-8 pb-6 md:pt-12">
         <p className="figures text-sm text-ash">Order {o.code}{o.placedAt && <>, placed {when(o.placedAt)}</>}</p>

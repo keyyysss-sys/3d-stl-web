@@ -55,6 +55,9 @@ export type Search = {
   ignoreCapacity?: boolean;
 };
 
+/** When a person prices the part, its size is theirs to judge: they may print it in pieces. Only the plastic has to match. */
+export const anySize = (materialId: string): Need => ({ size: [1, 1, 1], materialId, autoOrient: true });
+
 const facts = (r: Row): PrinterFacts => ({
   usable: [Number(r.usable_x), Number(r.usable_y), Number(r.usable_z)], support: r.support, requirement: r.requirement,
   nozzleHardened: r.nozzle_hardened as boolean, hasEnclosure: r.has_enclosure as boolean, hasFiltration: r.has_filtration as boolean, stocked: r.in_stock === true,

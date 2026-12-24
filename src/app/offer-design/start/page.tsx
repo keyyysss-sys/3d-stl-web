@@ -55,6 +55,8 @@ async function Setup({ searchParams }: PageProps<"/offer-design/start">) {
   const next = all.find((x) => !x.done && (x.id !== "payouts" || pay))?.id ?? "check";
   const asked = all.find((x) => x.id === one(q.step) && x.open)?.id;
   const at: StepId = d?.status === "pending_review" ? "check" : asked ?? (one(q.back) || one(q.again) ? (s.payouts ? next : "payouts") : next);
+  // People often add a second service or picture, so once one of these steps is open it stays open until they go on.
+  if (!asked && (at === "services" || at === "work")) redirect(`/offer-design/start?step=${at}`);
   const changes = d?.status === "draft" ? await askedToChange(v.user.id, "designer") : null;
   const page = d ? await studioPage(d) : null, after = (id: StepId) => all[all.findIndex((x) => x.id === id) + (id === "work" && !pay ? 2 : 1)].id;
 

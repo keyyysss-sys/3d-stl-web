@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { quoteUpload } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { fileSize } from "@/lib/format";
@@ -9,6 +9,20 @@ import { useForm } from "./form";
 import { uploadFile, UploadError, type Purpose, type Uploaded } from "./upload";
 
 export const MODEL_TYPES = ".stl,.3mf,.obj,.step,.stp";
+
+/** A file picker that also notices a file chosen before the page's scripts had loaded, which happens on a slow phone. */
+function Picker({ take, ...rest }: { take: (files: File[]) => void } & Omit<ComponentProps<"input">, "type" | "onChange">) {
+  const box = useRef<HTMLInputElement>(null);
+  const latest = useRef(take);
+  useEffect(() => { latest.current = take; });
+  const go = (el: HTMLInputElement | null) => {
+    const files = [...(el?.files ?? [])];
+    if (el) el.value = "";
+    if (files.length) latest.current(files);
+  };
+  useEffect(() => go(box.current), []);
+  return <input ref={box} type="file" className="sr-only" {...rest} onChange={(e) => go(e.target)} />;
+}
 
 /** Upload a model, then go straight to its price. Shared by the homepage, the header and the upload page. */
 export function useModelUpload(wanted?: { printerId: string; slug: string }) {
@@ -50,7 +64,7 @@ export function UploadButton({ children, className, idleOnly, with: wanted }: { 
   return (
     <>
       <label htmlFor={id} className={cx(className, "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-ink", busy && "pointer-events-none")}>
-        <input id={id} type="file" accept={MODEL_TYPES} className="sr-only" disabled={busy} onChange={(e) => { send(e.target.files?.[0]); e.target.value = ""; }} />
+        <Picker id={id} accept={MODEL_TYPES} disabled={busy} take={([f]) => send(f)} />
         {children}
       </label>
       {state.step === "idle" ? idleOnly : <div className="pb-4"><UploadState state={state} /></div>}
@@ -107,10 +121,10 @@ export function ModelDrop({ children }: { children?: ReactNode }) {
       <div className="w-full max-w-md">
         {busy ? <UploadState state={state} /> : (
           <>
-            <p className="text-2xl font-extrabold tracking-tight">Drop your 3D file here</p>
+            <p className="text-2xl font-extrabold tracking-tight"><span className="pointer-coarse:hidden">Drop your 3D file here</span><span className="hidden pointer-coarse:inline">Send your 3D file</span></p>
             <p className="mt-2 text-ash">STL, 3MF, OBJ or STEP, up to 150 MB</p>
             <label htmlFor={id} className="btn btn-go mt-6 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-ink">
-              <input id={id} type="file" accept={MODEL_TYPES} className="sr-only" onChange={(e) => { send(e.target.files?.[0]); e.target.value = ""; }} />
+              <Picker id={id} accept={MODEL_TYPES} take={([f]) => send(f)} />
               Choose a file
             </label>
             {state.step === "failed" && <div className="mt-5"><UploadState state={state} /></div>}
@@ -132,9 +146,9 @@ export function FilesField({ name = "fileIds", label, hint, purpose, accept, max
   const told = useRef(onChange);
   useEffect(() => { told.current = onChange; });
   useEffect(() => told.current?.(done), [done]);
-  const add = async (list: FileList | null) => {
+  const add = async (list: File[]) => {
     setError("");
-    const files = [...(list ?? [])].slice(0, one ? 1 : Math.max(0, max - done.length));
+    const files = list.slice(0, one ? 1 : Math.max(0, max - done.length));
     await Promise.all(files.map(async (f) => {
       const key = `${f.name}:${f.size}`;
       setBusy((b) => ({ ...b, [key]: 0 }));
@@ -149,7 +163,7 @@ export function FilesField({ name = "fileIds", label, hint, purpose, accept, max
   };
   const images = purpose === "photo" || purpose === "portfolio";
   return (
-    <div className={className} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files); }}>
+    <div className={className} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add([...e.dataTransfer.files]); }}>
       <p className="mb-1.5 text-sm font-bold" id={`${id}-l`}>{label}{optional && <span className="font-normal text-ash"> (optional)</span>}</p>
       {hint && <p className="-mt-0.5 mb-2 text-sm text-ash">{hint}</p>}
       <div className="flex flex-wrap items-stretch gap-3">
@@ -161,15 +175,15 @@ export function FilesField({ name = "fileIds", label, hint, purpose, accept, max
             <button type="button" onClick={() => setDone((d) => d.filter((x) => x.id !== f.id))} className={cx("grid size-8 place-items-center rounded-control bg-ink text-lg leading-none text-paper", images && "absolute top-1.5 right-1.5")} aria-label={`Remove ${f.filename}`}>×</button>
           </div>
         ))}
-        {Object.entries(busy).map(([k, p]) => <div key={k} role="status" className={cx("grid content-center gap-2 rounded-control bg-road px-4 text-sm", images ? "size-28" : "min-h-12")}>{Math.round(p * 100)}%<div className="working" /></div>)}
+        {Object.entries(busy).map(([k, p]) => <div key={k} data-uploading role="status" className={cx("grid content-center gap-2 rounded-control bg-road px-4 text-sm", images ? "size-28" : "min-h-12")}>{Math.round(p * 100)}%<div className="working" /></div>)}
         {(one ? !done.length : done.length < max) && (
           <label htmlFor={id} className={cx("grid place-items-center rounded-control border-2 border-dashed border-ash px-4 text-center text-sm font-bold hover:border-ink hover:bg-road has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink", images ? "size-28" : "min-h-13", error && "border-stop!")}>
-            <input id={id} type="file" multiple={!one} accept={accept ?? (images ? "image/*" : undefined)} className="sr-only" aria-labelledby={`${id}-l`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined} onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
+            <Picker id={id} multiple={!one} accept={accept ?? (images ? "image/*" : undefined)} aria-labelledby={`${id}-l`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined} take={add} />
             {images ? (one ? "Add a photo" : "Add photos") : one ? "Choose a file" : "Add files"}
           </label>
         )}
       </div>
-      {error && <p id={`${id}-e`} role="alert" className="mt-2 text-sm font-bold text-stop">{error}</p>}
+      {error && <p id={`${id}-e`} data-upload-failed={failed ? "" : undefined} role="alert" className="mt-2 text-sm font-bold text-stop">{error}</p>}
     </div>
   );
 }

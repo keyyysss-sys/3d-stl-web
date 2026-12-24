@@ -88,6 +88,8 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
     if (q.status === "ordered") throw new Refused(`${q.title} has already been ordered.`, 409);
     if (q.expiresAt < new Date()) throw new Refused(`The price for ${q.title} has expired. Open it to get a new one.`, 409);
     if (q.basis === "manual") {
+      // The maker worked out the postage for one suburb, so the price is only good there.
+      if (q.delivery === "ship" && (q.destPostcode !== i.shipTo!.postcode || q.destState !== i.shipTo!.state)) throw new Refused(`${q.title} was priced for posting to ${q.destSuburb} ${q.destState} ${q.destPostcode}. Use an address there, or change the suburb on its price page to ask for a new price.`, 409);
       quotes.push(q);
       continue;
     }
@@ -109,7 +111,7 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
       name: `${q.quantity > 1 ? `${q.quantity} × ` : ""}${q.title}`, amountCents: q.price!.totalCents,
       detail: `${materials.get(q.materialId)}${q.colour ? `, ${q.colour}` : ""}. ${q.price!.shippingLabel}${q.price!.shippingCents ? " included" : ""}.${q.timing?.arriveTo && q.delivery === "ship" ? ` Expected by ${day(q.timing.arriveTo)}.` : ""}`,
     },
-  })), "/bag");
+  })), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag");
 }
 
 export type { Draft, Order };

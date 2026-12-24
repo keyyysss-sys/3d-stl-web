@@ -1,11 +1,11 @@
 "use client";
 
-import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import type { State } from "@/server/action";
 
 type Action = (prev: State, form: FormData) => Promise<State>;
-const Ctx = createContext<{ state: State; pending: boolean }>({ state: {}, pending: false });
+const Ctx = createContext<{ state: State; pending: boolean; /** Sending as soon as the files have arrived. */ held?: boolean }>({ state: {}, pending: false });
 export const useForm = () => use(Ctx);
 
 /**
@@ -15,6 +15,7 @@ export const useForm = () => use(Ctx);
 export function Form({ action, children, className, clearWhenDone, onDone, onError, quiet, ...rest }: { action: Action; children: ReactNode; clearWhenDone?: boolean; onDone?: (s: State) => void; onError?: (s: State) => void; /** Leave messages to the caller. */ quiet?: boolean } & Omit<ComponentProps<"form">, "action" | "onSubmit" | "onError">) {
   const [state, run, pending] = useActionState(action, {} as State);
   const ref = useRef<HTMLFormElement>(null);
+  const [held, hold] = useState<{ by: HTMLElement | null } | null>(null);
   const done = useRef({ onDone, onError });
   useEffect(() => { done.current = { onDone, onError }; });
   useEffect(() => {
@@ -25,14 +26,27 @@ export function Form({ action, children, className, clearWhenDone, onDone, onErr
       done.current.onDone?.(state);
     }
   }, [state, clearWhenDone]);
+  // Someone pressed the button while a photo was still on its way. Send the form once it has arrived, unless it failed.
+  useEffect(() => {
+    if (!held) return;
+    const t = setInterval(() => {
+      const form = ref.current;
+      if (!form || form.querySelector("[data-uploading]")) return;
+      hold(null);
+      if (!form.querySelector("[data-upload-failed]")) form.requestSubmit(held.by);
+    }, 150);
+    return () => clearInterval(t);
+  }, [held]);
   return (
-    <Ctx value={{ state, pending }}>
+    <Ctx value={{ state, pending: pending || !!held, held: !!held }}>
       <form
         ref={ref} action={run} noValidate className={className} aria-busy={pending} {...rest}
         onSubmit={(e) => {
           e.preventDefault();
           if (pending) return;
-          const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+          const by = (e.nativeEvent as SubmitEvent).submitter;
+          if (e.currentTarget.querySelector("[data-uploading]")) return hold({ by });
+          const data = new FormData(e.currentTarget, by);
           startTransition(() => run(data));
         }}
       >
@@ -51,8 +65,8 @@ export function FormMessage({ className }: { className?: string }) {
 }
 
 export function Submit({ children, busy, look = "go", small, className, ...rest }: { children: ReactNode; busy?: string; look?: "go" | "plain" | "quiet" | "stop"; small?: boolean } & ComponentProps<"button">) {
-  const { pending } = useForm();
-  return <button type="submit" aria-disabled={pending || undefined} className={cx(look === "quiet" ? "btn-quiet" : `btn btn-${look}`, small && look !== "quiet" && "btn-sm", className)} {...rest}>{pending ? (busy ?? "One moment") : children}</button>;
+  const { pending, held } = useForm();
+  return <button type="submit" aria-disabled={pending || undefined} className={cx(look === "quiet" ? "btn-quiet" : `btn btn-${look}`, small && look !== "quiet" && "btn-sm", className)} {...rest}>{held ? "Finishing the upload" : pending ? (busy ?? "One moment") : children}</button>;
 }
 
 type Shared = { label: ReactNode; name: string; hint?: ReactNode; optional?: boolean; className?: string; hideLabel?: boolean };

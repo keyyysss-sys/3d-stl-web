@@ -25,8 +25,8 @@ async function Directory({ params }: { params: PageProps<"/designers">["searchPa
       {q && <Searched q={q} here="designers" />}
       <div className="wrap pb-24">
         <PageHead title={kind ? kind.name : "Find a designer"} aside={<Link href={brief()} className="btn btn-go">Describe what you need</Link>}>{kind?.blurb ?? "Look at what people have made. Ask up to five of them for a price, and only pay when you accept one."}</PageHead>
-        <nav aria-label="Kinds of work" className="border-t-2 border-ink pt-4">
-          <ul className="flex flex-wrap gap-x-6 gap-y-1">
+        <nav aria-label="Kinds of work" className="-mx-4 overflow-x-auto px-4 md:mx-0 md:overflow-visible md:px-0">
+          <ul className="flex gap-x-6 gap-y-1 border-t-2 border-ink pt-3 whitespace-nowrap max-md:w-max max-md:min-w-full md:flex-wrap md:pt-4">
             {[{ id: null, name: "Everyone" }, ...kinds].map((k) => {
               const on = (kind?.id ?? null) === k.id;
               return <li key={k.name}><Link href={k.id ? `/designers?for=${k.id}` : "/designers"} aria-current={on ? "true" : undefined} className={cx("inline-block border-b-[3px] py-1.5 hover:border-ink", on ? "border-ink font-extrabold" : "border-transparent")}>{k.name}</Link></li>;

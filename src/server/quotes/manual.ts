@@ -6,7 +6,7 @@ import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { Refused } from "../errors";
 import type { Viewer } from "../files/service";
-import { findPrinters } from "../matching/query";
+import { anySize, findPrinters } from "../matching/query";
 import { site, userEmail } from "../orders/core";
 import { priceManual } from "./pricing";
 import { destOf, getQuote } from "./service";
@@ -18,7 +18,8 @@ const ASK = 3;
 export async function requestManualQuote(viewer: Viewer, quoteId: string, i: { email: string; note: string }): Promise<number> {
   const q = await getQuote(viewer, quoteId);
   if (!["needs_manual", "manual_requested"].includes(q.status)) throw new Refused("This part already has a price.", 409);
-  const printers = await findPrinters({ need: { size: [1, 1, 1], materialId: q.materialId, autoOrient: true }, method: q.delivery, from: destOf(q), excludeUserId: q.userId, limit: 30 });
+  if (q.delivery === "ship" && !destOf(q)) throw new Refused("Tell us the suburb it is going to first, so makers can work out the postage.");
+  const printers = await findPrinters({ need: anySize(q.materialId), method: q.delivery, from: destOf(q), excludeUserId: q.userId, limit: 30 });
   const makers = [...new Map(printers.map((p) => [p.makerId, p])).values()].slice(0, ASK);
   const dest = destOf(q);
   if (!makers.length) {
@@ -70,8 +71,9 @@ export async function chooseManualQuote(viewer: Viewer, quoteId: string, manualI
   const plan = dispatchDay(new Date(), { state: maker.state, workdays: maker.workdays, cutoffHour: maker.cutoffHour, handlingDays: maker.handlingDays, dailyPrintHours: maker.dailyPrintHours }, { productionDays: mq.productionDays! });
   const [rate] = await db.select().from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, maker.id), eq(schema.makerShippingRates.active, true))).orderBy(sql`${schema.makerShippingRates.transitDaysMax} desc`).limit(1);
   const arrive = q.delivery === "ship" && rate && q.destState ? arrivalWindow(plan.day, { min: rate.transitDaysMin, max: rate.transitDaysMax }, q.destState) : null;
+  const [shelf] = await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, mq.printerId), eq(schema.printerMaterials.materialId, q.materialId)));
   await db.update(Q).set({
-    status: "priced", basis: "manual", printerId: mq.printerId, printerPinned: true, problem: null,
+    status: "priced", basis: "manual", printerId: mq.printerId, printerPinned: true, problem: null, colour: (shelf?.colours.find((c) => c.name === q.colour) ?? shelf?.colours[0])?.name ?? q.colour,
     price: priceManual({ itemsCents: mq.itemsCents!, feeBps: env().PLATFORM_FEE_BPS, gstRegistered: maker.gstRegistered, shipping: { priceCents: mq.shippingCents!, label: q.delivery === "collect" ? `Collect in ${maker.suburb}` : "Postage quoted by the maker", source: q.delivery === "collect" ? "collect" : "manual" } }),
     timing: { dispatchBy: plan.day, arriveFrom: arrive?.from ?? (q.delivery === "collect" ? plan.day : null), arriveTo: arrive?.to ?? (q.delivery === "collect" ? plan.day : null), transitSource: q.delivery === "collect" ? "collect" : arrive ? "maker" : null, productionDays: mq.productionDays!, queueHours: 0 },
   }).where(eq(Q.id, q.id));

@@ -29,7 +29,7 @@ const Fact = ({ title, children }: { title: string; children: ReactNode }) => <d
 
 /** Said from the creator's side. The licence rows in the database are written for buyers. */
 const MEANS: Record<string, [string, string]> = {
-  authorised: ["Print it through this site only", "Makers get the file for jobs they accept. Nobody else can open or download it."],
+  authorised: ["Print it through this site only", "A maker can open the file when we offer them a job for it, and our staff can when they check it. Nobody else can."],
   "cc-by": ["Do anything, with credit (CC BY)", "Print it, change it and sell it, as long as they credit you."],
   "cc-by-sa": ["Do anything, with credit, and share alike (CC BY-SA)", "The same, and changed versions must carry the same licence."],
   "cc-by-nd": ["Print and sell it unchanged, with credit (CC BY-ND)", "Nobody may publish a changed version."],

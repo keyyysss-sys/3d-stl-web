@@ -9,6 +9,7 @@ import { orderToken } from "@/server/orders/core";
 import { acceptOrder } from "@/server/orders/maker";
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
+import { quoteView } from "@/server/quotes/view";
 import { acceptProposal, approveDesign, askForChanges, copyRequest, createRequest, declineInvite, deliverDesign, getRequestForDesigner, giveUpProject, submitProposal, type NewRequest } from "@/server/requests/service";
 import { designerBrief, designerProject } from "@/server/requests/designer-view";
 import { leaveReview } from "@/server/reviews/service";
@@ -278,6 +279,50 @@ describe("parts the slicer cannot price", () => {
     expect(await getQuote(v, id)).toMatchObject({ status: "needs_manual", quantity: 100, price: null });
     // They can be asked again about the new job.
     expect(await requestManualQuote(v, id, { email: "sam@example.test", note: "" })).toBe(1);
+  });
+
+  it("holds a hand price to the suburb its postage was for, and lets the colour change", async () => {
+    const a = await maker("Coburg Prints", "coburg vic"), b = await maker("Preston Prints", "preston vic");
+    const v = visitor();
+    const id = await createQuote(v, { fileId: (await upload(v, huge, "table top.stl")).id }, null);
+    await drain();
+    await expect(requestManualQuote(v, id, { email: "sam@example.test", note: "" })).rejects.toThrow(/suburb it is going to/);
+    await updateQuote(v, id, { destination: { ...(await place("brunswick vic")), precision: "locality" } });
+    expect(await requestManualQuote(v, id, { email: "sam@example.test", note: "" })).toBe(2);
+    for (const m of await db.select().from(schema.manualQuotes)) await answerManualQuote((m.printerId === a.printerId ? a : b).user.id, m.id, { itemsCents: 24000, shippingCents: 3500, productionDays: 5, note: "" });
+    const [mq] = await db.select().from(schema.manualQuotes).where(eq(schema.manualQuotes.printerId, a.printerId));
+    await chooseManualQuote(v, id, mq.id);
+    // A person priced it, so there is nothing to compare with other printers, and the slicer is never asked about a part it cannot read.
+    let view = await quoteView(v, id);
+    expect(view).toMatchObject({ status: "priced", basis: "manual", colour: "Black", others: [], askedWith: "sam@example.test", price: { totalCents: 27500 } });
+    expect(view.hand.map((h) => [h.maker, h.chosen]).sort()).toEqual([["Coburg Prints", true], ["Preston Prints", false]]);
+    expect(await db.select().from(schema.slices)).toHaveLength(0);
+    // The plastic is already on their shelf, so white costs the same as black. Pink they do not have.
+    await updateQuote(v, id, { colour: "White" });
+    await expect(updateQuote(v, id, { colour: "Pink" })).rejects.toThrow(/does not have that colour/);
+    view = await quoteView(v, id);
+    expect(view).toMatchObject({ basis: "manual", colour: "White", price: { totalCents: 27500 } });
+    const to = (suburb: string, state: string, postcode: string) => checkoutQuotes(v, { quoteIds: [id], contact: { name: "Sam", email: "sam@example.test" }, shipTo: { name: "Sam", line1: "1 Test St", line2: null, suburb, state, postcode }, agreedTotalCents: 27500 });
+    await expect(to("Fremantle", "WA", "6160")).rejects.toThrow(/priced for posting to Brunswick VIC 3056/);
+    expect(await orders()).toHaveLength(0);
+    await to("Brunswick", "VIC", "3056");
+    expect(await orders()).toHaveLength(1);
+    // Going back to the other prices keeps both answers.
+    const again = await quoteView(v, (await updateQuote(v, id, { printerId: null })).id);
+    expect(again).toMatchObject({ status: "needs_manual", printer: null, others: [] });
+    expect(again.hand).toHaveLength(2);
+  });
+
+  it("offers the other way of getting it when nobody nearby does the first one", async () => {
+    await maker("Coburg Prints", "coburg vic", { profile: { offersShipping: false, offersCollection: true, collectionNotes: "Evenings" } });
+    const v = visitor();
+    const id = await createQuote(v, { fileId: (await upload(v, binaryStl(boxTris(31, 22, 9)), "spacer.stl")).id }, await place("brunswick vic"));
+    await drain();
+    const stuck = await quoteView(v, id);
+    expect(stuck).toMatchObject({ status: "needs_manual", problem: expect.stringMatching(/can post it/), otherWay: { method: "collect", suburb: "Coburg", state: "VIC" } });
+    await updateQuote(v, id, { delivery: "collect", shippingRateId: null });
+    await drain();
+    expect(await quoteView(v, id)).toMatchObject({ status: "priced", delivery: "collect", otherWay: null, price: { shippingCents: 0 } });
   });
 
   it("goes on a waiting list when there is no maker to ask", async () => {
