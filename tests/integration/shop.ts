@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import { closeDb, db, schema } from "@/server/db";
 import type { ShipTo } from "@/server/db/schema";
@@ -54,3 +54,6 @@ export async function bought(stripe: FakeStripe, v: Viewer = visitor(), patch = 
   await drain();
   return { v, q, o: await order() };
 }
+
+/** A month goes by. The timers that were waiting for it still have to be run with `drain({ hurry })`. */
+export const monthLater = (orderId: string) => db.update(schema.orders).set({ arriveFrom: "2020-01-02", arriveTo: "2020-01-06", deliveredAt: sql`delivered_at - interval '30 days'`, dispatchedAt: sql`dispatched_at - interval '30 days'` }).where(eq(schema.orders.id, orderId));

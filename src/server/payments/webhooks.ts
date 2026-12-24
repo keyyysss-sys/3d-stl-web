@@ -8,6 +8,7 @@ import { env } from "../env";
 import { enqueue } from "../jobs/queue";
 import { closeCheckout } from "../orders/checkout";
 import { O, site, userEmail } from "../orders/core";
+import { resume } from "../orders/finish";
 import { recordPaid, settleRefund, syncPayoutAccount } from "./service";
 import { stripe } from "./stripe";
 
@@ -94,7 +95,8 @@ async function handle(event: Stripe.Event & { related_object?: { id: string }; a
       const due = d.evidence_details?.due_by ? new Date(d.evidence_details.due_by * 1000) : null;
       await db.insert(schema.disputes).values({ paymentId: p.id, providerDisputeId: d.id, status: d.status, reason: d.reason, amountCents: d.amount, evidenceDueBy: due })
         .onConflictDoUpdate({ target: schema.disputes.providerDisputeId, set: { status: d.status, evidenceDueBy: due } });
-      if (type === "charge.dispute.closed" && d.status === "won") for (const o of await db.select().from(O).where(eq(O.checkoutId, p.checkoutId))) await enqueue(db, "payment.transfer", { orderId: o.id }, { dedupeKey: `transfer:${o.id}` });
+      // A lost dispute waits for staff, because the money has gone and someone has to decide who bears it.
+      if (["won", "warning_closed", "prevented"].includes(d.status)) for (const o of await db.select().from(O).where(eq(O.checkoutId, p.checkoutId))) await resume(db, o);
       return;
     }
     case "payout.created":

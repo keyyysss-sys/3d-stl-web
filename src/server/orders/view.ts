@@ -63,7 +63,8 @@ export function printSteps(o: Pick<Order, "status" | "delivery"> , events: { to:
   const stopped = ["cancelled", "refunded"].includes(o.status);
   const holding = ["needs_customer", "waitlisted"].includes(o.status);
   const at = holding ? 0 : stopped ? -1 : path.findIndex(([s]) => s === o.status);
-  const when = (s: string) => events.find((e) => e.to === s)?.at ?? null;
+  // Events come newest first. "Paid" happened once, so it takes the first visit.
+  const when = (s: string) => (s === "finding_maker" ? events.findLast((e) => e.to === s) : events.find((e) => e.to === s))?.at ?? null;
   const reached = stopped ? path.findLastIndex(([s]) => when(s)) : at;
   return path.map(([s, label], i) => ({ label, at: i <= reached ? when(s) : null, state: i < reached || o.status === "completed" || (stopped && i <= reached) ? "done" : i === reached ? "now" : "next" }));
 }

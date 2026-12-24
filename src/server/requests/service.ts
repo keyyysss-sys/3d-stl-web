@@ -7,10 +7,10 @@ import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
-import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { closeAttemptsForProject, openCheckout } from "../orders/checkout";
 import { hashToken, lockOrder, move, O, orderToken, site, tokenMatches, userEmail } from "../orders/core";
+import { scheduleFinish } from "../orders/finish";
 import { finishOrder, openRefund } from "../payments/service";
 import { platformFee } from "../quotes/pricing";
 
@@ -208,9 +208,9 @@ export async function deliverDesign(userId: string, code: string, i: { fileIds: 
     const version = Math.max(0, ...past.map((p) => p.version)) + 1;
     await tx.insert(schema.projectDeliveries).values(files.map((f) => ({ projectId: project.id, version, fileId: f.id, note: i.note })));
     for (const f of files) await startAnalysis(tx, f);
-    await move(tx, o, "delivered", { actor: "designer", userId, message: `${designer.displayName} sent version ${version} for you to check.` }, { deliveredAt: new Date() });
+    const sent = await move(tx, o, "delivered", { actor: "designer", userId, message: `${designer.displayName} sent version ${version} for you to check.` }, { deliveredAt: new Date() });
     await tx.update(Proj).set({ stage: "delivered" }).where(eq(Proj.id, project.id));
-    await enqueue(tx, "order.auto-complete", { orderId: o.id }, { runAt: new Date(Date.now() + POLICY.designReviewDays * 86_400_000), dedupeKey: `finish:${o.id}:v${version}` });
+    await scheduleFinish(tx, sent);
     await notify(tx, o.userId, { title: `${designer.displayName} sent your design`, body: o.title, href: `/requests/${request.code}` });
     await sendEmail(tx, { kind: "design-delivered", to: o.email, orderId: o.id, dedupeKey: `design-delivered:${project.id}:${version}`, subject: `Your design is ready to check`, body: [`${designer.displayName} has sent version ${version} of ${o.title}.`, ...(i.note ? [i.note] : []), `Approve it, or ask for changes, by ${date(new Date(Date.now() + POLICY.designReviewDays * 86_400_000))}. After that it counts as approved.`], action: { label: "Check the design", url: requestLink(request) } });
   });

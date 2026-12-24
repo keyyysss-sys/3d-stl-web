@@ -8,6 +8,7 @@ import { Refused } from "../errors";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "../orders/core";
+import { resume, speakUpBy } from "../orders/finish";
 import { journeyOf, track } from "../track";
 import { payments } from "./driver";
 
@@ -130,9 +131,13 @@ export async function settleRefund(providerRefundId: string, status: "succeeded"
     const total = await refundedSoFar(tx, o.id);
     const full = total >= o.totalCents;
     if (full) o = await move(tx, o, "refunded", { actor: "system", message: `${money(r.amountCents)} refunded to your card.` });
-    else await logEvent(tx, o.id, { actor: "system", message: `${money(r.amountCents)} refunded to your card.` });
+    else {
+      await logEvent(tx, o.id, { actor: "system", message: `${money(r.amountCents)} refunded to your card.` });
+      await resume(tx, o);
+    }
     if (full && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
     await clawBack(tx, o, r.id, r.amountCents, full);
+    await tellProvider(tx, o, full, `refund:${r.id}`);
     await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });
     await sendEmail(tx, {
       kind: "refund-paid", to: o.email, orderId: o.id, dedupeKey: `refund-paid:${r.id}`, subject: `We have refunded ${money(r.amountCents)}`,
@@ -143,7 +148,7 @@ export async function settleRefund(providerRefundId: string, status: "succeeded"
 }
 
 /** Takes the provider's share of a refund off what they are owed, or back from what they were sent. */
-async function clawBack(tx: Conn, o: Order, refundId: string, refundCents: number, full: boolean): Promise<void> {
+export async function clawBack(tx: Conn, o: Order, refundId: string, refundCents: number, full: boolean): Promise<void> {
   const [t] = await tx.select().from(T).where(eq(T.orderId, o.id)).for("update");
   if (!t) return;
   const share = full ? t.amountCents : Math.min(t.amountCents, Math.round((refundCents * t.amountCents) / o.totalCents));
@@ -153,6 +158,21 @@ async function clawBack(tx: Conn, o: Order, refundId: string, refundCents: numbe
   } else if (t.status !== "reversed") {
     await tx.update(T).set({ amountCents: t.amountCents - share, ...(full && { status: "reversed" as const }) }).where(eq(T.id, t.id));
   }
+}
+
+/** Whoever did the work hears what a refund or a lost dispute means for their pay. Someone who already lost the job was told then. */
+export async function tellProvider(tx: Conn, o: Order, full: boolean, key: string): Promise<void> {
+  const { makers: M, designers: De, assignments: A } = schema;
+  const [who] = o.kind === "design"
+    ? await tx.select({ userId: De.userId }).from(De).where(eq(De.id, o.designerId!))
+    : await tx.select({ userId: M.userId }).from(A).innerJoin(M, eq(M.id, A.makerId)).where(and(eq(A.orderId, o.id), inArray(A.status, ["accepted", "fulfilled"])));
+  if (!who) return;
+  const [t] = await tx.select().from(T).where(eq(T.orderId, o.id));
+  const left = t ? t.amountCents : Math.round(((o.totalCents - o.platformFeeCents) * (o.totalCents - (await refundedSoFar(tx, o.id)))) / o.totalCents);
+  const body = full ? "The customer got all their money back, so you will not be paid for this one." : `The customer got part of their money back. Your share is now ${money(left)}.`;
+  const title = full ? `${o.title} was refunded` : `Part of ${o.title} was refunded`, href = o.kind === "print" ? `/maker/jobs/${o.code}` : `/designer/projects/${o.code}`;
+  await notify(tx, who.userId, { title, body, href });
+  await sendEmail(tx, { kind: "provider-refunded", to: (await userEmail(tx, who.userId)).email, orderId: o.id, dedupeKey: `provider-refunded:${key}`, subject: title, body: [body, "If you think this is wrong, reply to this email."], action: { label: "See the job", url: site(href) } });
 }
 
 /* ---------------------------------------------------------------- transfers */
@@ -214,7 +234,8 @@ export async function finishOrder(tx: Conn, o: Order, by: { actor: "customer" | 
 export async function autoComplete(orderId: string): Promise<void> {
   await db.transaction(async (tx) => {
     let o = await lockOrder(tx, orderId);
-    if (!["dispatched", "delivered"].includes(o.status) || (await hasOpenProblem(tx, orderId))) return;
+    // A newer delivery, or a settled problem, books its own later day. An older timer must not cut that short.
+    if (!["dispatched", "delivered"].includes(o.status) || speakUpBy(o) > new Date() || (await hasOpenProblem(tx, orderId))) return;
     if (o.status === "dispatched") o = await move(tx, o, "delivered", { actor: "system", message: "The delivery window has passed, so we have marked this as delivered." }, { deliveredAt: new Date() });
     await finishOrder(tx, o, { actor: "system", message: o.kind === "design" ? `Nobody asked for changes within ${POLICY.designReviewDays} days, so the design counts as approved.` : "No problems were reported, so this order is finished." });
     if (o.kind === "design") {

@@ -1,4 +1,4 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { SENT_BACK, SETUP_PAGE } from "../../ui/words";
 import { db, schema, type Tx } from "../db";
@@ -6,10 +6,11 @@ import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { Refused } from "../errors";
 import { enqueue } from "../jobs/queue";
-import { withdrawOffers } from "../orders/assign";
-import { lockOrder, logEvent, move, site, userEmail } from "../orders/core";
-import { decideRefund } from "../orders/customer";
-import { openRefund } from "../payments/service";
+import { moveJobOn, onHold, withdrawOffers } from "../orders/assign";
+import { hasOpenProblem, lockOrder, logEvent, move, site, userEmail } from "../orders/core";
+import { decideRefund, stopWork } from "../orders/customer";
+import { resume } from "../orders/finish";
+import { clawBack, finishOrder, openRefund, refundedSoFar, tellProvider } from "../payments/service";
 import type { Role } from "../auth/viewer";
 
 export type Staff = { id: string; role: Role };
@@ -140,26 +141,66 @@ export async function answerRefund(s: Staff, refundId: string, i: { approve: boo
   await db.transaction((tx) => audit(tx, s, i.approve ? "refund.approved" : "refund.declined", refundId, `${i.approve ? money(i.amountCents) : ""} ${i.note}`.trim()));
 }
 
-/** Refund without a customer request, for example when a maker reports a problem themselves. */
+/** Refund without a customer request, for example when a maker reports a problem themselves. A full refund also stops the work. */
 export async function refundOrder(s: Staff, orderId: string, amountCents: number, note: string): Promise<void> {
   adminOnly(s);
   if (note.trim().length < 5) throw new Refused("Say why. The customer will see this.");
   await db.transaction(async (tx) => {
     const o = await lockOrder(tx, orderId);
     await openRefund(tx, o, { amountCents, reason: note, by: "staff", approved: true, decidedBy: s.id });
-    await logEvent(tx, orderId, { actor: "staff", userId: s.id, message: `Our team is refunding ${money(amountCents)}. ${note}` });
+    const all = amountCents === o.totalCents - (await refundedSoFar(tx, o.id)), said = `Our team is refunding ${money(amountCents)}. ${note}`;
+    if (!(all && (await stopWork(tx, o, s.id, said)))) await logEvent(tx, orderId, { actor: "staff", userId: s.id, message: said });
+    await notify(tx, o.userId, { title: `We are refunding ${money(amountCents)} for ${o.title}`, body: note, href: `/orders/${o.code}` });
     await audit(tx, s, "order.refunded", o.code, `${money(amountCents)}: ${note}`);
   });
 }
 
-/** Sends a stuck order back out to makers. */
+/** The customer has it and has gone quiet, or a collection was never marked. Finishes the order so the maker or designer is paid. */
+export async function finishForThem(s: Staff, orderId: string, note: string): Promise<void> {
+  adminOnly(s);
+  if (note.trim().length < 5) throw new Refused("Say why. This goes on the order.");
+  await db.transaction(async (tx) => {
+    const o = await lockOrder(tx, orderId);
+    if (o.kind !== "print" || !["ready", "dispatched", "delivered"].includes(o.status)) throw new Refused("Only an order that has been posted, handed over or is ready to collect can be finished here.", 409);
+    if (await hasOpenProblem(tx, orderId)) throw new Refused("There is an open refund or dispute on this order. Settle that first.", 409);
+    await finishOrder(tx, o, { actor: "staff", userId: s.id, message: `Our team marked this as finished. ${note}` });
+    await audit(tx, s, "order.finished", o.code, note);
+  });
+}
+
+/** Sends an order back out to makers, taking it off anyone who has it. */
 export async function lookAgain(s: Staff, orderId: string): Promise<void> {
   staffOnly(s);
   await db.transaction(async (tx) => {
     const o = await lockOrder(tx, orderId);
-    if (o.status !== "finding_maker") await move(tx, o, "finding_maker", { actor: "staff", userId: s.id, message: "Our team is looking for another maker for you." });
-    await enqueue(tx, "order.offer", { orderId }, { dedupeKey: `offer:${orderId}` });
+    if (o.kind !== "print" || !["finding_maker", "needs_customer", "waitlisted", "accepted", "printing"].includes(o.status)) throw new Refused("This order can no longer move to another maker.", 409);
+    if (await onHold(tx, orderId)) throw new Refused("Someone reported this file. Decide that first.", 409);
+    await moveJobOn(tx, o, s.id);
     await audit(tx, s, "order.rematched", o.code);
+  });
+}
+
+/** A dispute was lost, so the bank has given the customer their money back. Decides whether the maker or designer is still paid. */
+export async function decideDispute(s: Staff, id: string, pay: boolean, note: string): Promise<void> {
+  adminOnly(s);
+  if (note.trim().length < 5) throw new Refused("Say why. This is kept in the staff log.");
+  await db.transaction(async (tx) => {
+    const D = schema.disputes;
+    const [d] = await tx.update(D).set({ decision: pay ? "pay" : "withhold", decidedBy: s.id, decidedAt: new Date() }).where(and(eq(D.id, id), eq(D.status, "lost"), isNull(D.decision))).returning();
+    if (!d) throw new Refused("This dispute is still open, or has already been decided.", 409);
+    const [p] = await tx.select().from(schema.payments).where(eq(schema.payments.id, d.paymentId));
+    for (const { id: orderId } of await tx.select({ id: schema.orders.id }).from(schema.orders).where(and(eq(schema.orders.checkoutId, p.checkoutId), notInArray(schema.orders.status, ["cancelled", "refunded"])))) {
+      let o = await lockOrder(tx, orderId);
+      if (pay) {
+        await logEvent(tx, o.id, { actor: "staff", userId: s.id, message: `The bank returned this payment to the customer. The ${o.kind === "print" ? "maker" : "designer"} is still paid. ${note}`, customerVisible: false });
+        await resume(tx, o);
+        continue;
+      }
+      await tellProvider(tx, o, true, `dispute:${d.id}`);
+      o = await move(tx, o, "refunded", { actor: "staff", userId: s.id, message: "Your bank returned this payment to you, so this order is closed." });
+      await clawBack(tx, o, `dispute:${d.id}`, o.totalCents, true);
+    }
+    await audit(tx, s, pay ? "dispute.paid-anyway" : "dispute.withheld", d.providerDisputeId, note);
   });
 }
 

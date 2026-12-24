@@ -9,6 +9,7 @@ import { enqueue } from "../jobs/queue";
 import { findPrinters } from "../matching/query";
 import { closeOffer } from "./assign";
 import { lockOrder, makerForUser, move, orderForMaker, orderLink, type Order } from "./core";
+import { scheduleFinish } from "./finish";
 
 const A = schema.assignments;
 
@@ -130,11 +131,5 @@ export async function markHandedOver(userId: string, orderId: string): Promise<v
     await scheduleFinish(tx, o);
     await sendEmail(tx, { kind: "order-delivered", to: o.email, orderId, dedupeKey: `order-delivered:${orderId}`, subject: `How is ${o.title}?`, body: [`${maker.displayName} has marked your order as handed over. If something is not right, tell us within ${POLICY.daysToCheck} days and they will not be paid until it is sorted out.`], action: { label: "Confirm or report a problem", url: orderLink(o) } });
   });
-}
-
-/** Books the date an order finishes by itself if the customer never comes back. */
-export async function scheduleFinish(tx: Parameters<typeof enqueue>[0], o: Order): Promise<void> {
-  const base = o.status === "dispatched" && o.arriveTo ? Date.parse(`${o.arriveTo}T00:00:00Z`) + POLICY.daysPastArrival * 86_400_000 : Date.now() + (o.status === "dispatched" ? 14 : POLICY.daysToCheck) * 86_400_000;
-  await enqueue(tx, "order.auto-complete", { orderId: o.id }, { runAt: new Date(Math.max(base, Date.now() + POLICY.daysToCheck * 86_400_000)), dedupeKey: `finish:${o.id}:${o.status}` });
 }
 

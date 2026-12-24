@@ -12,6 +12,11 @@ import { liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmai
 
 const A = schema.assignments;
 
+/** They said no, pulled out, or our team moved the job off them. Never asked about the same order again. */
+const REFUSED = sql`(${A.status} in ('declined', 'cancelled_by_maker') or (${A.status} = 'withdrawn' and ${A.reason} is not null))`;
+/** Offers since the order was placed, or since staff last sent it round again. */
+const thisRound = (orderId: string) => and(eq(A.orderId, orderId), sql`${A.createdAt} > coalesce((select max(e.created_at) from order_events e where e.order_id = ${orderId} and e.actor = 'staff' and e.to_status = 'finding_maker'), '-infinity')`);
+
 /** A maker said this should not be printed, and staff have not cleared it. */
 export async function onHold(conn: Conn, orderId: string): Promise<boolean> {
   const [r] = await conn.select({ id: schema.reports.id }).from(schema.reports).where(and(eq(schema.reports.orderId, orderId), inArray(schema.reports.status, ["open", "actioned"]))).limit(1);
@@ -29,11 +34,14 @@ export async function offerOrder(orderId: string): Promise<"offered" | "waiting"
   if (!order || order.kind !== "print" || order.status !== "finding_maker" || (await liveAssignment(db, orderId)) || (await onHold(db, orderId))) return "skipped";
   const [q] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, order.quoteId!));
   const [a] = await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId));
-  const past = await db.select().from(A).where(eq(A.orderId, orderId));
+  const [past, round, refused] = await Promise.all([
+    db.select({ id: A.id }).from(A).where(eq(A.orderId, orderId)),
+    db.select({ makerId: A.makerId, at: A.createdAt }).from(A).where(thisRound(orderId)),
+    db.select({ makerId: A.makerId }).from(A).where(and(eq(A.orderId, orderId), REFUSED)),
+  ]);
   // Someone who was simply paused or too slow may be asked again later. Someone who said no is not.
-  const refused = past.filter((p) => p.status === "declined" || p.status === "cancelled_by_maker").map((p) => p.makerId);
-  const recent = past.filter((p) => p.createdAt > new Date(Date.now() - 24 * 3600_000)).map((p) => p.makerId);
-  if (past.length >= POLICY.maxOffers) return endOfTheLine(order, 0);
+  const recent = round.filter((p) => p.at > new Date(Date.now() - 24 * 3600_000));
+  if (round.length >= POLICY.maxOffers) return endOfTheLine(order, 0);
 
   // A price typed in by one maker is that maker's promise. It cannot be handed to somebody else.
   if (q.basis === "manual") {
@@ -43,7 +51,7 @@ export async function offerOrder(orderId: string): Promise<"offered" | "waiting"
     return makeOffer(order, q, c, { sliceId: null, earningsCents: order.price.earningsCents, attempt: 1 });
   }
 
-  const search = { need: { size: sizeOf(a), materialId: q.materialId, autoOrient: q.autoOrient }, method: order.delivery, from: pointOf(order), excludeUserId: order.userId, excludeMakers: [...new Set([...refused, ...recent])] };
+  const search = { need: { size: sizeOf(a), materialId: q.materialId, autoOrient: q.autoOrient }, method: order.delivery, from: pointOf(order), excludeUserId: order.userId, excludeMakers: [...new Set([...refused, ...recent].map((p) => p.makerId))] };
   const nearest = await findPrinters({ ...search, limit: 8 });
   // The customer chose a printer, so it goes first the first time round.
   const chosen = past.length === 0 && q.printerId ? await findPrinters({ ...search, printerId: q.printerId, limit: 1 }) : [];
@@ -147,6 +155,22 @@ export async function expireOffer(assignmentId: string): Promise<void> {
   });
 }
 
+/** Staff take the job off whoever has it and start a new round of offers. */
+export async function moveJobOn(tx: Conn, o: Order, staffId: string): Promise<void> {
+  const a = await liveAssignment(tx, o.id);
+  if (a) {
+    await tx.update(A).set({ status: "withdrawn", respondedAt: new Date(), reason: "Moved by our team" }).where(eq(A.id, a.id));
+    const [m] = await tx.select({ userId: schema.makers.userId }).from(schema.makers).where(eq(schema.makers.id, a.makerId));
+    const body = "Our team has given this job to someone else. Please do not print it.";
+    await notify(tx, m.userId, { title: `${o.title} has moved to another maker`, body, href: `/maker/jobs/${o.code}` });
+    await sendEmail(tx, { kind: "maker-order-withdrawn", to: (await userEmail(tx, m.userId)).email, orderId: o.id, dedupeKey: `maker-order-withdrawn:${a.id}`, subject: `${o.title} has moved to another maker`, body: [body], action: { label: "See your jobs", url: site("/maker") } });
+  }
+  const message = "Our team is looking for another maker for you. Your price stays the same.";
+  if (o.status === "finding_maker") await logEvent(tx, o.id, { actor: "staff", userId: staffId, to: "finding_maker", message });
+  else await move(tx, o, "finding_maker", { actor: "staff", userId: staffId, message }, { makerId: null, printerId: null });
+  await enqueue(tx, "order.offer", { orderId: o.id }, { dedupeKey: `offer:${o.id}` });
+}
+
 /** Pausing takes back jobs that were offered but not yet accepted, so customers are not left waiting. */
 export async function withdrawOffers(tx: Conn, where: { makerId: string } | { printerId: string }): Promise<number> {
   const rows = await tx.select().from(A).where(and(eq(A.status, "offered"), "makerId" in where ? eq(A.makerId, where.makerId) : eq(A.printerId, where.printerId))).for("update");
@@ -162,7 +186,9 @@ export async function checkWaitlist(limit = 20): Promise<number> {
     if (await onHold(db, o.id)) continue;
     const [q] = await db.select().from(schema.quotes).where(eq(schema.quotes.id, o.quoteId!));
     const [an] = await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId));
-    const no = await db.select({ id: A.makerId }).from(A).where(and(eq(A.orderId, o.id), inArray(A.status, ["declined", "cancelled_by_maker"])));
+    // Asked as many as we allow. Staff can start another round; trying again every hour would only send more emails.
+    if ((await db.select({ id: A.id }).from(A).where(thisRound(o.id))).length >= POLICY.maxOffers) continue;
+    const no = await db.select({ id: A.makerId }).from(A).where(and(eq(A.orderId, o.id), REFUSED));
     const found = q.basis === "manual" || an?.status !== "ready" ? [] : await findPrinters({ need: { size: sizeOf(an), materialId: q.materialId, autoOrient: q.autoOrient }, method: o.delivery, from: pointOf(o), excludeUserId: o.userId, excludeMakers: no.map((x) => x.id), limit: 1 });
     if (!found.length) continue;
     await db.transaction(async (tx) => {

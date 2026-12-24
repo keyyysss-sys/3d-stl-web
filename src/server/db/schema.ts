@@ -1154,6 +1154,10 @@ export const disputes = pgTable(
     reason: text("reason").notNull(),
     amountCents: cents("amount_cents").notNull(),
     evidenceDueBy: at("evidence_due_by"),
+    /** After a lost dispute: whether staff still paid the maker or designer. */
+    decision: text("decision").$type<"pay" | "withhold">(),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: at("decided_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -7,7 +7,7 @@ import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { leaveReview } from "@/server/reviews/service";
 import { signedEvent } from "./fake-stripe";
-import { bought, emails, openShop, order } from "./shop";
+import { bought, emails, monthLater, openShop, order } from "./shop";
 import { drain, maker, user, visitor } from "./world";
 
 const stripe = openShop();
@@ -113,6 +113,7 @@ describe("cancelling and refunds", () => {
     await markPosted(a.user.id, o.id, { carrier: "Australia Post", trackingNumber: "X1" });
     const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.kind, "order.auto-complete"));
     expect(job.runAt.getTime()).toBeGreaterThan(Date.parse(`${o.arriveTo}T00:00:00Z`));
+    await monthLater(o.id);
     await drain({ hurry: ["order.auto-complete"] });
     expect((await order()).status).toBe("completed");
   });

@@ -75,6 +75,6 @@ export const userEmail = async (conn: Conn, userId: string) => (await conn.selec
 export const hasOpenProblem = async (conn: Conn, orderId: string) => {
   const [r] = await conn.select({ n: sql<number>`count(*)` }).from(schema.refunds).where(and(eq(schema.refunds.orderId, orderId), sql`${schema.refunds.status} in ('requested','approved','processing')`));
   const [d] = await conn.select({ n: sql<number>`count(*)` }).from(schema.disputes).innerJoin(schema.payments, eq(schema.payments.id, schema.disputes.paymentId)).innerJoin(O, eq(O.checkoutId, schema.payments.checkoutId))
-    .where(and(eq(O.id, orderId), sql`${schema.disputes.status} not in ('won','lost','warning_closed','prevented')`));
+    .where(and(eq(O.id, orderId), sql`${schema.disputes.status} not in ('won','warning_closed','prevented') and ${schema.disputes.decision} is null`));
   return Number(r.n) + Number(d.n) > 0;
 };

@@ -14,6 +14,7 @@ import { designerBrief, designerProject } from "@/server/requests/designer-view"
 import { leaveReview } from "@/server/reviews/service";
 import { binaryStl, boxTris, stepBox } from "../shapes";
 import { FakeStripe } from "./fake-stripe";
+import { monthLater } from "./shop";
 import { designer, drain, maker, pay, place, upload, user, visitor, wipe } from "./world";
 
 const stripe = new FakeStripe();
@@ -184,6 +185,7 @@ describe("getting something designed", () => {
     await drain();
     const f = await upload({ userId: d.user.id, visitorId: null }, binaryStl(boxTris(20, 20, 5)), "gear.stl", "delivery");
     await deliverDesign(d.user.id, o.code, { fileIds: [f.id], note: "" });
+    await monthLater((await orders())[0].id);
     await drain({ hurry: ["order.auto-complete"] });
     expect((await db.select().from(schema.projects))[0]).toMatchObject({ stage: "approved", approvedFileId: f.id });
     expect((await orders())[0].status).toBe("completed");
