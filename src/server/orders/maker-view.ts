@@ -89,8 +89,8 @@ export async function makerJob(userId: string, code: string) {
     part: { quantity: q.quantity, material, colour: q.colour, hex: stock?.colours.find((c) => c.name === q.colour)?.hex ?? null, quality: q.quality, strength: q.strength, supports: q.supports, autoOrient: q.autoOrient, handPriced: q.basis === "manual", meshId: an?.meshFileId ?? null, size: an?.sizeX ? ([an.sizeX, an.sizeY!, an.sizeZ!] as [number, number, number]) : null, issues: an?.issues ?? [] },
     printer: { name: printer.nickname, model: `${model.manufacturer} ${model.model}` }, file, design: design ?? null,
     slice: slice?.status === "done" ? { printSeconds: slice.printSeconds!, grams: slice.filamentGrams!, layers: slice.layers, version: slice.slicerVersion, warnings: slice.warnings, projectFileId: slice.projectFileId, machine: named(slice.machineProfileId), process: named(slice.processProfileId), filament: named(slice.filamentProfileId), settings: slice.settings } : null,
-    // Only what has happened since it reached this maker. Who was asked before them is not their business.
-    events: historyFor(events.filter((e) => +e.createdAt >= +a.createdAt - 1000), firstName(o.customerName)), threadId: thread?.id ?? null,
+    // Only what has happened since it reached this maker, starting with the line saved in the same moment. Who was asked before them is not their business.
+    events: historyFor(events.filter((e) => e.createdAt >= a.createdAt), firstName(o.customerName)), threadId: thread?.id ?? null,
     transfer: transfer ? { status: transfer.status, amountCents: transfer.amountCents, reason: transfer.blockedReason, paidAt: transfer.paidAt } : null,
     review: review?.status === "published" ? { rating: review.rating, body: review.body } : null, problem,
   };

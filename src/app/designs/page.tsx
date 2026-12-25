@@ -44,7 +44,7 @@ async function Catalogue({ params }: { params: PageProps<"/designs">["searchPara
             <ul className="flex gap-5 border-t-2 border-ink pt-3 whitespace-nowrap lg:block lg:pt-0 lg:whitespace-normal">
               {[{ id: null, name: "Everything", n: all }, ...cats.filter((c) => c.n > 0)].map((c) => {
                 const on = (cat?.id ?? null) === c.id;
-                return <li key={c.name} className="lg:border-b lg:border-line"><Link href={to({ in: c.id })} aria-current={on ? "true" : undefined} className={cx("flex items-baseline justify-between gap-2 py-2.5 hover:underline", on && "font-extrabold")}><span>{c.name}</span><span className="figures text-sm text-ash">{c.n}</span></Link></li>;
+                return <li key={c.name} className="lg:border-b lg:border-line"><Link href={to({ in: c.id })} aria-current={on ? "true" : undefined} className={cx("flex items-baseline justify-between gap-2 py-2.5 max-lg:border-b-[3px] max-lg:py-1.5 lg:hover:underline", on ? "font-extrabold max-lg:border-ink" : "max-lg:border-transparent")}><span>{c.name}</span><span className="figures text-sm text-ash">{c.n}</span></Link></li>;
               })}
             </ul>
           </nav>

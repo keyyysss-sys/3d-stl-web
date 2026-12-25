@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { db, schema } from "@/server/db";
 import { cancelOrder, keepWaiting } from "@/server/orders/customer";
 import { acceptOrder, declineOrder, giveUpOrder, startPrinting } from "@/server/orders/maker";
+import { makerJob } from "@/server/orders/maker-view";
 import { setMakerPaused } from "@/server/people/makers";
 import { getQuote } from "@/server/quotes/service";
 import { bought, emails, openShop, order } from "./shop";
@@ -22,6 +23,9 @@ describe("when a maker is not available", () => {
     await drain();
     const tried = await db.select().from(schema.assignments).orderBy(schema.assignments.attempt);
     expect(tried.map((t) => [t.makerId, t.status, t.reason])).toEqual([[a.id, "declined", "Too busy right now"], [b.id, "offered", null]]);
+    // Who was asked before is not the next maker's business.
+    const seen = await makerJob(b.user.id, o.code);
+    expect(!seen.gone && seen.events.map((e) => e.message)).toEqual(["Sent to you."]);
     const next = await acceptOrder(b.user.id, o.id);
     expect(next).toMatchObject({ makerId: b.id, printerId: b.printerId, totalCents: q.price!.totalCents });
     expect(await emails()).toContain("order-reassigned");
