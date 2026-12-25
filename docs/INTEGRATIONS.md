@@ -64,9 +64,11 @@ Only then swap in the live key and make three live destinations. Test and live s
 
 1. Make an account at [resend.com](https://resend.com) and add your domain. It gives you DNS records that prove you may send from it. Wait until it says verified.
 2. Make a key that can only send, and put it in `RESEND_API_KEY`.
-3. Set `EMAIL_FROM` to an address on that domain, such as `Fettle <orders@your.domain>`, and `SUPPORT_EMAIL` to a mailbox somebody reads. Replies go there, and so does the warning when a customer disputes a payment.
+3. Set `EMAIL_FROM` to an address on that domain, such as `"Fettle <orders@your.domain>"`, and `SUPPORT_EMAIL` to a mailbox somebody reads. Replies go there, and so does the warning when a customer disputes a payment.
 4. Add a webhook to `https://YOUR.DOMAIN/api/webhooks/resend` with `email.delivered`, `email.bounced`, `email.complained` and `email.failed`. Put its secret in `RESEND_WEBHOOK_SECRET`.
 5. Restart the site and the worker, sign up with your own address, and check that the email arrives and is not in spam.
+
+Once the key is set, the payment page also offers a box: "Email me once if I do not finish". It is never ticked in advance, because Australian law wants the person to do it.
 
 Emails written while Resend was off are kept as "held". Staff can send them one by one from **System**, so an old one is never sent by surprise. Links that work like a password are wiped from our copy once sent.
 

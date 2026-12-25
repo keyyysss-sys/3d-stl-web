@@ -1,0 +1,87 @@
+# Where things stand
+
+25 December 2026, for the owner.
+
+**The marketplace works from start to finish with pretend payments. It has never touched a real card, a real inbox or a real customer.** Two of the thirteen things the brief wanted proven, H and I, ask for Stripe's test mode. That needs your own Stripe account, so those two are only half done.
+
+## The thirteen things that "must actually work"
+
+"Works" means a test walks through it in a real browser, on a desktop and a phone-sized screen, against the finished build with the real slicer. Anybody can run them again with `npm run e2e`.
+
+| | What the brief asked for | Result |
+| --- | --- | --- |
+| A | Browse a permitted design and order it | **Works.** A visitor without an account buys one of our own designs |
+| B | Upload an STL, get a price that can be defended or one from a person | **Works.** OrcaSlicer slices the file with the profile of the chosen maker's printer, and the price keeps a link to that run. If it cannot, up to three makers nearby are asked for a price, and the customer can pay one of them |
+| C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it |
+| D | A maker who is not available | **Works.** When a maker says no, does not answer or pauses, the next one is asked and the customer is told |
+| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested |
+| F | A designer quotes and delivers | **Works.** Quote, payment, files, a request for changes, approval |
+| G | The finished design goes to a printer | **Works.** "Print this" opens a price with the approved file in it |
+| H | A maker joins and is paid through Stripe Connect in test mode | **Half.** Joining, checking, listing and earnings work. The part inside Stripe ran only against a stand-in on this machine |
+| I | A customer pays through Stripe in test mode | **Half.** The same reason |
+| J | Postage shown by itself | **Works.** It has its own line from the first price to the receipt |
+| K | Makers can pause printers | **Works.** One printer or everything. Jobs they had not answered move on |
+| L | Reviews only after a finished order | **Works.** One per order, from the person who paid. The database refuses anything else |
+| M | Staff run the marketplace | **Works.** Checking makers, printers and designers, listing designs, orders, refunds, problems, disputes, reviews, people. Support staff cannot move money |
+
+## What was run
+
+| | Result |
+| --- | --- |
+| Rules, money, dates, access, every order step, Stripe's messages, the real slicer | 241 tests pass |
+| The journeys above and every page, in Chrome's engine, on two screen sizes | 48 walks pass |
+| Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
+| Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
+| The Docker images | Built, started, one whole order through them, a backup made and restored |
+
+## What was not checked
+
+- **Stripe, Resend, Australia Post and cloud file storage themselves.** The code is written and tested against stand-ins that check what we send. [INTEGRATIONS](INTEGRATIONS.md) says how to connect each one, and has a walk-through for Stripe that proves H and I.
+- **A printed object.** Our 18 designs are watertight, and the slicer took them in all 118 pairs of design and printer that the demo needs. Nobody has printed one. Their pictures are drawn from the slicer's own toolpath and say so.
+- **Many people at once.** Nothing was load-tested.
+- **A real iPhone or Mac, and Firefox.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
+- **The law.** The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) has the questions for a lawyer.
+
+## Decisions that are yours
+
+These have a sensible value so that everything works. None of them is a recommendation.
+
+| Decision | What it does today | Where |
+| --- | --- | --- |
+| The name | "Fettle". Nobody has searched the trade marks register | `src/config.ts` |
+| Your share | 10% of the print or the design, nothing on postage. Stripe's card fee comes out of it | `PLATFORM_FEE_BPS` |
+| When the next maker costs more | Nobody is charged more. The customer chooses: wait for somebody who can do it for that, or have all of it back. Small differences in how a price splits come out of your share | `src/server/orders/assign.ts` |
+| How long a maker has to answer | 12 hours, then the next one is asked | `MAKER_RESPONSE_HOURS` |
+| When makers are paid | When the customer says it arrived, 3 days after delivery, or 5 days after the latest expected arrival | `src/config.ts` |
+| Cancelling | Free until printing starts. A paid design project can only be cancelled by staff | The terms, and `src/server/orders/state.ts` |
+| Creators whose designs are printed | They are credited, and get no royalty | Needs new code if you want it |
+| Who gets an order | The nearest who can make it, then the least busy. Ratings play no part | `src/server/matching/query.ts` |
+
+## Limits worth knowing
+
+- **MakerWorld and Thingiverse are not sources.** MakerWorld's terms bar automated copying and we found no public way in. Thingiverse's API terms bar selling. Creators can list their own work here, with a link back to the original.
+- **Nothing scans uploads** for weapons, copied designs or anything else. A maker can flag a file, which stops the job until staff look at it.
+- **Suburb-level addresses.** Suburbs complete as people type. Street addresses rely on the browser's own autofill, because Google's terms do not fit our own map.
+- **Some models crash the slicer.** Those go to people for a price.
+- **A bank dispute covers a whole payment.** If it paid for prints from two makers, one staff decision applies to both.
+- **Before posting, cancelling gives everything back.** Part refunds are for after.
+- **No tax invoices**, and designers have no place for an ABN yet. Ask the accountant whether you need them.
+- **Two things only staff can do for people:** change the email on an account (there is no way at all yet), and close an account (a command in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)).
+- **Phone numbers are never asked for.** Makers and customers write to each other on the site.
+- **Public holidays** come from a library, so one a government adds late may be missing from delivery dates.
+
+## Where the result differs from the brief
+
+- **Escrow.** The brief said not to invent it. Money waits in your Stripe balance until an order finishes, and the site never calls that escrow.
+- **Supabase.** The app needs only standard Postgres and S3-style storage. Supabase offers both, so it runs there or anywhere else.
+- **Design skills.** Impeccable, Web Design Guidelines and a Stripe skill were not installed where this was built. `frontend-design` and `dataviz` were, and were used.
+- **Google's address lookup** was planned and dropped, for the reason above.
+
+## What to do next, in this order
+
+1. **Ask Stripe whether an Australian marketplace may use "separate charges and transfers".** Everything about money rests on the answer, and it costs nothing to ask.
+2. **Put it on a server with Stripe's test keys** and do the walk-through in [INTEGRATIONS](INTEGRATIONS.md#walk-through-it-in-test-mode). That finishes H and I.
+3. **Connect email.** Without it nobody can confirm their address, so no maker can go live.
+4. **Take the legal checklist to a lawyer.** Some answers may change how payments work, so do it before you spend on marketing.
+5. **Sign up a handful of makers in one city before looking for customers.** The site can show a customer that nobody nearby can help. It cannot fix it.
+6. **Print the 18 designs** and photograph them.

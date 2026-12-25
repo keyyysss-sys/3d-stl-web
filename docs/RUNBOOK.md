@@ -2,6 +2,8 @@
 
 For whoever keeps the site up. [INTEGRATIONS.md](INTEGRATIONS.md) covers each outside account, [ARCHITECTURE.md](ARCHITECTURE.md) how it works inside.
 
+To look at the marketplace before putting it anywhere, start the demo in the [README](../README.md#see-it-on-your-own-computer). It has its own made-up people and never touches the real one.
+
 ## The first deploy
 
 You need a machine that runs Docker, a domain, and HTTPS in front. Four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once.
@@ -30,7 +32,7 @@ You need a machine that runs Docker, a domain, and HTTPS in front. Four processo
 
 6. Open **System** on the staff pages. The slicer line should name OrcaSlicer 2.5.4 and its profiles, and the list of background tasks that gave up should be empty.
 
-Without Docker, the same steps are `npm ci`, `npm run setup`, `npm run build` and `npm start`, with `npm run build:worker` and `npm run start:worker` for the worker.
+Without Docker, the same steps are `npm ci`, `npm run setup`, `npm run build` and `npm start`, with `npm run build:worker` and `npm run start:worker` for the worker. They read their settings from the environment, or from `.env.local`.
 
 ## Before real customers
 
@@ -52,6 +54,8 @@ Take a backup, get the new code, then:
 docker compose build && docker compose up -d
 ```
 
+`npm audit` lists four moderate findings. They are one issue in a tool used only while developing, `drizzle-kit`, and nothing of it is in the images. Do not run `npm audit fix --force`: it would swap that tool for a much older one.
+
 The release step runs first, and every part of it is safe to repeat. Orders being priced or emailed carry on, because work waits in the database.
 
 To go back, start the images from before. That works as long as the new version's migrations only added things. Keep to that: stop using a column in one release and drop it in a later one.
@@ -72,7 +76,23 @@ Three things, and you need all of them: the database, the files, and `AUTH_SECRE
 docker compose exec -T db pg_dump -U fettle -Fc fettle > fettle-$(date +%F).dump
 ```
 
-Do it every day and keep it on another machine. With a managed database and bucket, turn on point-in-time recovery and versioning instead. A backup also holds people's details, so delete old ones on a schedule.
+```bash
+docker compose exec -T worker tar -C /files -cf - . > fettle-files-$(date +%F).tar
+```
+
+Do both every day, one after the other, and keep them on another machine. With a managed database and bucket, turn on point-in-time recovery and versioning instead. A backup also holds people's details, so delete old ones on a schedule.
+
+**Try a restore before you need one.** This puts a copy in a database of its own, next to the real one, and changes nothing else:
+
+```bash
+docker compose exec -T db createdb -U fettle fettle_copy
+```
+
+```bash
+docker compose exec -T db pg_restore -U fettle -d fettle_copy --no-owner < fettle-2027-01-31.dump
+```
+
+To use it, on this machine or a new one, change `fettle` at the end of `DATABASE_URL` in `compose.yaml` to `fettle_copy` and run `docker compose up -d`. Files go back with `docker compose exec -T worker tar -C /files -xf - < fettle-files-2027-01-31.tar`.
 
 ## Is it healthy?
 
@@ -82,7 +102,7 @@ Do it every day and keep it on another machine. With a managed database and buck
 | `GET :3001/` on the worker | `200`. It has done something in the last ten minutes |
 | The first staff page | Nothing overdue. It lists everything that needs a person, and how long the oldest has waited |
 
-Point an uptime checker at the first two. The app's own log lines are one line of JSON each, without email addresses or keys. Next.js prints its own in plain text.
+Point an uptime checker at the first. Compose does not open the worker's port to the outside, so on the machine itself `docker compose ps` says whether each part is healthy. The app's own log lines are one line of JSON each, without email addresses or keys. Next.js prints its own in plain text.
 
 ## When something is wrong
 

@@ -63,11 +63,15 @@ If a file cannot be sliced, up to three makers nearby are asked for a price by h
 
 ### Paying
 
-One payment can cover several prints from different makers, each its own order. The server works the total out again and refuses if it is not what the customer saw. An order is **only** marked paid by a signed Stripe webhook, or by asking Stripe directly when the customer comes back first. Every webhook is stored once by its Stripe id, then processed by a job, so repeats and late arrivals do no harm.
+One payment can cover several prints from different makers, each its own order. Prints that one maker will post together share a parcel, and its postage is charged once. The server works the total out again and refuses if it is not what the customer saw. An order is **only** marked paid by a signed Stripe webhook, or by asking Stripe directly when the customer comes back first. Every webhook is stored once by its Stripe id, then processed by a job, so repeats and late arrivals do no harm.
 
 Money follows Stripe's *separate charges and transfers*: the customer pays us, and we transfer the maker's share when the order finishes. This fits one payment for several makers, and a job that changes maker. The cost is that refunds, disputes and Stripe's fee fall on the platform first. It is **not** escrow, and the site never says it is.
 
 `payments/split.ts` is the only place that divides an order's money.
+
+### One parcel, one job
+
+Prints from the same payment that the same maker will post share a `parcel_id`. Until it is posted, a parcel is **one job**: it is offered, accepted, handed to someone else and posted as a whole, so a maker takes all of it or none. The postage sits on the first print in it. If that print is cancelled, the postage moves to the next, because something still has to be posted. After posting, each print is checked, refunded and reviewed by itself. The rules are in `orders/parcel.ts`.
 
 ### Finding a maker
 
@@ -78,16 +82,35 @@ paid ─► offered to the chosen or nearest maker ─► accepted ─► printi
         next nearest who can print it, sliced again on their printer
               │ costs more than was paid, or nobody is left
               ▼
-        the customer decides: wait, choose, or a full refund
+        the customer decides: wait, or a full refund
 ```
 
-Offers go out one at a time, up to six. Someone who already said no is not asked again in the same search. A new maker is paid at least what they would have charged; if that is more than the first maker's share, the gap comes out of our commission and never out of the customer's pocket. Every step is written to the order's history, and the customer sees it happen. If nobody can do it, the order waits on a list or is refunded. There is no hidden fallback.
+Offers go out one at a time, up to six. Someone who already said no is not asked again in the same search. A new maker is paid at least what they would have charged; if that is more than the first maker's share, the gap comes out of our commission and never out of the customer's pocket. Every step is written to the order's history, and the customer sees it happen. If nobody can do it, the order waits on a list or is refunded. There is no hidden fallback. The housekeeping also looks every minute for paid orders that have gone quiet, so an order cannot be lost because one message was.
 
 ### A design project
 
 Brief ─► the customer sees designers who suit it and asks some ─► they quote ─► customer picks and pays ─► files delivered ─► approved, or changes asked for ─► designer paid ─► "Print this" opens a price with the approved file already in it.
 
 Designers who are not picked lose access to the files. Seven quiet days after a delivery count as approval, and the customer is told so beforehand.
+
+### The queue
+
+`jobs` is a table, and a worker takes the next row that is due. Two rules decide which one:
+
+- **Work somebody is waiting for goes first.** Pricing the catalogue ahead of time, importing designs and the daily tidy-up are marked `background` and wait behind everything else. If a customer asks for a price that is already queued in the background, it moves to the front.
+- **Slow work cannot block quick work.** A worker reads and slices `WORKER_CONCURRENCY` files at once, and has one more lane for the rest: payments, offers, emails. One of the slow lanes leaves background work alone, so a customer's file starts at once.
+
+With 114 catalogue prices waiting, an upload had its price 1.3 seconds after the file arrived. Before these rules it took 65 seconds with half as many. (One small part, on four processor cores.)
+
+A job that fails is tried again after 5 seconds, then 20, 80 and so on. After its last try it is on the staff pages with its error and a button to run it again. If a worker dies in the middle of one, it goes back in the queue after 15 minutes. `jobs/lanes.ts` holds the lanes, and `jobs/schedule.ts` what happens every minute.
+
+### When somebody leaves halfway
+
+- **Uploads, prices and the bag** live in the database, under a random id in a cookie or under the account. They are still there when the browser is closed and opened again.
+- **An unfinished payment** has a private link that puts the same prints back in front of them on any device. We email it only to people who ticked the box, once, 3 to 24 hours later, with a link that stops it.
+- **Ordering again** makes a new price from the same file and choices. Nothing is ever charged at an old price.
+- **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`). The privacy page says exactly this, so change both together.
+- **Closing an account** is a command for staff (`scripts/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest.
 
 ## Rules that must not break
 
@@ -100,6 +123,7 @@ Each of these has tests.
 5. **A customer's name and address** reach a maker only after they accept, and only while they need it.
 6. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
 7. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
+8. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
 
 ## Things that look odd but are on purpose
 
