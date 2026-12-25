@@ -6,6 +6,7 @@ import { checkoutQuotes, PriceChanged } from "@/server/orders/checkout";
 import { confirmReceived } from "@/server/orders/customer";
 import { closeReport } from "@/server/admin/service";
 import { acceptOrder, declineOrder, markPosted, startPrinting } from "@/server/orders/maker";
+import { orderView } from "@/server/orders/view";
 import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { createQuote, getQuote } from "@/server/quotes/service";
@@ -80,7 +81,9 @@ describe("buying a print", () => {
     expect(call.body).toMatchObject({ amount: String(q.price!.earningsCents), currency: "aud", destination: acct.providerAccountId, transfer_group: o.checkoutId });
     expect(call.body.source_transaction).toMatch(/^ch_/);
 
-    expect(await history(o.id)).toEqual(["finding_maker", "note", "accepted", "printing", "dispatched", "delivered", "completed"]);
+    const steps = await history(o.id);
+    expect(steps).toEqual(["finding_maker", "note", "accepted", "printing", "dispatched", "delivered", "completed"]);
+    expect((await orderView(v, o.code)).events.map((e) => e.to ?? "note"), "the customer reads it newest first").toEqual(steps.toReversed());
     expect(await emails()).toEqual(["maker-new-order", "order-accepted", "order-dispatched", "order-paid", "order-printing", "payout-blocked", "payout-sent", "review-invite"].sort());
     // No Resend key here, so nothing may claim to have been sent.
     expect(new Set((await db.select({ s: schema.emails.status }).from(schema.emails)).map((e) => e.s))).toEqual(new Set(["held"]));

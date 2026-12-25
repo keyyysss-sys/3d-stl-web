@@ -1,5 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import * as desk from "@/server/admin/desk";
+import { workload } from "@/server/admin/queries";
 import * as admin from "@/server/admin/service";
 import { news } from "@/server/account";
 import { db, schema } from "@/server/db";
@@ -201,5 +203,34 @@ describe("cancelling", () => {
     await cancelOrder(o.id, v);
     await drain();
     expect((await news(a.user.id)).filter((n) => /cancelled|refunded/.test(n.title))).toHaveLength(1);
+  });
+});
+
+describe("staff lists", () => {
+  const names = <T extends object>(views: T) => Object.keys(views) as (keyof T)[];
+
+  it("open in every view, when searched, and past the last page", async () => {
+    await posted();
+    for (const q of [null, "bracket", "50%_'"]) for (const page of [1, 2]) {
+      for (const view of names(desk.ORDER_VIEWS)) await desk.findOrders({ view, q, page });
+      for (const view of names(desk.DESIGN_VIEWS)) for (const source of [null, "originals"]) await desk.findDesigns({ view, q, source, page });
+      for (const view of names(desk.PEOPLE_VIEWS)) await desk.findPeople({ view, q, page });
+      for (const view of names(desk.MAIL_VIEWS)) await desk.findEmails({ view, q, page });
+      await desk.reportsDesk({ q, page });
+      await desk.staffLog(page);
+    }
+    expect((await desk.findOrders({ view: "open", q: null, page: 1 })).rows).toHaveLength(1);
+    expect((await desk.findOrders({ view: "open", q: null, page: 2 })).rows).toHaveLength(0);
+    expect((await desk.findOrders({ view: "done", q: "BRACKET", page: 1 })).rows, "a search looks at every order, whatever the view").toHaveLength(1);
+  });
+
+  it("point out an order paid for months ago, until it is finished", async () => {
+    const { v, o } = await posted();
+    const old = async () => [(await desk.findOrders({ view: "old", q: null, page: 1 })).rows.length, (await workload()).find((w) => w.kind === "old")!.n];
+    expect(await old()).toEqual([0, 0]);
+    await db.update(schema.orders).set({ placedAt: sql`now() - interval '76 days'` }).where(eq(schema.orders.id, o.id));
+    expect(await old()).toEqual([1, 1]);
+    await confirmReceived(o.id, v);
+    expect(await old()).toEqual([0, 0]);
   });
 });

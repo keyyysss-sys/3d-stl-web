@@ -85,11 +85,11 @@ async function handle(event: Stripe.Event & { related_object?: { id: string }; a
     case "refund.created":
     case "refund.updated":
     case "refund.failed": {
-      const r = event.data.object as Stripe.Refund;
+      const r = event.data.object as Stripe.Refund, ours = r.metadata?.refund;
       // The ones we ask for carry a note saying so. Any other was made by hand in Stripe's dashboard.
-      if (r.status === "succeeded" && !r.metadata?.refund) await adoptRefund({ id: r.id, paymentIntentId: idOf(r.payment_intent), amountCents: r.amount });
-      if (r.status === "succeeded") await settleRefund(r.id, "succeeded");
-      else if (r.status === "failed" || r.status === "canceled") await settleRefund(r.id, "failed", r.failure_reason ?? undefined);
+      if (r.status === "succeeded" && !ours) await adoptRefund({ id: r.id, paymentIntentId: idOf(r.payment_intent), amountCents: r.amount });
+      if (r.status === "succeeded") await settleRefund({ id: r.id, ours }, "succeeded");
+      else if (r.status === "failed" || r.status === "canceled") await settleRefund({ id: r.id, ours }, "failed", r.failure_reason ?? undefined);
       return;
     }
     case "charge.dispute.created":

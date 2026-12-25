@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { ALIKE, apart } from "../../lib/colour";
 import { db, schema } from "../db";
 import type { Viewer } from "../files/service";
 import { forCustomer } from "../quotes/view";
-import { getOrderFor, liveAssignment, O, type Order } from "./core";
+import { getOrderFor, liveAssignment, O, refundsOf, type Order } from "./core";
 import { comesBack, jobOf } from "./parcel";
 import { CUSTOMER_CAN_CANCEL } from "./state";
 
@@ -21,7 +21,7 @@ export async function orderView(viewer: Reader, code: string) {
     o.printerId ? db.select({ name: schema.printerModels.model, brand: schema.printerModels.manufacturer }).from(schema.printers).innerJoin(schema.printerModels, eq(schema.printerModels.id, schema.printers.modelId)).where(eq(schema.printers.id, o.printerId)) : [],
     o.quoteId ? db.select({ q: schema.quotes, material: schema.materials.name, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, tint: schema.designs.tint, slug: schema.designs.slug, shown: schema.designs.shownColour }).from(schema.quotes).innerJoin(schema.materials, eq(schema.materials.id, schema.quotes.materialId)).leftJoin(schema.designs, eq(schema.designs.id, schema.quotes.designId)).where(eq(schema.quotes.id, o.quoteId)) : [],
     db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)),
-    db.select().from(schema.refunds).where(eq(schema.refunds.orderId, o.id)).orderBy(asc(schema.refunds.createdAt)),
+    refundsOf(db, o.id),
     db.select().from(schema.payments).where(eq(schema.payments.checkoutId, o.checkoutId)).orderBy(desc(schema.payments.createdAt)).limit(1),
     o.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, o.projectId)) : [],
     o.parcelId ? db.select({ code: O.code, title: O.title, status: O.status }).from(O).where(and(eq(O.parcelId, o.parcelId), ne(O.id, o.id))).orderBy(O.id) : [],
@@ -33,7 +33,7 @@ export async function orderView(viewer: Reader, code: string) {
   const [stock] = q?.shown && q.q.colour && (o.printerId ?? q.q.printerId) ? await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, (o.printerId ?? q.q.printerId)!), eq(schema.printerMaterials.materialId, q.q.materialId))) : [];
   const hex = stock?.colours.find((c) => c.name === q!.q.colour)?.hex;
   const going = o.delivery === "collect" && ["accepted", "printing", "ready"].includes(o.status) && maker;
-  const openRefund = refunds.find((r) => ["requested", "approved", "processing"].includes(r.status)) ?? null;
+  const openRefund = refunds.some((r) => ["requested", "approved", "processing"].includes(r.status)), owed = refunds.some((r) => r.owed);
   return {
     order: { id: o.id, code: o.code, kind: o.kind, status: o.status, title: o.title, totalCents: o.totalCents, delivery: o.delivery, shipTo: o.shipTo, dispatchBy: o.dispatchBy, arriveFrom: o.arriveFrom, arriveTo: o.arriveTo, carrier: o.carrier, trackingNumber: o.trackingNumber, trackingUrl: o.trackingUrl, placedAt: o.placedAt, dispatchedAt: o.dispatchedAt, deliveredAt: o.deliveredAt, completedAt: o.completedAt, email: o.email, hasAccount: !!o.userId },
     price: forCustomer(o.price), requestCode: request?.code ?? null,
@@ -47,12 +47,14 @@ export async function orderView(viewer: Reader, code: string) {
     events: events.map((e) => ({ id: e.id, at: e.createdAt, message: e.message, to: e.toStatus })),
     threadId: thread?.id ?? null,
     review: review ? { rating: review.rating, body: review.body } : null,
-    refunds: refunds.map((r) => ({ id: r.id, status: r.status, amountCents: r.amountCents, reason: r.reason, note: r.decisionNote })), openRefund: !!openRefund,
+    /** One that failed is only worth telling them about while they are still owed it. */
+    refunds: refunds.filter((r) => r.status !== "failed" || r.owed).map((r) => ({ id: r.id, status: r.status, amountCents: r.amountCents, note: r.decisionNote, /** Not to their card. The note says how. */ byHand: r.status === "succeeded" && !r.providerRefundId })),
+    /** A refund is not settled, so the maker is not paid yet. */ held: openRefund || owed,
     simulated: payment?.provider === "simulated", testMode: payment?.provider === "stripe" && payment.status !== "pending" && !payment.livemode,
     checkBy: o.deliveredAt ? new Date(o.deliveredAt.getTime() + POLICY.daysToCheck * 86_400_000) : null,
     can: {
       cancel: CUSTOMER_CAN_CANCEL.includes(o.status), wait: o.status === "needs_customer",
-      confirm: ["ready", "dispatched", "delivered"].includes(o.status) && !openRefund,
+      confirm: ["ready", "dispatched", "delivered"].includes(o.status) && !openRefund && !owed,
       report: ["printing", "ready", "dispatched", "delivered", "completed"].includes(o.status) && !openRefund,
       review: ["delivered", "completed"].includes(o.status) && !review && !!o.makerId, again: !!o.quoteId && !["awaiting_payment"].includes(o.status),
     },

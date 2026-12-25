@@ -1023,7 +1023,8 @@ export const orderEvents = pgTable(
     toStatus: orderStatus("to_status"),
     message: text("message").notNull(),
     customerVisible: boolean("customer_visible").notNull().default(true),
-    createdAt: createdAt(),
+    /** The clock, not the start of the transaction, so steps written together keep their order. */
+    createdAt: at("created_at").notNull().default(sql`clock_timestamp()`),
   },
   (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)],
 );
@@ -1099,6 +1100,8 @@ export const refunds = pgTable(
     decisionNote: text("decision_note"),
     providerRefundId: text("provider_refund_id").unique(),
     error: text("error"),
+    /** How often Stripe has refused it or sent it back. It is part of the next request, which makes that a new one. */
+    tries: smallint("tries").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1123,7 +1126,14 @@ export const transfers = pgTable(
     commissionCents: cents("commission_cents").notNull(),
     provider: paymentProvider("provider").notNull(),
     providerTransferId: text("provider_transfer_id").unique(),
+    /** What has reached them, less anything taken back. `amountCents` is what they should have; a job brings the two together. */
+    sentCents: cents("sent_cents").notNull().default(0),
+    /** Why they have to wait, in words they can read. */
     blockedReason: text("blocked_reason"),
+    /** What went wrong last time, in Stripe's words. Only staff see it. */
+    error: text("error"),
+    /** How often Stripe has refused. It answers a repeated request with the old refusal, so this goes into the next one to make it new. */
+    tries: smallint("tries").notNull().default(0),
     paidAt: at("paid_at"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1131,7 +1141,7 @@ export const transfers = pgTable(
   (t) => [
     index("transfers_payee_idx").on(t.payeeUserId, t.createdAt),
     index("transfers_status_idx").on(t.status),
-    check("transfers_amount_ck", sql`${t.amountCents} >= 0 and ${t.commissionCents} >= 0`),
+    check("transfers_amount_ck", sql`${t.amountCents} >= 0 and ${t.commissionCents} >= 0 and ${t.sentCents} >= 0`),
   ],
 );
 

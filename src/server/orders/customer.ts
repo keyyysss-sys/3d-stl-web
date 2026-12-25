@@ -3,9 +3,9 @@ import { money } from "../../lib/format";
 import { db, schema, type Tx } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { Refused } from "../errors";
-import { enqueue } from "../jobs/queue";
+import { queueRefund } from "../payments/queue";
 import { finishOrder, openRefund, refundedSoFar } from "../payments/service";
-import { canPartRefund } from "../payments/split";
+import { canPartRefund, refundOwed } from "../payments/split";
 import { hasOpenProblem, liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "./core";
 import { resume } from "./finish";
 import { comesBack, jobOf, leaveParcel, titles } from "./parcel";
@@ -99,6 +99,12 @@ export async function adoptRefund(i: { id: string; paymentIntentId: string | nul
   await db.transaction(async (tx) => {
     const [p] = await tx.select().from(P).where(eq(P.paymentIntentId, i.paymentIntentId ?? ""));
     if (!p || (await tx.select({ id: R.id }).from(R).where(eq(R.providerRefundId, i.id))).length) return;
+    // One of ours failed and someone paid the same amount from the dashboard instead. That is the one it settles.
+    const [failed, ...more] = await tx.select({ id: R.id }).from(R).where(and(eq(R.paymentId, p.id), eq(R.amountCents, i.amountCents), refundOwed("refunds")));
+    if (failed && !more.length) {
+      await tx.update(R).set({ providerRefundId: i.id }).where(eq(R.id, failed.id));
+      return;
+    }
     const orders = await tx.select({ id: O.id }).from(O).where(eq(O.checkoutId, p.checkoutId)).orderBy(O.id);
     const fits: { o: Order; all: boolean }[] = [];
     for (const { id } of orders) {
@@ -132,7 +138,7 @@ export async function decideRefund(staffId: string, refundId: string, i: { appro
     const said = i.approve ? `Our team approved a refund of ${money(i.amountCents)}. ${i.note}`.trim() : `Our team looked into this and did not approve a refund. ${i.note}`.trim();
     const closed = i.approve && i.amountCents === left && (await stopWork(tx, o, staffId, said));
     if (!closed) await logEvent(tx, o.id, { actor: "staff", userId: staffId, message: said });
-    if (i.approve) await enqueue(tx, "payment.refund", { refundId }, { dedupeKey: `refund:${refundId}`, maxAttempts: 8 });
+    if (i.approve) await queueRefund(tx, refundId);
     else await resume(tx, o);
     await notify(tx, o.userId, { title: i.approve ? `Refund approved for ${o.title}` : `We looked into ${o.title}`, body: i.approve ? `We are refunding ${money(i.amountCents)}.` : "We have not approved a refund. The reason is on your order.", href: `/orders/${o.code}` });
     await sendEmail(tx, { kind: "refund-decided", to: o.email, orderId: o.id, dedupeKey: `refund-decided:${refundId}`, subject: i.approve ? `Refund approved for ${o.title}` : `About your problem with ${o.title}`, body: [i.approve ? `We are refunding ${money(i.amountCents)}.` : "We looked into this carefully and have not approved a refund.", ...(i.note ? [i.note] : [])], action: { label: "See your order", url: orderLink(o) } });

@@ -15,6 +15,7 @@ import { DemoTag, Notice, Prose, Rating, Specs, Status, Working } from "@/ui/bit
 import { FileList } from "@/ui/file-list";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { LinkNeeded } from "@/ui/link-needed";
+import { RefundLines } from "@/ui/refund-lines";
 import { one } from "@/ui/searched";
 import { Steps } from "@/ui/steps";
 import { Thread } from "@/ui/thread";
@@ -141,14 +142,14 @@ function Compare({ code, quotes }: { code: string; quotes: RequestView["asked"] 
 function Project({ v, name }: { v: RequestView; name: string }) {
   const p = v.project!, [latest, ...older] = v.deliveries, files = latest?.files.filter((f) => f.printable) ?? [];
   const approved = v.deliveries.flatMap((d) => d.files).find((f) => f.id === p.approvedFileId);
-  const done = !!p.approvedAt;
+  const done = !!p.approvedAt, owed = p.refunds.find((x) => x.status === "failed");
   return (
     <>
       <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now">
         {p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status) ? (
           <>
-            <h2 id="now" className="text-2xl">{p.order.status === "refunded" ? "Refunded" : "This project has ended"}</h2>
-            <p className="mt-3 max-w-prose">{(p.order.status === "refunded" ? p.ended?.replace("is being refunded", "has been refunded") : p.ended) ?? (p.refunds.some((x) => x.status === "succeeded") ? "Your money has been sent back." : "Nothing more will happen on it.")}</p>
+            <h2 id="now" className="text-2xl">{p.order.status === "refunded" && !owed ? "Refunded" : "This project has ended"}</h2>
+            <p className="mt-3 max-w-prose">{owed ? `We still owe you ${money(owed.amountCents)}, because the refund did not go through. Our team has been told and will sort it out with you.` : (p.order.status === "refunded" ? p.ended?.replace("is being refunded", "has been refunded") : p.ended) ?? (p.refunds.some((x) => x.status === "succeeded") ? "Your money has been sent back." : "Nothing more will happen on it.")}</p>
             {p.stage === "cancelled" && <><p className="mt-3 max-w-prose">Your brief, photos and files are saved, so you can send the same brief to another designer.</p><div className="mt-6"><AskSomeoneElse code={v.request.code} /></div></>}
           </>
         )
@@ -193,7 +194,7 @@ function ProjectSide({ v }: { v: RequestView }) {
       <h2 className="text-lg">What you agreed</h2>
       <Prose className="mt-3 text-base" text={p.scope} />
       <Specs className="mt-4" rows={[["Paid", money(p.priceCents)], ["Rounds of changes", `${p.revisionsUsed} of ${p.revisions} used`], ...(p.dueOn ? [["Due", dayLong(p.dueOn)] as [string, string]] : []), ["Order", p.order.code]]} />
-      {p.refunds.map((x) => <p key={x.id} className="mt-3 border-l-[6px] border-ink bg-road px-4 py-2.5 text-sm">{x.status === "succeeded" ? `Refunded ${money(x.amountCents)}.` : x.status === "declined" ? "Your refund request was not approved." : x.status === "requested" ? "Your problem report is with our team." : `Refund of ${money(x.amountCents)} on its way.`}{x.note && ` ${x.note}`}</p>)}
+      <RefundLines refunds={p.refunds} />
       {!p.openProblem && ["in_progress", "delivered", "completed"].includes(p.order.status) && <div className="mt-4"><ProblemForm design code={p.order.code} /></div>}
     </div>
   );

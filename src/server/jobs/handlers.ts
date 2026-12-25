@@ -4,7 +4,8 @@ import { db, schema } from "../db";
 import { deliverEmail } from "../email/outbox";
 import { analyseFile } from "../mesh/service";
 import { checkWaitlist, expireOffer, offerOrder } from "../orders/assign";
-import { autoComplete, runRefund, runTransfer } from "../payments/service";
+import { watchBalance } from "../payments/balance";
+import { autoComplete, refundStopped, runRefund, runTransfer } from "../payments/service";
 import { processStripeEvent } from "../payments/webhooks";
 import { refreshWaitingQuotes } from "../quotes/service";
 import { forgetUnused } from "../retention";
@@ -48,8 +49,9 @@ export const HANDLERS: { [K in JobKind]: Handler<K> } = {
   "payment.transfer": { run: ({ orderId }) => runTransfer(orderId) },
   "payment.refund": {
     run: ({ refundId }) => runRefund(refundId),
-    dead: async ({ refundId }, error) => { await db.update(schema.refunds).set({ status: "failed", error }).where(eq(schema.refunds.id, refundId)); },
+    dead: ({ refundId }, error) => refundStopped(refundId, error),
   },
+  "payment.balance": { run: () => watchBalance() },
   "webhook.process": { run: ({ eventId }) => processStripeEvent(eventId) },
   "design.sync": { run: ({ sourceId }) => syncSource(sourceId) },
   "waitlist.check": { run: () => checkWaitlist() },

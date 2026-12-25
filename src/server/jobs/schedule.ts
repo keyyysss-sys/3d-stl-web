@@ -4,6 +4,7 @@ import { sliceAhead } from "../catalogue/prices";
 import { findForgotten } from "../orders/assign";
 import { closeCheckout } from "../orders/checkout";
 import { remindUnfinished } from "../orders/unfinished";
+import { paymentMode } from "../payments/driver";
 import { enqueue, releaseStale } from "./queue";
 
 /** Housekeeping that runs every minute. Each step is safe to run twice or on several workers. */
@@ -34,8 +35,10 @@ export async function tick(now = new Date()): Promise<void> {
 
   const day = 24 * 3600_000;
   // Once a day. Finished jobs are kept long enough to tell when the last one ran.
-  const [tidied] = await db.select({ id: schema.jobs.id }).from(schema.jobs).where(and(eq(schema.jobs.kind, "data.tidy"), gt(schema.jobs.createdAt, new Date(now.getTime() - day)))).limit(1);
-  if (!tidied) await enqueue(db, "data.tidy", {}, { dedupeKey: "tidy", maxAttempts: 3, background: true });
+  for (const kind of ["data.tidy", ...(paymentMode() === "stripe" ? ["payment.balance" as const] : [])] as const) {
+    const [today] = await db.select({ id: schema.jobs.id }).from(schema.jobs).where(and(eq(schema.jobs.kind, kind), gt(schema.jobs.createdAt, new Date(now.getTime() - day)))).limit(1);
+    if (!today) await enqueue(db, kind, {}, { dedupeKey: `daily:${kind}`, maxAttempts: 3, background: true });
+  }
 
   // Finished jobs are only useful for a while.
   if (now.getMinutes() === 7) await db.delete(schema.jobs).where(and(inArray(schema.jobs.status, ["done"]), lt(schema.jobs.finishedAt, new Date(now.getTime() - 14 * day))));

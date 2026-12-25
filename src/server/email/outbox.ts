@@ -11,7 +11,8 @@ export type EmailKind =
   | "order-printing" | "order-dispatched" | "order-ready" | "order-delivered" | "order-cancelled" | "maker-order-withdrawn"
   | "refund-requested" | "refund-decided" | "refund-paid" | "provider-refunded" | "review-invite" | "payout-sent" | "payout-blocked" | "payout-failed"
   | "request-received" | "designer-invited" | "quote-received" | "quote-accepted" | "design-delivered" | "design-changes" | "design-approved" | "design-handed-back"
-  | "manual-quote-asked" | "manual-quote-answered" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder" | "staff-dispute";
+  | "manual-quote-asked" | "manual-quote-answered" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder"
+  | "refund-bounced" | "staff-dispute" | "staff-refund" | "staff-payment" | "staff-balance";
 
 /** Emails whose link is as good as a password. */
 export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email"]);
@@ -48,15 +49,16 @@ export const emailLive = () => !!env().RESEND_API_KEY;
 
 /**
  * Writes the email in the same transaction as the change it reports. Without a Resend key it is
- * stored as "held": visible to staff, and never described as sent.
+ * stored as "held": visible to staff, and never described as sent. Returns false if they have been told this before.
  */
-export async function sendEmail(conn: Conn, c: EmailContent): Promise<void> {
+export async function sendEmail(conn: Conn, c: EmailContent): Promise<boolean> {
   const { html, text } = render(c);
   const live = emailLive();
   const [row] = await conn.insert(schema.emails).values({
     kind: c.kind, toEmail: c.to, subject: c.subject, html, textBody: text, dedupeKey: c.dedupeKey, orderId: c.orderId, status: live ? "queued" : "held",
   }).onConflictDoNothing().returning({ id: schema.emails.id });
   if (row && live) await enqueue(conn, "email.send", { emailId: row.id }, { dedupeKey: `email:${row.id}`, maxAttempts: 6 });
+  return !!row;
 }
 
 /** Job: hand one email to Resend. Throws to retry; a refusal that will not change is recorded as failed. */

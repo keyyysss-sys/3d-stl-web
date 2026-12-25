@@ -12,7 +12,7 @@ import { Docket, Notice, Prose, Specs, Status, type Tone } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { DETAIL, plain, STRENGTH } from "@/ui/words";
 import { Act } from "../../act";
-import { Actions, OrderStatusTag, RefundActions, Table } from "../../parts";
+import { Actions, because, OrderStatusTag, OwedRefund, RefundActions, Table } from "../../parts";
 
 export const metadata: Metadata = { title: "Order" };
 export default function Page(p: PageProps<"/admin/orders/[code]">) {
@@ -22,14 +22,15 @@ export default function Page(p: PageProps<"/admin/orders/[code]">) {
 const WHO: Record<StaffOrder["events"][number]["actor"], string> = { customer: "Customer", maker: "Maker", designer: "Designer", staff: "Our team", system: "Automatic" };
 const OFFER: Record<StaffOrder["offers"][number]["status"], [Tone, string]> = { offered: ["wait", "Waiting for an answer"], accepted: ["on", "Took the job"], declined: ["off", "Said no"], expired: ["off", "Did not answer"], withdrawn: ["off", "Taken back"], cancelled_by_maker: ["off", "Pulled out"], fulfilled: ["on", "Finished"] };
 const PAID: Record<NonNullable<StaffOrder["payment"]>["status"], string> = { pending: "Not paid", succeeded: "Paid", partially_refunded: "Part refunded", refunded: "Refunded", failed: "Failed", expired: "Never paid" };
-const SENT: Record<NonNullable<StaffOrder["transfer"]>["status"], string> = { pending: "On its way", blocked: "Held", paid: "Sent", failed: "Failed", reversed: "Taken back" };
+const SENT: Record<Exclude<NonNullable<StaffOrder["transfer"]>["status"], "reversed">, string> = { pending: "On its way", blocked: "Held", paid: "Sent", failed: "Failed" };
+const BACK: Record<StaffOrder["refunds"][number]["status"], string> = { requested: "asked for", approved: "on its way", processing: "on its way", succeeded: "returned", failed: "did not go through", declined: "turned down" };
 
 async function Order({ params }: PageProps<"/admin/orders/[code]">) {
   const { user } = await requireStaff(), v = await staffOrder((await params).code);
   if (!v) notFound();
   const { order: o, part, who, payment, transfer } = v, boss = user.role === "admin", print = o.kind === "print", worker = print ? "maker" : "designer";
-  const asked = v.refunds.find((r) => r.status === "requested"), held = v.reports.filter((r) => r.status === "open"), dispute = v.disputes.find((d) => !["won", "warning_closed", "prevented"].includes(d.status) && !d.decision), openRefund = v.refunds.some((r) => ["requested", "approved", "processing"].includes(r.status));
-  const canMoveOn = print && ["finding_maker", "needs_customer", "waitlisted", "accepted", "printing"].includes(o.status) && !held.length, canFinish = print && ["ready", "dispatched", "delivered"].includes(o.status) && !openRefund && !dispute, canRefund = !!payment && payment.status !== "pending" && v.leftCents > 0 && !openRefund;
+  const asked = v.refunds.find((r) => r.status === "requested"), held = v.reports.filter((r) => r.status === "open"), dispute = v.disputes.find((d) => !["won", "warning_closed", "prevented"].includes(d.status) && !d.decision), openRefund = v.refunds.some((r) => ["requested", "approved", "processing"].includes(r.status)), owed = v.refunds.filter((r) => r.owed);
+  const canMoveOn = print && ["finding_maker", "needs_customer", "waitlisted", "accepted", "printing"].includes(o.status) && !held.length, canFinish = print && ["ready", "dispatched", "delivered"].includes(o.status) && !openRefund && !owed.length && !dispute, canRefund = !!payment && payment.status !== "pending" && o.status !== "refunded" && v.leftCents > 0 && !openRefund && !owed.length;
   return (
     <>
       {v.refunds.some((r) => ["approved", "processing"].includes(r.status)) && <KeepFresh seconds={4} />}
@@ -39,7 +40,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
         <p className="figures mt-1 text-ash">{o.code}, {o.placedAt ? `placed ${when(o.placedAt)}` : "never paid for"}{v.siblings.length > 0 && <>, paid together with {v.siblings.map((s, i) => <span key={s.code}>{i > 0 && ", "}<Link href={`/admin/orders/${s.code}`} className="link">{s.title}</Link>{o.parcelId && s.parcelId === o.parcelId && " (same parcel)"}</span>)}</>}</p>
       </header>
 
-      {(asked || held.length > 0 || dispute) && (
+      {(asked || owed.length > 0 || held.length > 0 || dispute) && (
         <div className="mt-6 grid gap-4">
           {held.map((r) => (
             <Notice key={r.id} tone="problem" title="On hold: someone says this should not be printed">
@@ -61,6 +62,12 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
               ) : <p className="mt-2">Only an administrator can answer this. You can add a note for them below.</p>}
             </Notice>
           )}
+          {owed.map((r) => (
+            <Notice key={r.id} tone="problem" title={`A refund of ${money(r.amountCents)} did not go through`}>
+              <p>{r.error && `${because(r.error)} `}The customer is still owed this{v.share.providerCents > (transfer?.sentCents ?? 0) && `, and the ${worker} is not paid until it is settled`}.</p>
+              {boss ? <OwedRefund id={r.id} cents={r.amountCents} /> : <p className="mt-2">Only an administrator can send it again.</p>}
+            </Notice>
+          ))}
           {dispute && <Notice tone="problem" title={dispute.status === "lost" ? "The bank took this payment back" : "The customer disputed this with their bank"}><p>{money(dispute.amountCents)}, {dispute.reason.replaceAll("_", " ")}. <Link href="/admin/money#disputes" className="link">Go to disputes</Link></p></Notice>}
         </div>
       )}
@@ -124,10 +131,10 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
               ["Payment", payment ? `${PAID[payment.status]}${payment.provider === "simulated" ? " (test, no money moved)" : payment.livemode ? "" : " (Stripe test mode)"}` : "None"],
               ...(v.refundedCents ? [["Refunded", money(v.refundedCents)] as [string, string]] : []),
               ["Our commission", money(v.share.commissionCents)], [`The ${worker} earns`, money(v.share.providerCents)],
-              ["Sent to them", transfer ? `${SENT[transfer.status]}, ${money(transfer.amountCents)}` : "When the order finishes"],
+              ["Sent to them", !transfer ? "When the order finishes" : transfer.sentCents > transfer.amountCents ? `${money(transfer.sentCents)}, and ${money(transfer.sentCents - transfer.amountCents)} of it has to come back` : transfer.status === "reversed" ? (transfer.providerTransferId ? "All taken back" : "Nothing, it was refunded first") : `${SENT[transfer.status]}, ${money(transfer.amountCents)}`],
               ...(payment?.provider === "stripe" && payment.paymentIntentId ? [["Stripe", <a key="s" className="link" target="_blank" rel="noreferrer noopener" href={`https://dashboard.stripe.com/${payment.livemode ? "" : "test/"}payments/${payment.paymentIntentId}`}>Open the payment</a>] as [string, React.ReactNode]] : []),
             ]} />
-            {transfer?.blockedReason && <p className="mt-3 text-sm">{transfer.blockedReason}</p>}
+            {(transfer?.error ?? transfer?.blockedReason) && <p className="mt-3 text-sm">{transfer?.error ? <>{because(transfer.error)} <Link className="link" href={`/admin/money#${transfer.sentCents > transfer.amountCents ? "over" : "owed"}`}>See it on the money page</Link></> : transfer?.blockedReason}</p>}
             {v.leftCents + v.refundedCents < o.totalCents && <p className="mt-3 text-sm">{money(o.totalCents - v.refundedCents - v.leftCents)} of this is postage for the whole parcel. If you refund this print before it is posted, that stays with {titles(v.parcel)}.</p>}
             {boss ? (canRefund || canFinish) && (
               <Actions>
@@ -135,7 +142,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
                 {canFinish && <Act action={finishOrder} send={{ id: o.id }} label={`Finish and pay the ${worker}`} busy="Finishing" fields={[{ kind: "note", name: "note", label: "Why now?", hint: "For example, tracking shows it was delivered. The customer sees this." }]} yes="Finish the order" />}
               </Actions>
             ) : <p className="mt-4 text-sm text-ash">Refunds and payments need an administrator.</p>}
-            {v.refunds.length > 0 && <ul className="mt-5 border-t border-line text-sm">{v.refunds.map((r) => <li key={r.id} className="border-b border-line py-2.5"><b className="figures">{money(r.amountCents)}</b> {r.status === "requested" ? "asked for" : r.status}, {date(r.createdAt)}{r.decisionNote && <span className="block text-ash">{r.decisionNote}</span>}{r.error && <span className="block text-stop">{r.error}</span>}</li>)}</ul>}
+            {v.refunds.length > 0 && <ul className="mt-5 border-t border-line text-sm">{v.refunds.toReversed().map((r) => <li key={r.id} className="border-b border-line py-2.5"><b className="figures">{money(r.amountCents)}</b> {BACK[r.status]}, {date(r.createdAt)}{r.decisionNote && <span className="block text-ash">{r.decisionNote}</span>}{r.error && <span className="block text-stop">{because(r.error)}</span>}</li>)}</ul>}
           </section>
 
           <section aria-labelledby="people">

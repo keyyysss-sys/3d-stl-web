@@ -19,7 +19,7 @@ async function Bar() {
       label="Staff tools" name="Staff tools"
       action={<p className="text-sm">{user.name}, {user.role === "admin" ? "administrator" : "support"}. <Link href="/account" className="link font-bold">Your account</Link></p>}
       tabs={[
-        { href: "/admin", label: "To do" }, { href: "/admin/orders", label: "Orders", n: n("late", "stuck") }, { href: "/admin/money", label: "Money", n: n("disputes", "refunds", "transfers", "payouts") },
+        { href: "/admin", label: "To do" }, { href: "/admin/orders", label: "Orders", n: n("late", "stuck", "old") }, { href: "/admin/money", label: "Money", n: n("disputes", "refunds", "transfers", "takebacks", "payouts") },
         { href: "/admin/checks", label: "New makers and designers", n: n("makers", "printers", "designers") }, { href: "/admin/designs", label: "Designs", n: n("designs") }, { href: "/admin/reports", label: "Reviews and reports", n: n("held", "reports") },
         { href: "/admin/people", label: "People" }, { href: "/admin/system", label: "Email and system", n: n("jobs", "emails") },
       ]}

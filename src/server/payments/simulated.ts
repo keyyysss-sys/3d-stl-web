@@ -22,10 +22,15 @@ export const simulatedDriver: PaymentDriver = {
   async refund() {
     return { id: id("refund"), status: "succeeded" };
   },
-  async transfer() {
-    return { id: id("transfer") };
+  async findTransfer() {
+    return null;
   },
-  async reverseTransfer() {},
+  async transfer(i) {
+    return { id: id("transfer"), sentCents: i.amountCents };
+  },
+  async takeBack(i) {
+    return i.leaveCents;
+  },
   async createAccount() {
     return { accountId: id("account") };
   },
@@ -38,5 +43,8 @@ export const simulatedDriver: PaymentDriver = {
   async accountStatus(accountId) {
     const [a] = await db.select().from(schema.payoutAccounts).where(eq(schema.payoutAccounts.providerAccountId, accountId));
     return { transfersActive: a?.transfersActive ?? false, payoutsActive: a?.payoutsActive ?? false, requirementsDue: a?.requirementsDue ?? [] };
+  },
+  async balance() {
+    return null;
   },
 };

@@ -1,13 +1,15 @@
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import { HOLDS_A_KEY } from "../email/outbox";
 import { env } from "../env";
+import { refundsOf } from "../orders/core";
 import { modelChoices, ratesOf } from "../orders/maker-view";
 import { comesBack, jobOf } from "../orders/parcel";
 import type { OrderStatus } from "../orders/state";
-import { canPartRefund, refundedOn, split } from "../payments/split";
+import { canPartRefund, refundedOn, refundNeedsUs, split } from "../payments/split";
 import { detailsOf } from "../people/designers";
 import { printersOf } from "../people/makers";
+import { tooOld } from "./queries";
 
 /** What staff pages read. Every page that calls these asks for a staff session first. */
 const { orders: O, makers: M, designers: De, designs: D, users: U, quotes: Q, modelAnalyses: A, assignments: As, refunds: R, disputes: Di, payments: P, transfers: T, reports: Rp, reviews: Rv, emails: E, designSources: S } = schema;
@@ -48,20 +50,20 @@ export type PrinterToCheck = Awaited<ReturnType<typeof providersToCheck>>["print
 
 const DONE: OrderStatus[] = ["completed", "cancelled", "refunded"];
 const today = sql`to_char(now() at time zone 'Australia/Sydney', 'YYYY-MM-DD')`;
-const openProblem = sql<boolean>`(exists (select 1 from refunds r where r.order_id = ${O.id} and r.status in ('requested','failed')) or exists (select 1 from reports r where r.order_id = ${O.id} and r.status = 'open') or exists (select 1 from disputes d join payments p on p.id = d.payment_id where p.checkout_id = ${O.checkoutId} and d.status not in ('won','warning_closed','prevented') and d.decision is null))`;
-export const ORDER_VIEWS = { open: "Open", late: "Late", stuck: "No maker", problem: "Problems", done: "Finished", all: "Everything" } as const;
+const openProblem = sql<boolean>`(exists (select 1 from refunds r where r.order_id = ${O.id} and ${refundNeedsUs("r")}) or exists (select 1 from reports r where r.order_id = ${O.id} and r.status = 'open') or exists (select 1 from disputes d join payments p on p.id = d.payment_id where p.checkout_id = ${O.checkoutId} and d.status not in ('won','warning_closed','prevented') and d.decision is null))`;
+export const ORDER_VIEWS = { open: "Open", late: "Late", stuck: "No maker", problem: "Problems", old: "Paid long ago", done: "Finished", all: "Everything" } as const;
 export type OrderViewName = keyof typeof ORDER_VIEWS;
 
 export async function findOrders(i: { view: OrderViewName; q: string | null; page: number }) {
   const where: Record<OrderViewName, SQL | undefined> = {
     open: sql`${O.status} not in ('completed','cancelled','refunded')`, late: sql`${O.status} in ('accepted','printing') and ${O.dispatchBy} < ${today}`,
-    stuck: sql`${O.status} in ('waitlisted','needs_customer','finding_maker')`, problem: openProblem, done: inArray(O.status, DONE), all: undefined,
+    stuck: sql`${O.status} in ('waitlisted','needs_customer','finding_maker')`, problem: openProblem, old: tooOld, done: inArray(O.status, DONE), all: undefined,
   };
   // An order nobody paid for is a bag that was left, so it is only found by searching for it.
   const rows = await db.select({ code: O.code, kind: O.kind, title: O.title, status: O.status, customer: O.customerName, email: O.email, totalCents: O.totalCents, placedAt: O.placedAt, dispatchBy: O.dispatchBy, who: sql<string | null>`coalesce(${M.displayName}, ${De.displayName})`, late: sql<boolean>`coalesce(${O.status} in ('accepted','printing') and ${O.dispatchBy} < ${today}, false)`, problem: openProblem })
     .from(O).leftJoin(M, eq(M.id, O.makerId)).leftJoin(De, eq(De.id, O.designerId))
     .where(and(i.q ? has(i.q, O.code, O.email, O.customerName, O.title, M.displayName, De.displayName) : sql`${O.placedAt} is not null`, i.q ? undefined : where[i.view]))
-    .orderBy(i.view === "late" ? asc(O.dispatchBy) : desc(sql`coalesce(${O.placedAt}, ${O.createdAt})`)).limit(PAGE + 1).offset((i.page - 1) * PAGE);
+    .orderBy(i.view === "late" ? asc(O.dispatchBy) : i.view === "old" ? asc(O.placedAt) : desc(sql`coalesce(${O.placedAt}, ${O.createdAt})`)).limit(PAGE + 1).offset((i.page - 1) * PAGE);
   return paged(rows);
 }
 
@@ -73,7 +75,7 @@ export async function staffOrder(code: string) {
     db.select({ id: schema.orderEvents.id, at: schema.orderEvents.createdAt, actor: schema.orderEvents.actor, who: U.name, message: schema.orderEvents.message, to: schema.orderEvents.toStatus, shown: schema.orderEvents.customerVisible }).from(schema.orderEvents).leftJoin(U, eq(U.id, schema.orderEvents.actorUserId)).where(eq(schema.orderEvents.orderId, o.id)).orderBy(desc(schema.orderEvents.createdAt), desc(schema.orderEvents.id)),
     db.select({ id: As.id, status: As.status, at: As.createdAt, respondBy: As.respondBy, respondedAt: As.respondedAt, reason: As.reason, km: As.distanceKm, earningsCents: As.earningsCents, maker: M.displayName, suburb: M.suburb, userId: M.userId, printer: sql<string>`${schema.printerModels.manufacturer} || ' ' || ${schema.printerModels.model}` })
       .from(As).innerJoin(M, eq(M.id, As.makerId)).innerJoin(schema.printers, eq(schema.printers.id, As.printerId)).innerJoin(schema.printerModels, eq(schema.printerModels.id, schema.printers.modelId)).where(eq(As.orderId, o.id)).orderBy(asc(As.createdAt)),
-    db.select().from(R).where(eq(R.orderId, o.id)).orderBy(desc(R.createdAt)),
+    refundsOf(db, o.id),
     db.select().from(P).where(eq(P.checkoutId, o.checkoutId)).orderBy(desc(P.createdAt)),
     db.select().from(T).where(eq(T.orderId, o.id)),
     db.select({ id: Rp.id, reason: Rp.reason, status: Rp.status, at: Rp.createdAt }).from(Rp).where(eq(Rp.orderId, o.id)).orderBy(desc(Rp.createdAt)),
@@ -107,15 +109,15 @@ const orderOf = { code: O.code, title: O.title, kind: O.kind, customer: O.custom
 export async function moneyDesk() {
   const [asked, disputes, stuck, bank, ledger, wrong] = await Promise.all([
     db.select({ r: R, ...orderOf, who: sql<string | null>`coalesce(${M.displayName}, ${De.displayName})`, backCents: refundedOn }).from(R).innerJoin(O, eq(O.id, R.orderId)).leftJoin(M, eq(M.id, O.makerId)).leftJoin(De, eq(De.id, O.designerId))
-      .where(sql`${R.status} = 'requested' or (${R.status} = 'failed' and not exists (select 1 from refunds l where l.order_id = ${R.orderId} and l.created_at > ${R.createdAt}))`).orderBy(asc(R.createdAt)).limit(PAGE),
+      .where(refundNeedsUs("refunds")).orderBy(asc(R.createdAt)).limit(PAGE),
     db.select({ d: Di, intent: P.paymentIntentId, livemode: P.livemode, orders: sql<{ code: string; title: string }[]>`(select json_agg(json_build_object('code', o.code, 'title', o.title)) from orders o where o.checkout_id = ${P.checkoutId})` }).from(Di).innerJoin(P, eq(P.id, Di.paymentId)).orderBy(sql`(${Di.status} not in ('won','warning_closed','prevented') and ${Di.decision} is null) desc`, desc(Di.createdAt)).limit(20),
-    db.select({ t: T, ...orderOf, payee: U.name, payeeId: U.id }).from(T).innerJoin(O, eq(O.id, T.orderId)).innerJoin(U, eq(U.id, T.payeeUserId)).where(inArray(T.status, ["blocked", "failed", "pending"])).orderBy(asc(T.createdAt)).limit(PAGE),
+    db.select({ t: T, ...orderOf, payee: U.name, payeeId: U.id }).from(T).innerJoin(O, eq(O.id, T.orderId)).innerJoin(U, eq(U.id, T.payeeUserId)).where(or(inArray(T.status, ["blocked", "failed", "pending"]), gt(T.sentCents, T.amountCents))).orderBy(asc(T.createdAt)).limit(PAGE),
     db.select({ p: schema.payouts, payee: U.name, payeeId: U.id }).from(schema.payouts).innerJoin(schema.payoutAccounts, eq(schema.payoutAccounts.id, schema.payouts.payoutAccountId)).innerJoin(U, eq(U.id, schema.payoutAccounts.userId)).orderBy(sql`(${schema.payouts.status} = 'failed') desc`, desc(schema.payouts.createdAt)).limit(15),
-    db.select({ ...orderOf, placedAt: O.placedAt, feeCents: O.platformFeeCents, who: sql<string | null>`coalesce(${M.displayName}, ${De.displayName})`, provider: P.provider, livemode: P.livemode, refundedCents: refundedOn, sentCents: sql<number>`coalesce(case when ${T.status} = 'paid' then ${T.amountCents} end, 0)::int`, transfer: T.status })
+    db.select({ ...orderOf, placedAt: O.placedAt, feeCents: O.platformFeeCents, who: sql<string | null>`coalesce(${M.displayName}, ${De.displayName})`, provider: P.provider, livemode: P.livemode, refundedCents: refundedOn, sentCents: sql<number>`coalesce(${T.sentCents}, 0)::int` })
       .from(O).innerJoin(P, and(eq(P.checkoutId, O.checkoutId), inArray(P.status, ["succeeded", "partially_refunded", "refunded"]))).leftJoin(T, eq(T.orderId, O.id)).leftJoin(M, eq(M.id, O.makerId)).leftJoin(De, eq(De.id, O.designerId)).where(sql`${O.placedAt} is not null`).orderBy(desc(O.placedAt)).limit(30),
     mismatches(),
   ]);
-  return { asked, disputes, stuck, bank, ledger: ledger.map((o) => ({ ...o, ...split({ ...o, platformFeeCents: o.feeCents }, o.refundedCents) })), wrong };
+  return { asked, disputes, owed: stuck.filter(({ t }) => !t.providerTransferId), over: stuck.filter(({ t }) => t.sentCents > t.amountCents), bank, ledger: ledger.map((o) => ({ ...o, ...split({ ...o, platformFeeCents: o.feeCents }, o.refundedCents) })), wrong };
 }
 
 /** Compares our own records with each other. Anything listed here means money and orders disagree. */
@@ -130,6 +132,7 @@ export async function mismatches() {
     union all select 'The refunds do not add up to what the payment shows', null, p.session_id from payments p left join refunds r on r.payment_id = p.id and r.status = 'succeeded' group by p.id having coalesce(sum(r.amount_cents), 0) <> p.refunded_cents
     union select 'A refund was made in Stripe that is not on any order', null, (w.o->>'id') || ', ' || (w.o->>'amount') || ' cents' from (select payload->'data'->'object' as o from webhook_events where type in ('refund.created','refund.updated') and processed_at is not null) w
       where w.o->>'status' = 'succeeded' and not exists (select 1 from refunds r where r.provider_refund_id = w.o->>'id')
+        and not exists (select 1 from webhook_events later where later.type like 'refund.%' and later.payload->'data'->'object'->>'id' = w.o->>'id' and later.payload->'data'->'object'->>'status' in ('failed', 'canceled'))
     limit 50`);
   return rows;
 }
@@ -228,7 +231,8 @@ export async function readEmail(id: string) {
   return { id: e.id, kind: e.kind, to: e.toEmail, subject: e.subject, status: e.status, at: e.createdAt, sentAt: e.sentAt, attempts: e.attempts, error: e.lastError, providerId: e.providerId, orderId: e.orderId, hides, body: open ? e.textBody : e.textBody.replace(KEYS, "(private link hidden)") };
 }
 
-export const deadJobs = () => db.select({ id: schema.jobs.id, kind: schema.jobs.kind, payload: schema.jobs.payload, attempts: schema.jobs.attempts, error: schema.jobs.lastError, at: schema.jobs.finishedAt }).from(schema.jobs).where(eq(schema.jobs.status, "dead")).orderBy(desc(schema.jobs.finishedAt)).limit(PAGE);
+/** A refund that gave up is on the money page instead, where it can be sent again. */
+export const deadJobs = () => db.select({ id: schema.jobs.id, kind: schema.jobs.kind, payload: schema.jobs.payload, attempts: schema.jobs.attempts, error: schema.jobs.lastError, at: schema.jobs.finishedAt }).from(schema.jobs).where(and(eq(schema.jobs.status, "dead"), ne(schema.jobs.kind, "payment.refund"))).orderBy(desc(schema.jobs.finishedAt)).limit(PAGE);
 export const badHooks = () => db.select({ id: schema.webhookEvents.id, provider: schema.webhookEvents.provider, type: schema.webhookEvents.type, at: schema.webhookEvents.receivedAt, error: schema.webhookEvents.error }).from(schema.webhookEvents).where(and(isNull(schema.webhookEvents.processedAt), sql`${schema.webhookEvents.receivedAt} < now() - interval '10 minutes'`)).orderBy(desc(schema.webhookEvents.receivedAt)).limit(20);
 export const slicerInUse = () => db.select({ slicer: schema.slicerProfiles.slicer, version: schema.slicerProfiles.slicerVersion, profiles: sql<number>`count(*)::int`, printers: sql<number>`count(distinct ${schema.slicerProfiles.modelId})::int` }).from(schema.slicerProfiles).where(eq(schema.slicerProfiles.isCurrent, true)).groupBy(schema.slicerProfiles.slicer, schema.slicerProfiles.slicerVersion);
 export async function staffLog(page: number) {

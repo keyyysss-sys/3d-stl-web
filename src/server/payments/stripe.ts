@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import Stripe from "stripe";
 import { env } from "../env";
-import type { AccountStatus, PaymentDriver } from "./driver";
+import { Declined, type AccountStatus, type PaymentDriver } from "./driver";
 
 const store = globalThis as unknown as { __stripe?: Stripe };
 
@@ -15,6 +16,29 @@ export function stripe(): Stripe {
 }
 
 const ACCOUNT_FIELDS = ["configuration.recipient", "requirements"] as const;
+
+/** Our key is wrong, we asked too much at once, or another job is using the same key: none of these is an answer about this payment. */
+const NO_ANSWER = ["StripeAuthenticationError", "StripeRateLimitError", "StripeIdempotencyError"];
+/**
+ * Runs a request that moves money, and tells a plain "no" apart from not knowing. Only a "no" may be followed by a new
+ * key. After a timeout or a fault at Stripe the money may have moved, so the next try repeats the old key.
+ * https://docs.stripe.com/error-low-level
+ */
+async function moving<T>(ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask();
+  } catch (e) {
+    const status = e instanceof Stripe.errors.StripeError && !NO_ANSWER.includes(e.type) ? (e.statusCode ?? 0) : 0;
+    // 409 means the same request is still running.
+    if (status >= 400 && status < 500 && status !== 409) throw new Declined((e as Error).message.replace(/^\[req_[^\]]+\] /, ""));
+    throw e;
+  }
+}
+/** The one we made before, if its answer never reached us. Stripe forgets keys after a day, so this looks for our own note on it. */
+async function ours<T extends { metadata: Stripe.Metadata | null }>(all: AsyncIterable<T>, name: string, note: string): Promise<T | null> {
+  for await (const x of all) if (x.metadata?.[name] === note) return x;
+  return null;
+}
 
 /**
  * Separate charges and transfers: one basket can pay several makers, and each is paid after the
@@ -51,15 +75,25 @@ export function stripeDriver(): PaymentDriver {
       }
     },
     async refund(i) {
-      const r = await stripe().refunds.create({ payment_intent: i.paymentIntentId, amount: i.amountCents, metadata: { refund: i.key } }, { idempotencyKey: i.key });
+      const note = `${i.id}:${i.tries}`;
+      const r = (await ours(stripe().refunds.list({ payment_intent: i.paymentIntentId, limit: 100 }), "refund", note))
+        ?? (await moving(() => stripe().refunds.create({ payment_intent: i.paymentIntentId, amount: i.amountCents, metadata: { refund: note } }, { idempotencyKey: `refund:${note}` })));
       return { id: r.id, status: r.status === "succeeded" ? "succeeded" : r.status === "failed" || r.status === "canceled" ? "failed" : "processing" };
     },
-    async transfer(i) {
-      const t = await stripe().transfers.create({ currency: "aud", amount: i.amountCents, destination: i.accountId, source_transaction: i.chargeId, transfer_group: i.group }, { idempotencyKey: i.key });
-      return { id: t.id };
+    async findTransfer(i) {
+      const t = await ours(stripe().transfers.list({ transfer_group: i.group, limit: 100 }), "transfer", i.id);
+      return t && { id: t.id, sentCents: t.amount - t.amount_reversed };
     },
-    async reverseTransfer(i) {
-      await stripe().transfers.createReversal(i.transferId, { amount: i.amountCents }, { idempotencyKey: i.key });
+    async transfer(i) {
+      const t = await moving(() => stripe().transfers.create({ currency: "aud", amount: i.amountCents, destination: i.accountId, source_transaction: i.chargeId, transfer_group: i.group, metadata: { transfer: i.id } }, { idempotencyKey: `transfer:${i.id}:${i.tries}` }));
+      return { id: t.id, sentCents: t.amount - t.amount_reversed };
+    },
+    async takeBack(i) {
+      const t = await stripe().transfers.retrieve(i.transferId), has = t.amount - t.amount_reversed;
+      if (has <= i.leaveCents) return has;
+      // The key says what had come back when we looked. If two jobs look at the same moment, Stripe lets only one of them act on it.
+      await moving(() => stripe().transfers.createReversal(t.id, { amount: has - i.leaveCents }, { idempotencyKey: `reverse:${t.id}:${t.amount_reversed}:${i.tries}` }));
+      return i.leaveCents;
     },
     async createAccount(i) {
       const a = await stripe().v2.core.accounts.create({
@@ -67,7 +101,8 @@ export function stripeDriver(): PaymentDriver {
         configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } },
         defaults: { currency: "aud", responsibilities: { fees_collector: "application", losses_collector: "application" } },
         metadata: { user_id: i.userId }, include: [...ACCOUNT_FIELDS],
-      }, { idempotencyKey: `account:${i.userId}` });
+        // Stripe holds this kind of key for 30 days, so someone who fixes their name after a failed start needs a new one.
+      }, { idempotencyKey: `account:${i.userId}:${createHash("sha256").update(`${i.email} ${i.name}`).digest("hex").slice(0, 12)}` });
       return { accountId: a.id };
     },
     async onboardingUrl(i) {
@@ -86,6 +121,14 @@ export function stripeDriver(): PaymentDriver {
         payoutsActive: balance?.payouts?.status === "active",
         requirementsDue: (a.requirements?.entries ?? []).filter((e) => e.awaiting_action_from === "user").map((e) => e.description),
       };
+    },
+    async balance() {
+      // Someone may be waiting for a page, so ask once and quickly. A restricted key may be allowed to read the balance but
+      // not its settings. Then we say we do not know.
+      const once = { timeout: 5_000, maxNetworkRetries: 0 };
+      const [b, s] = await Promise.all([stripe().balance.retrieve({}, once), stripe().balanceSettings.retrieve({}, once).catch(() => null)]);
+      const aud = (list: { amount: number; currency: string }[]) => list.reduce((n, x) => n + (x.currency === "aud" ? x.amount : 0), 0);
+      return { readyCents: aud(b.available), clearingCents: aud(b.pending), sweep: s?.payments.payouts?.schedule?.interval ?? null, live: b.livemode };
     },
   };
 }

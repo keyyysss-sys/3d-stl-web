@@ -3,7 +3,7 @@ import { POLICY } from "@/config";
 import { date, day, money, when } from "@/lib/format";
 import type { earnings } from "@/server/orders/maker-view";
 import { paymentMode } from "@/server/payments/driver";
-import { Notice, Status } from "./bits";
+import { Notice, Status, type Tone } from "./bits";
 import { PayoutButton } from "./payout-button";
 
 type Data = Awaited<ReturnType<typeof earnings>>;
@@ -28,6 +28,14 @@ export function PayoutSetup({ e, page, back, again }: { e: Data; page: "maker" |
           ));
 }
 
+/** Where one job's pay has got to. A refund can come after they were paid, and then part of it has to go back. */
+function whereItIs(r: Data["rows"][number]): [Tone, string, string?] {
+  if (r.sentCents > r.amountCents) return ["wait", "Going back", `You were paid ${money(r.sentCents)}. ${money(r.sentCents - r.amountCents)} of it goes back, because the customer got money back. Stripe takes it from your balance there.`];
+  if (r.status === "paid") return ["on", "In your balance"];
+  if (r.status === "reversed") return ["off", "Nothing due", "The customer got their money back."];
+  return r.status === "failed" ? ["problem", "Trying again"] : ["wait", r.status === "blocked" ? "On hold" : "On its way"];
+}
+
 /** Money for makers and designers: whether we can pay them, what is on its way, and what has arrived. */
 export function Earnings({ e, page, back, again, job }: { e: Data; page: "maker" | "designer"; back: boolean; again: boolean; job: (code: string) => string }) {
   const ready = isReady(e.account);
@@ -42,7 +50,10 @@ export function Earnings({ e, page, back, again, job }: { e: Data; page: "maker"
           <h2 className="mt-10 text-xl">Job by job</h2>
           {e.rows.length ? (
             <table className="data mt-3"><thead><tr><th>Job</th><th className="hidden sm:table-cell">Commission</th><th className="text-right!">You</th><th>Where it is</th></tr></thead>
-              <tbody>{e.rows.map((r) => <tr key={r.id}><td><Link className="link font-bold" href={job(r.code)}>{r.title}</Link><span className="figures block text-ash">{when(r.at)}</span></td><td className="figures hidden sm:table-cell">{money(r.commissionCents)}</td><td className="figures text-right font-bold">{money(r.amountCents)}</td><td><Status tone={r.status === "paid" ? "on" : r.status === "reversed" || r.status === "failed" ? "problem" : "wait"}>{r.status === "paid" ? "In your balance" : r.status === "reversed" ? "Taken back" : r.status === "failed" ? "Trying again" : r.status === "blocked" ? "On hold" : "On its way"}</Status>{r.reason && <span className="mt-1 block max-w-56 text-ash">{r.reason}</span>}</td></tr>)}</tbody>
+              <tbody>{e.rows.map((r) => {
+                const [tone, state, why = r.reason] = whereItIs(r);
+                return <tr key={r.id}><td><Link className="link font-bold" href={job(r.code)}>{r.title}</Link><span className="figures block text-ash">{when(r.at)}</span></td><td className="figures hidden sm:table-cell">{money(r.commissionCents)}</td><td className="figures text-right font-bold">{money(r.amountCents)}</td><td><Status tone={tone}>{state}</Status>{why && <span className="mt-1 block max-w-64 text-ash">{why}</span>}</td></tr>;
+              })}</tbody>
             </table>
           ) : <p className="mt-3 border-t-2 border-ink pt-4 text-ash">Nothing yet. Each finished job is listed here with what we kept and what you got.</p>}
           {e.bank.length > 0 && <><h2 className="mt-10 text-xl">Transfers to your bank</h2><table className="data mt-3"><thead><tr><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>{e.bank.map((b) => <tr key={b.id}><td className="figures">{b.arrivalDate ? day(b.arrivalDate) : date(b.createdAt)}</td><td className="figures font-bold">{money(b.amountCents)}</td><td><Status tone={b.status === "paid" ? "on" : b.status === "failed" ? "problem" : "wait"}>{b.status === "paid" ? "Arrived" : b.status === "failed" ? "Failed" : "On its way"}</Status>{b.failureMessage && <span className="mt-1 block text-sm">{b.failureMessage}</span>}</td></tr>)}</tbody></table></>}

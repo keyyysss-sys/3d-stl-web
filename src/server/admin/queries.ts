@@ -1,16 +1,20 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { env } from "../env";
+import { refundNeedsUs } from "../payments/split";
 
 const rows = async <T extends Record<string, unknown>>(q: ReturnType<typeof sql>) => (await db.execute<T>(q)).rows;
 const one = async <T extends Record<string, unknown>>(q: ReturnType<typeof sql>) => (await rows<T>(q))[0];
+
+/** Stripe lets an Australian business hold a customer's money for 90 days, so an order still open after 75 needs a decision. https://docs.stripe.com/connect/account-balances */
+export const tooOld = sql.raw("orders.placed_at < now() - interval '75 days' and orders.status not in ('completed', 'cancelled', 'refunded')");
 
 /** Everything waiting on a person, in the order it should be dealt with, with how long the oldest has waited. */
 export async function workload() {
   const settled = sql.raw("('won', 'warning_closed', 'prevented')");
   const list = await rows<{ kind: string; n: number; since: Date | string | null }>(sql`
     select 'disputes' as kind, count(*)::int as n, min(created_at) as since from disputes where status not in ${settled} and decision is null
-    union all select 'refunds', count(*)::int, min(r.created_at) from refunds r where r.status = 'requested' or (r.status = 'failed' and not exists (select 1 from refunds l where l.order_id = r.order_id and l.created_at > r.created_at))
+    union all select 'refunds', count(*)::int, min(r.updated_at) from refunds r where ${refundNeedsUs("r")}
     union all select 'held', count(*)::int, min(r.created_at) from reports r where r.status = 'open' and r.order_id is not null
     union all select 'late', count(*)::int, min(dispatch_by::timestamptz) from orders where status in ('accepted', 'printing') and dispatch_by < to_char(now() at time zone 'Australia/Sydney', 'YYYY-MM-DD')
     union all select 'stuck', count(*)::int, min(o.updated_at) from orders o where (o.status in ('waitlisted', 'needs_customer') or (o.status = 'finding_maker' and o.updated_at < now() - interval '2 days')) and not exists (select 1 from reports r where r.order_id = o.id and r.status = 'open')
@@ -19,14 +23,16 @@ export async function workload() {
     union all select 'designers', count(*)::int, min(updated_at) from designers where status = 'pending_review'
     union all select 'designs', count(*)::int, min(created_at) from designs where status = 'pending_review'
     union all select 'reports', count(*)::int, min(created_at) from reports where status = 'open' and order_id is null
-    union all select 'transfers', count(*)::int, min(updated_at) from transfers where status = 'failed'
-    union all select 'jobs', count(*)::int, min(finished_at) from jobs where status = 'dead'
+    union all select 'transfers', count(*)::int, min(created_at) from transfers where status = 'failed'
+    union all select 'takebacks', count(*)::int, min(updated_at) from transfers where sent_cents > amount_cents and error is not null
+    union all select 'old', count(*)::int, min(placed_at) from orders where ${tooOld}
+    union all select 'jobs', count(*)::int, min(finished_at) from jobs where status = 'dead' and kind <> 'payment.refund'
     union all select 'emails', count(*)::int, min(updated_at) from emails where status in ('failed', 'bounced') and updated_at > now() - interval '14 days'
     union all select 'unpaid', count(*)::int, min(created_at) from transfers where status = 'blocked' and blocked_reason like 'Payout%'
     union all select 'payouts', count(*)::int, min(p.created_at) from payouts p where p.status = 'failed' and not exists (select 1 from payouts l where l.payout_account_id = p.payout_account_id and l.status = 'paid' and l.created_at > p.created_at)`);
   return list.map((r) => ({ kind: r.kind as WorkKind, n: r.n, hours: r.since ? Math.max(0, Math.floor((Date.now() - new Date(r.since).getTime()) / 3_600_000)) : null }));
 }
-export type WorkKind = "disputes" | "refunds" | "held" | "late" | "stuck" | "makers" | "printers" | "designers" | "designs" | "reports" | "transfers" | "jobs" | "emails" | "unpaid" | "payouts";
+export type WorkKind = "disputes" | "refunds" | "held" | "late" | "stuck" | "makers" | "printers" | "designers" | "designs" | "reports" | "transfers" | "takebacks" | "old" | "jobs" | "emails" | "unpaid" | "payouts";
 
 /** Money over a period, from settled records only. Simulated payments are counted apart from real ones. */
 export const takings = (days: number) => one<{ paid: string; refunded: string; commission: string; orders: string; simulated: string }>(sql`

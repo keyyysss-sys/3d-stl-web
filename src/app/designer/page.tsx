@@ -102,7 +102,7 @@ function Jobs({ list, due, finished }: { list: DesignJob[]; due?: boolean; finis
               <td><Link href={`/designer/projects/${p.code}`} className="link font-bold">{p.title}</Link><span className="figures block text-ash">{p.code}, {p.customer}</span>{p.unread && <span className="mt-1 block"><Status>New message</Status></span>}</td>
               <td><Status tone={s.tone}>{s.say}</Status>{due && p.dueOn && <span className={cx("figures mt-1 block sm:hidden", late && "font-bold text-stop")}>by {day(p.dueOn)}</span>}</td>
               <td className={cx("figures hidden sm:table-cell", late && "font-bold text-stop")}>{due ? (p.dueOn ? `${day(p.dueOn)}${late ? ", late" : ""}` : "To agree") : when(finished && p.completedAt ? p.completedAt : p.updatedAt)}</td>
-              <td className="figures text-right font-bold">{money(p.earningsCents)}{finished && p.paid && <span className="block font-normal text-ash">{p.paid === "paid" ? "Paid to you" : p.paid === "reversed" ? "Taken back" : "Waiting"}</span>}</td>
+              <td className="figures text-right font-bold">{money(p.earningsCents)}{finished && p.paid && <span className="block font-normal text-ash">{p.paid === "paid" ? "Paid to you" : p.paid === "reversed" ? "Nothing due" : "Waiting"}</span>}</td>
             </tr>
           );
         })}

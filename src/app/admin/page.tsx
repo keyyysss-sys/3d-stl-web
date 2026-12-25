@@ -11,7 +11,7 @@ import { viewOf, Views } from "./parts";
 /** What each kind of waiting work is called, in the order it should be dealt with. */
 const WORK: Record<WorkKind, { one: string; many: string; why: string; href: string }> = {
   disputes: { one: "card dispute", many: "card disputes", why: "Nobody is paid for these until they are settled.", href: "/admin/money#disputes" },
-  refunds: { one: "refund to decide", many: "refunds to decide", why: "The customer and the maker are both waiting.", href: "/admin/money#refunds" },
+  refunds: { one: "refund to sort out", many: "refunds to sort out", why: "The customer and the maker are both waiting.", href: "/admin/money#refunds" },
   held: { one: "file a maker would not print", many: "files makers would not print", why: "The order is on hold until you decide.", href: "/admin/reports#open" },
   late: { one: "order past its posting date", many: "orders past their posting date", why: "Message the maker or move the job.", href: "/admin/orders?show=late" },
   stuck: { one: "order without a maker", many: "orders without a maker", why: "Paid for, and nobody has it.", href: "/admin/orders?show=stuck" },
@@ -21,6 +21,8 @@ const WORK: Record<WorkKind, { one: string; many: string; why: string; href: str
   designs: { one: "design to check", many: "designs to check", why: "Not listed until someone has looked.", href: "/admin/designs" },
   reports: { one: "report about a review or design", many: "reports about reviews or designs", why: "Sent in by people using the site.", href: "/admin/reports#open" },
   transfers: { one: "payment to a maker or designer that failed", many: "payments to makers or designers that failed", why: "We owe this money.", href: "/admin/money#owed" },
+  takebacks: { one: "payment we could not take back", many: "payments we could not take back", why: "The customer was refunded, and someone still has too much.", href: "/admin/money#over" },
+  old: { one: "order paid for months ago and still open", many: "orders paid for months ago and still open", why: "Stripe lets us hold a customer’s money for 90 days. Finish or refund these.", href: "/admin/orders?show=old" },
   jobs: { one: "background task that gave up", many: "background tasks that gave up", why: "Usually fixed by running it again.", href: "/admin/system#tasks" },
   emails: { one: "email that did not arrive", many: "emails that did not arrive", why: "In the last two weeks.", href: "/admin/system?show=failed#email" },
   unpaid: { one: "payment waiting for bank details", many: "payments waiting for bank details", why: "The maker or designer has to finish their payout setup.", href: "/admin/money#owed" },

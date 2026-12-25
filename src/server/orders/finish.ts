@@ -1,6 +1,7 @@
 import { POLICY } from "../../config";
 import type { Conn } from "../db";
 import { enqueue } from "../jobs/queue";
+import { queuePay } from "../payments/queue";
 import type { Order } from "./core";
 
 const DAY = 86_400_000;
@@ -22,5 +23,5 @@ export async function scheduleFinish(tx: Conn, o: Order): Promise<void> {
 /** A problem has been settled and somebody may still be owed. Restarts the step that was waiting on it. */
 export async function resume(tx: Conn, o: Order): Promise<void> {
   if (o.status === "dispatched" || o.status === "delivered") await scheduleFinish(tx, o);
-  if (o.status === "completed") await enqueue(tx, "payment.transfer", { orderId: o.id }, { dedupeKey: `transfer:${o.id}`, maxAttempts: 8 });
+  if (o.status === "completed") await queuePay(tx, o.id);
 }

@@ -90,7 +90,7 @@ function Table({ jobs, due, finished }: { jobs: MakerJob[]; due?: boolean; finis
               <td className="hidden sm:table-cell">{what(j)}<span className="block text-ash">{j.printer}{j.printSeconds ? `, ${duration(j.printSeconds * j.quantity)}` : ""}</span></td>
               <td><Status tone={j.status === "printing" ? "on" : ["refunded", "cancelled"].includes(j.status) ? "problem" : finished ? "off" : "wait"}>{j.status === "accepted" ? "Ready to start" : STATUS_LABEL[j.status]}</Status>{due && j.dispatchBy && <span className={cx("figures mt-1 block md:hidden", late && "font-bold text-stop")}>by {day(j.dispatchBy)}</span>}</td>
               <td className={cx("figures hidden md:table-cell", late && "font-bold text-stop")}>{due ? (j.dispatchBy ? `${day(j.dispatchBy)}${late ? ", late" : ""}` : "To agree") : finished ? (j.completedAt ? when(j.completedAt) : when(j.updatedAt)) : (j.going ?? "Collection")}</td>
-              <td className="figures text-right font-bold">{money(j.earningsCents)}{finished && j.paid && <span className="block font-normal text-ash">{j.paid === "paid" ? "Paid to you" : j.paid === "reversed" ? "Taken back" : "Waiting"}</span>}</td>
+              <td className="figures text-right font-bold">{money(j.earningsCents)}{finished && j.paid && <span className="block font-normal text-ash">{j.paid === "paid" ? "Paid to you" : j.paid === "reversed" ? "Nothing due" : "Waiting"}</span>}</td>
             </tr>
           );
         })}

@@ -12,6 +12,7 @@ export type JobPayloads = {
   "email.send": { emailId: string };
   "payment.transfer": { orderId: string };
   "payment.refund": { refundId: string };
+  "payment.balance": Record<string, never>;
   "webhook.process": { eventId: string };
   "design.sync": { sourceId: string };
   "waitlist.check": { makerId: string };

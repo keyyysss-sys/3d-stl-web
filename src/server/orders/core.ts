@@ -1,9 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
 import { Refused } from "../errors";
 import type { Viewer } from "../files/service";
+import { refundOpen, refundOwed } from "../payments/split";
 import { assertMove, NotAllowed, type Actor, type OrderStatus } from "./state";
 
 export type Order = typeof schema.orders.$inferSelect;
@@ -73,8 +74,12 @@ export async function liveAssignment(tx: Conn, orderId: string): Promise<Assignm
 
 export const userEmail = async (conn: Conn, userId: string) => (await conn.select({ email: schema.users.email, name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId)))[0];
 
+/** An order's refunds, oldest first. `owed` marks one that failed and that the customer is still waiting for. */
+export const refundsOf = async (conn: Conn, orderId: string) =>
+  (await conn.select({ r: schema.refunds, owed: sql<boolean>`${refundOwed("refunds")}` }).from(schema.refunds).where(eq(schema.refunds.orderId, orderId)).orderBy(asc(schema.refunds.createdAt))).map(({ r, owed }) => ({ ...r, owed }));
+
 export const hasOpenProblem = async (conn: Conn, orderId: string) => {
-  const [r] = await conn.select({ n: sql<number>`count(*)` }).from(schema.refunds).where(and(eq(schema.refunds.orderId, orderId), sql`${schema.refunds.status} in ('requested','approved','processing')`));
+  const [r] = await conn.select({ n: sql<number>`count(*)` }).from(schema.refunds).where(and(eq(schema.refunds.orderId, orderId), refundOpen("refunds")));
   const [d] = await conn.select({ n: sql<number>`count(*)` }).from(schema.disputes).innerJoin(schema.payments, eq(schema.payments.id, schema.disputes.paymentId)).innerJoin(O, eq(O.checkoutId, schema.payments.checkoutId))
     .where(and(eq(O.id, orderId), sql`${schema.disputes.status} not in ('won','warning_closed','prevented') and ${schema.disputes.decision} is null`));
   return Number(r.n) + Number(d.n) > 0;

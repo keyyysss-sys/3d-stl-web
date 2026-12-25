@@ -9,11 +9,12 @@ import { getFile } from "../files/service";
 import { enqueue } from "../jobs/queue";
 import { originalOf, resizedCopy } from "../mesh/resize";
 import { moveJobOn, onHold, withdrawOffers } from "../orders/assign";
-import { hasOpenProblem, lockOrder, logEvent, move, site, userEmail } from "../orders/core";
+import { hasOpenProblem, lockOrder, logEvent, move, refundsOf, site, userEmail } from "../orders/core";
 import { decideRefund, stopWork } from "../orders/customer";
 import { resume } from "../orders/finish";
 import { askAround, jobOf, leaveParcel } from "../orders/parcel";
-import { clawBack, finishOrder, openRefund, refundedSoFar, tellProvider } from "../payments/service";
+import { payNow } from "../payments/queue";
+import { clawBack, finishOrder, openRefund, refundedSoFar, sendRefundAgain, settleByHand, tellProvider } from "../payments/service";
 import { canPartRefund } from "../payments/split";
 import type { Role } from "../auth/viewer";
 
@@ -174,12 +175,40 @@ export async function answerRefund(s: Staff, refundId: string, i: { approve: boo
   await db.transaction((tx) => audit(tx, s, i.approve ? "refund.approved" : "refund.declined", refundId, `${i.approve ? money(i.amountCents) : ""} ${i.note}`.trim()));
 }
 
+/** A refund did not go through. Tries the same one again. */
+export async function resendRefund(s: Staff, refundId: string): Promise<void> {
+  adminOnly(s);
+  await db.transaction(async (tx) => audit(tx, s, "refund.sent-again", (await sendRefundAgain(tx, refundId, s.id)).code));
+}
+
+/** A refund failed and we got the money to them some other way, such as a bank transfer. Closes it, and the customer is told how. */
+export async function refundedByHand(s: Staff, refundId: string, how: string): Promise<void> {
+  adminOnly(s);
+  if (how.trim().length < 5) throw new Refused("Say how they got the money. The customer will see this.");
+  await db.transaction(async (tx) => {
+    const o = await settleByHand(tx, refundId, how.trim());
+    await audit(tx, s, "refund.by-hand", o.code, how.trim());
+  });
+}
+
+/** Tries a payment that failed again now, for when staff have fixed what stopped it. */
+export async function payAgain(s: Staff, orderId: string): Promise<void> {
+  adminOnly(s);
+  await db.transaction(async (tx) => {
+    const o = await lockOrder(tx, orderId);
+    await payNow(tx, orderId);
+    await audit(tx, s, "transfer.retried", o.code);
+  });
+}
+
 /** Refund without a customer request, for example when a maker reports a problem themselves. A full refund also stops the work. */
 export async function refundOrder(s: Staff, orderId: string, amountCents: number, note: string): Promise<void> {
   adminOnly(s);
   if (note.trim().length < 5) throw new Refused("Say why. The customer will see this.");
   await db.transaction(async (tx) => {
+    if ((await refundsOf(tx, orderId)).some((r) => r.owed)) throw new Refused("A refund on this order did not go through. Send that one again first, or record how else they got it.", 409);
     const o = await leaveParcel(tx, await lockOrder(tx, orderId), { actor: "staff", userId: s.id });
+    if (o.status === "refunded") throw new Refused("The customer already has all their money back for this order.", 409);
     const all = amountCents === o.totalCents - (await refundedSoFar(tx, o.id));
     if (!all && !canPartRefund(o)) throw new Refused("This can still move to another maker, who has to be paid in full. Refund all of it, or wait until it has been posted.", 409);
     await openRefund(tx, o, { amountCents, reason: note, by: "staff", approved: true, decidedBy: s.id });

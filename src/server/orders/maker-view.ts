@@ -112,18 +112,19 @@ export async function handQuotes(maker: MakerRow) {
 
 /** What someone has earned, what is stuck and why, and what has reached their bank. */
 export async function earnings(userId: string, kind: "print" | "design") {
-  const PA = schema.payoutAccounts;
-  const [[account], rows, held] = await Promise.all([
+  const PA = schema.payoutAccounts, theirs = and(eq(X.payeeUserId, userId), eq(O.kind, kind));
+  const [[account], rows, [total], held] = await Promise.all([
     db.select().from(PA).where(eq(PA.userId, userId)),
-    db.select({ id: X.id, code: O.code, title: O.title, status: X.status, amountCents: X.amountCents, commissionCents: X.commissionCents, reason: X.blockedReason, paidAt: X.paidAt, at: X.createdAt, provider: X.provider }).from(X).innerJoin(O, eq(O.id, X.orderId)).where(and(eq(X.payeeUserId, userId), eq(O.kind, kind))).orderBy(desc(X.createdAt)).limit(200),
+    db.select({ id: X.id, code: O.code, title: O.title, status: X.status, amountCents: X.amountCents, sentCents: X.sentCents, commissionCents: X.commissionCents, reason: X.blockedReason, paidAt: X.paidAt, at: X.createdAt, provider: X.provider }).from(X).innerJoin(O, eq(O.id, X.orderId)).where(theirs).orderBy(desc(X.createdAt)).limit(200),
+    // Every job counts here, not only the ones listed.
+    db.select({ paidCents: sql<number>`coalesce(sum(${X.sentCents}), 0)::int`, stuckCents: sql<number>`coalesce(sum(${X.amountCents}) filter (where ${X.status} in ('pending', 'blocked', 'failed')), 0)::int` }).from(X).innerJoin(O, eq(O.id, X.orderId)).where(theirs),
     // Work the customer has paid for and that is not finished yet.
     kind === "print"
       ? db.select({ cents: sql<number>`coalesce(sum(${providerShare}), 0)::int`, n: sql<number>`count(*)::int` }).from(O).innerJoin(schema.makers, eq(schema.makers.id, O.makerId)).where(and(eq(schema.makers.userId, userId), inArray(O.status, ["accepted", "printing", "ready", "dispatched", "delivered"])))
       : db.select({ cents: sql<number>`coalesce(sum(${providerShare}), 0)::int`, n: sql<number>`count(*)::int` }).from(O).innerJoin(schema.designers, eq(schema.designers.id, O.designerId)).where(and(eq(schema.designers.userId, userId), inArray(O.status, ["in_progress", "delivered"]))),
   ]);
   const bank = account ? await db.select().from(schema.payouts).where(eq(schema.payouts.payoutAccountId, account.id)).orderBy(desc(schema.payouts.createdAt)).limit(24) : [];
-  const sum = (s: string[]) => rows.filter((r) => s.includes(r.status)).reduce((n, r) => n + r.amountCents, 0);
-  return { account: account ?? null, rows, bank, working: held[0], paidCents: sum(["paid"]), stuckCents: sum(["pending", "blocked", "failed"]) };
+  return { account: account ?? null, rows, bank, working: held[0], ...total };
 }
 
 /** What is left to do before a new maker can go live. */

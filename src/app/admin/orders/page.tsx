@@ -13,7 +13,7 @@ export default function Page(p: PageProps<"/admin/orders">) {
   return <Suspense fallback={<div className="hold mt-10 h-[70vh]" />}><Orders {...p} /></Suspense>;
 }
 
-const EMPTY = { open: "No orders are open.", late: "Nothing is late.", stuck: "Every paid order has a maker.", problem: "Nobody has reported a problem.", done: "Nothing has finished yet.", all: "No orders yet." } as const;
+const EMPTY = { open: "No orders are open.", late: "Nothing is late.", stuck: "Every paid order has a maker.", problem: "Nobody has reported a problem.", old: "Nothing has been open for that long.", done: "Nothing has finished yet.", all: "No orders yet." } as const;
 
 async function Orders({ searchParams }: PageProps<"/admin/orders">) {
   await requireStaff();

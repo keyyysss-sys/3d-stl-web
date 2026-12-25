@@ -3,6 +3,7 @@ import { POLICY } from "../../config";
 import { db, schema } from "../db";
 import type { Viewer } from "../files/service";
 import { formatFromName } from "../mesh/types";
+import { refundsOf } from "../orders/core";
 import { detailsOf } from "../people/designers";
 import { getRequestFor, MAX_INVITES } from "./service";
 
@@ -38,12 +39,12 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
     project ? db.select({ code: O.code, status: O.status, at: O.placedAt }).from(O).innerJoin(schema.quotes, eq(schema.quotes.id, O.quoteId)).where(and(eq(schema.quotes.projectId, project.id), eq(O.kind, "print"))).orderBy(asc(O.createdAt)) : [],
     live ? db.select().from(schema.reviews).where(eq(schema.reviews.orderId, live.id)) : [],
     live ? db.select().from(schema.transfers).where(eq(schema.transfers.orderId, live.id)) : [],
-    live ? db.select().from(schema.refunds).where(eq(schema.refunds.orderId, live.id)).orderBy(asc(schema.refunds.createdAt)) : [],
+    live ? refundsOf(db, live.id) : [],
     live ? db.select().from(schema.payments).where(eq(schema.payments.checkoutId, live.checkoutId)).orderBy(desc(schema.payments.createdAt)).limit(1) : [],
     project?.stage === "cancelled" && live ? db.select({ message: schema.orderEvents.message }).from(schema.orderEvents).where(and(eq(schema.orderEvents.orderId, live.id), eq(schema.orderEvents.toStatus, "cancelled"), eq(schema.orderEvents.customerVisible, true))).orderBy(desc(schema.orderEvents.createdAt)).limit(1) : [],
   ]);
   const agreed = project && live ? proposals.find((p) => p.id === project.proposalId) ?? null : null;
-  const openProblem = refunds.some((x) => ["requested", "approved", "processing"].includes(x.status));
+  const openProblem = refunds.some((x) => x.owed || ["requested", "approved", "processing"].includes(x.status));
   return {
     request: { code: r.code, kind: r.kind, title: r.title, description: r.description, name: r.name, email: r.email, whatBroke: r.whatBroke, productModel: r.productModel, measurements: r.measurements, budgetCents: r.budgetCents, urgency: r.urgency, status: r.status, at: r.createdAt, specialisationId: r.specialisationId, specialisation: kind.name },
     files,
@@ -58,7 +59,7 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
       id: project.id, stage: project.stage, designerId: project.designerId, dueOn: project.dueOn, revisionsUsed: project.revisionsUsed, revisions: agreed.revisions, scope: agreed.scope, priceCents: agreed.priceCents, approvedFileId: project.approvedFileId, approvedAt: project.approvedAt, hiredAt: project.createdAt,
       order: { code: live.code, status: live.status, paidAt: live.placedAt, completedAt: live.completedAt }, settledAt: transfer?.paidAt ?? null,
       autoApproveAt: project.stage === "delivered" && live.deliveredAt ? new Date(live.deliveredAt.getTime() + POLICY.designReviewDays * 86_400_000) : null,
-      review: review ? { rating: review.rating, body: review.body } : null, openProblem, refunds: refunds.map((x) => ({ id: x.id, status: x.status, amountCents: x.amountCents, note: x.decisionNote })),
+      review: review ? { rating: review.rating, body: review.body } : null, openProblem, refunds: refunds.filter((x) => x.status !== "failed" || x.owed).map((x) => ({ id: x.id, status: x.status, amountCents: x.amountCents, note: x.decisionNote })),
       simulated: payment?.provider === "simulated", ended: ended?.message ?? null,
     } : null,
     deliveries, prints,

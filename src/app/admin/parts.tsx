@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { decideRefund, refund } from "@/app/actions/staff";
+import { decideRefund, payAgain, refund, refundedByHand, resendRefund } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
 import { money } from "@/lib/format";
 import type { OrderStatus } from "@/server/orders/state";
@@ -59,7 +59,7 @@ export const ProviderStatus = ({ status, paused }: { status: "draft" | "pending_
 const DID: Record<string, string> = {
   "maker.approved": "Approved a maker", "maker.returned": "Sent a maker back", "maker.suspended": "Suspended a maker", "maker.unsuspended": "Let a maker back", "designer.approved": "Approved a designer", "designer.returned": "Sent a designer back", "designer.suspended": "Suspended a designer", "designer.unsuspended": "Let a designer back",
   "printer.verified": "Passed a printer", "printer.rejected": "Turned down a printer", "design.published": "Listed a design", "design.hidden": "Took a design down", "design.resized": "Changed the size of a design", "design.featured": "Put a design on the homepage", "design.unfeatured": "Took a design off the homepage",
-  "review.hidden": "Hid a review", "review.restored": "Restored a review", "report.actioned": "Acted on a report", "report.dismissed": "Dismissed a report", "refund.approved": "Approved a refund", "refund.declined": "Turned down a refund",
+  "review.hidden": "Hid a review", "review.restored": "Restored a review", "report.actioned": "Acted on a report", "report.dismissed": "Dismissed a report", "refund.approved": "Approved a refund", "refund.declined": "Turned down a refund", "refund.sent-again": "Sent a refund again", "refund.by-hand": "Settled a refund another way", "transfer.retried": "Tried a payment again",
   "order.refunded": "Refunded an order", "order.finished": "Finished an order", "order.rematched": "Looked for another maker", "dispute.paid-anyway": "Paid after a lost dispute", "dispute.withheld": "Did not pay after a lost dispute",
   "source.enabled": "Started importing from a source", "source.disabled": "Stopped importing from a source", "source.synced": "Checked a source for new designs", "user.role": "Changed a role", "account.closed": "Closed an account", "email.sent-again": "Sent an email again", "job.retried": "Ran a task again",
 };
@@ -79,3 +79,18 @@ export function RefundActions({ orderId, asked, leftCents, partOk }: { orderId: 
     </>
   );
 }
+
+/** Stripe gives its reason as a sentence or as a code, such as `expired_or_canceled_card`. */
+export const because = (reason: string) => `Stripe’s reason: ${reason.replaceAll("_", " ").replace(/[.!\s]*$/, ".")}`;
+
+/** A refund that did not go through. The customer is still owed it, so it goes out again or they get it some other way. */
+export function OwedRefund({ id, cents }: { id: string; cents: number }) {
+  return (
+    <Actions>
+      <Act action={resendRefund} send={{ id }} label="Send it again" busy="Sending" />
+      <Act action={refundedByHand} send={{ id }} label="They got it another way" busy="Saving" yes={`Mark ${money(cents)} as returned`} fields={[{ kind: "note", name: "note", label: "How did they get the money?", hint: "For example, by bank transfer on 3 March. The customer sees this. Look in Stripe first, in case the refund did go out." }]} />
+    </Actions>
+  );
+}
+
+export const TryNow = ({ orderId }: { orderId: string }) => <Act action={payAgain} send={{ id: orderId }} label="Try again now" busy="Trying" />;

@@ -24,8 +24,7 @@ export function openShop(): FakeStripe {
   });
   beforeEach(async () => {
     await wipe();
-    stripe.calls = [];
-    stripe.refundStatus = "succeeded";
+    stripe.reset();
   });
   return stripe;
 }

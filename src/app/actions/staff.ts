@@ -28,6 +28,9 @@ const run = {
   report: act(async (s, form) => admin.closeReport(s, id(form), form.get("actioned") === "1")),
   answerRefund: act(async (s, form) => admin.answerRefund(s, id(form), { approve: form.get("decision") === "approve", amountCents: form.get("decision") === "approve" ? read(form, { amount: f.dollars("an amount", 0.01, 100_000) }).amount : 0, note: read(form, { note: f.text("a note for the customer", 1000, 5) }).note })),
   refund: act(async (s, form) => { const i = read(form, { amount: f.dollars("an amount", 0.01, 100_000), note: f.text("a reason", 1000, 5) }); await admin.refundOrder(s, id(form), i.amount, i.note); }),
+  byHand: act(async (s, form) => admin.refundedByHand(s, id(form), read(form, { note: f.text("how they got the money", 500, 5) }).note)),
+  resend: act(async (s, form) => { await admin.resendRefund(s, id(form)); return "Sending it again."; }),
+  payAgain: act(async (s, form) => { await admin.payAgain(s, id(form)); return "Trying now."; }),
   lookAgain: act(async (s, form) => admin.lookAgain(s, id(form))),
   finish: act(async (s, form) => admin.finishForThem(s, id(form), read(form, { note: f.text("a reason", 500, 5) }).note)),
   dispute: act(async (s, form) => admin.decideDispute(s, id(form), form.get("pay") === "1", read(form, { note: f.text("a reason", 500, 5) }).note)),
@@ -49,6 +52,9 @@ export async function moderate(s: State, form: FormData) { return run.review(s, 
 export async function closeReport(s: State, form: FormData) { return run.report(s, form); }
 export async function decideRefund(s: State, form: FormData) { return run.answerRefund(s, form); }
 export async function refund(s: State, form: FormData) { return run.refund(s, form); }
+export async function refundedByHand(s: State, form: FormData) { return run.byHand(s, form); }
+export async function resendRefund(s: State, form: FormData) { return run.resend(s, form); }
+export async function payAgain(s: State, form: FormData) { return run.payAgain(s, form); }
 export async function finishOrder(s: State, form: FormData) { return run.finish(s, form); }
 export async function decideDispute(s: State, form: FormData) { return run.dispute(s, form); }
 export async function lookAgain(s: State, form: FormData) { return run.lookAgain(s, form); }

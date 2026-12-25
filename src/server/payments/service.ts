@@ -1,21 +1,24 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { POLICY } from "../../config";
 import { db, schema, type Conn } from "../db";
-import { notify, sendEmail } from "../email/outbox";
+import { notify, sendEmail, type EmailContent } from "../email/outbox";
 import { describeError } from "../../lib/describe-error";
 import { env } from "../env";
 import { Refused } from "../errors";
-import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "../orders/core";
 import { resume, speakUpBy } from "../orders/finish";
 import { askAround, titles } from "../orders/parcel";
 import { journeyOf, track } from "../track";
-import { payments } from "./driver";
-import { split } from "./split";
+import { Declined, payments, type PaymentDriver } from "./driver";
+import { payNow, queuePay, queueRefund } from "./queue";
+import { refundOwed, split } from "./split";
 
 const { payments: P, transfers: T, refunds: R, payoutAccounts: PA } = schema;
+type Refund = typeof R.$inferSelect;
+type Transfer = typeof T.$inferSelect;
+const isUuid = (x: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(x);
 
 /**
  * The only code that marks anything as paid. Called with facts from a verified webhook (or the
@@ -86,7 +89,7 @@ async function openProject(tx: Conn, projectId: string): Promise<void> {
 async function requestRefundRow(tx: Conn, o: Order, paymentId: string, i: { amountCents: number; reason: string; by: "customer" | "staff" | "system"; approved: boolean; decidedBy?: string }): Promise<string> {
   const [r] = await tx.insert(R).values({ orderId: o.id, paymentId, amountCents: i.amountCents, reason: i.reason, requestedBy: i.by, status: i.approved ? "approved" : "requested", decidedBy: i.decidedBy }).onConflictDoNothing().returning({ id: R.id });
   if (!r) throw new Refused("There is already a refund in progress for this order.", 409);
-  if (i.approved) await enqueue(tx, "payment.refund", { refundId: r.id }, { dedupeKey: `refund:${r.id}`, maxAttempts: 8 });
+  if (i.approved) await queueRefund(tx, r.id);
   return r.id;
 }
 
@@ -108,56 +111,147 @@ export async function openRefund(tx: Conn, o: Order, i: { amountCents: number; r
   return requestRefundRow(tx, o, (await paidPayment(tx, o)).id, i);
 }
 
+/** The payment company an order was paid through. Test payments must never reach the real one, or the other way round. */
+function driverFor(provider: PaymentDriver["name"]): PaymentDriver {
+  const driver = payments();
+  if (driver?.name !== provider) throw new Error(`This was paid through ${provider}, which is not switched on.`);
+  return driver;
+}
+
+/** Puts a money problem in the support inbox as well as on the staff pages, because someone is out of pocket until it is dealt with. */
+async function tellStaff(tx: Conn, e: Pick<EmailContent, "kind" | "dedupeKey" | "orderId" | "subject" | "body" | "action">): Promise<void> {
+  const inbox = env().SUPPORT_EMAIL;
+  if (inbox) await sendEmail(tx, { ...e, to: inbox });
+}
+
 /** Job: ask the payment company to send the money back. */
 export async function runRefund(refundId: string): Promise<void> {
   const [r] = await db.select().from(R).where(eq(R.id, refundId));
   if (!r || !["approved", "processing"].includes(r.status) || r.providerRefundId) return;
   const [p] = await db.select().from(P).where(eq(P.id, r.paymentId));
-  const driver = payments();
-  if (!driver || driver.name !== p.provider) throw new Error(`The ${p.provider} driver is not active, so refund ${refundId} cannot run`);
-  const result = await driver.refund({ paymentIntentId: p.paymentIntentId!, amountCents: r.amountCents, key: `refund:${r.id}` });
-  await db.update(R).set({ providerRefundId: result.id, status: "processing" }).where(eq(R.id, r.id));
-  if (result.status !== "processing") await settleRefund(result.id, result.status);
+  try {
+    const sent = await driverFor(p.provider).refund({ id: r.id, tries: r.tries, paymentIntentId: p.paymentIntentId!, amountCents: r.amountCents });
+    // Stripe's message about it can get here before its answer does, and has then done all of this.
+    await db.update(R).set({ providerRefundId: sent.id, status: "processing" }).where(and(eq(R.id, r.id), isNull(R.providerRefundId)));
+    if (sent.status !== "processing") await settleRefund({ id: sent.id }, sent.status);
+  } catch (e) {
+    if (!(e instanceof Declined)) throw e;
+    // They have looked at it and said no. Asking again would only keep the customer waiting, so a person decides.
+    await refundStopped(r.id, e.message, true);
+  }
 }
 
-/** Records the final answer, from the API or a later webhook. Runs once per refund. */
-export async function settleRefund(providerRefundId: string, status: "succeeded" | "failed", error?: string): Promise<void> {
+/** A refund that never left: Stripe refused it, or gave no clear answer however often we asked. Staff send it again or settle it another way. */
+export async function refundStopped(refundId: string, error: string, refused = false): Promise<void> {
   await db.transaction(async (tx) => {
-    const [r] = await tx.select().from(R).where(eq(R.providerRefundId, providerRefundId)).for("update");
-    if (!r || r.status === "succeeded" || (r.status === "failed" && status === "failed")) return;
-    await tx.update(R).set({ status, error: error ?? null }).where(eq(R.id, r.id));
-    let o = await lockOrder(tx, r.orderId);
-    if (status === "failed") {
-      await logEvent(tx, o.id, { actor: "system", message: "The refund could not be sent. Our team has been told and will sort it out." });
-      return;
-    }
-    const [p] = await tx.update(P).set({ refundedCents: sql`${P.refundedCents} + ${r.amountCents}`, status: sql`case when ${P.refundedCents} + ${r.amountCents} >= ${P.amountCents} then 'refunded' else 'partially_refunded' end::payment_status` }).where(eq(P.id, r.paymentId)).returning();
-    const total = await refundedSoFar(tx, o.id);
-    const full = total >= o.totalCents;
-    if (full) o = await move(tx, o, "refunded", { actor: "system", message: `${money(r.amountCents)} refunded to your card.` });
-    else {
-      await logEvent(tx, o.id, { actor: "system", message: `${money(r.amountCents)} refunded to your card.` });
-      await resume(tx, o);
-    }
-    if (full && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
-    await clawBack(tx, o, r.id);
-    await tellProvider(tx, o, full, `refund:${r.id}`);
-    await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });
-    await sendEmail(tx, {
-      kind: "refund-paid", to: o.email, orderId: o.id, dedupeKey: `refund-paid:${r.id}`, subject: `We have refunded ${money(r.amountCents)}`,
-      body: [`Your refund for ${o.title} has been sent to the card you paid with. Banks usually take 5 to 10 business days to show it.`, ...(p.provider === "simulated" ? ["This is a simulated refund on a test site. No money moved."] : [])],
-      action: { label: "See your order", url: orderLink(o) },
-    });
+    const [about] = await tx.select({ orderId: R.orderId }).from(R).where(eq(R.id, refundId));
+    if (!about) return;
+    const o = await lockOrder(tx, about.orderId);
+    // Without a refusal it may have gone through after all, so the next try has to look like the same request.
+    const [r] = await tx.update(R).set({ status: "failed", error, ...(refused && { tries: sql`${R.tries} + 1` }) }).where(and(eq(R.id, refundId), inArray(R.status, ["approved", "processing"]), isNull(R.providerRefundId))).returning();
+    if (r) await refundFailed(tx, r, o, error);
   });
 }
 
-/** After a refund or a lost dispute, brings what the provider is owed, or was already sent, down to their share of what is left. */
-export async function clawBack(tx: Conn, o: Order, cause: string): Promise<void> {
+async function refundFailed(tx: Conn, r: Refund, o: Order, error: string): Promise<void> {
+  await logEvent(tx, o.id, { actor: "system", message: `${money(r.amountCents)} could not be refunded to your card. Our team has been told and will sort it out.` });
+  await tellStaff(tx, {
+    kind: "staff-refund", orderId: o.id, dedupeKey: `staff-refund:${r.id}:${r.updatedAt.getTime()}`, subject: `A refund of ${money(r.amountCents)} did not go through`,
+    body: [`${o.customerName} does not have this money back for ${o.title}.`, `Stripe’s reason: ${error.replaceAll("_", " ")}`, "Open the order to send it again, or to record how else they got it."], action: { label: "Open the order", url: site(`/admin/orders/${o.code}`) },
+  });
+}
+
+/**
+ * Records how a refund ended, from the API's answer or a later message. `ours` is our own note on it, for when the
+ * message is the first we hear of it. A refund that arrived can still come back up to a month later.
+ */
+export async function settleRefund(at: { id: string; ours?: string }, status: "succeeded" | "failed", error?: string): Promise<void> {
+  const [mine, tries] = (at.ours ?? "").split(":");
+  const unheard = isUuid(mine) ? and(eq(R.id, mine), eq(R.tries, Number(tries) || 0), isNull(R.providerRefundId), inArray(R.status, ["approved", "processing", "failed"])) : undefined;
+  const which = unheard ? or(eq(R.providerRefundId, at.id), unheard) : eq(R.providerRefundId, at.id);
+  await db.transaction(async (tx) => {
+    const [about] = await tx.select({ orderId: R.orderId }).from(R).where(which);
+    if (!about) return;
+    const o = await lockOrder(tx, about.orderId);
+    const [r] = await tx.select().from(R).where(which).for("update");
+    if (!r || r.status === status) return;
+    if (status === "succeeded") return refundArrived(tx, { ...r, providerRefundId: at.id }, o);
+    const why = error ?? "no reason given";
+    const [failed] = await tx.update(R).set({ status, error: why, providerRefundId: at.id, tries: r.tries + 1 }).where(eq(R.id, r.id)).returning();
+    if (r.status === "succeeded") {
+      // It was on their statement and has been taken off again. Closed cards do this.
+      await tx.update(P).set({ refundedCents: sql`${P.refundedCents} - ${r.amountCents}`, status: sql`case when ${P.refundedCents} = ${r.amountCents} then 'succeeded' else 'partially_refunded' end::payment_status` }).where(eq(P.id, r.paymentId));
+      await sendEmail(tx, {
+        kind: "refund-bounced", to: o.email, orderId: o.id, dedupeKey: `refund-bounced:${r.id}:${r.tries}`, subject: `Your refund of ${money(r.amountCents)} came back to us`,
+        body: [`We refunded you for ${o.title}, but your bank could not put it on your card and sent it back. This can happen when a card has been closed or replaced.`, `We still owe you ${money(r.amountCents)}. ${env().SUPPORT_EMAIL ? "Reply to this email and tell us how you would like to get it." : "Our team has been told and will sort it out with you."}`],
+        action: { label: "See your order", url: orderLink(o) },
+      });
+    }
+    await refundFailed(tx, failed, o, why);
+  });
+}
+
+/** A refund the customer is still owed after it failed, with its order locked. */
+async function owedRefund(tx: Conn, refundId: string): Promise<{ o: Order; r: Refund }> {
+  const [about] = await tx.select({ orderId: R.orderId }).from(R).where(eq(R.id, refundId));
+  if (!about) throw new Refused("We could not find that refund.", 404);
+  const o = await lockOrder(tx, about.orderId);
+  const [r] = await tx.select().from(R).where(and(eq(R.id, refundId), refundOwed("refunds"))).for("update");
+  if (!r) throw new Refused("This refund has already been dealt with.", 409);
+  return { o, r };
+}
+
+/** Tries the same refund again. If the last try did go through without us hearing, this finds it instead of paying twice. */
+export async function sendRefundAgain(tx: Conn, refundId: string, staffId: string): Promise<Order> {
+  const { o, r } = await owedRefund(tx, refundId);
+  const [other] = await tx.select({ id: R.id }).from(R).where(and(eq(R.orderId, o.id), inArray(R.status, ["requested", "approved", "processing"])));
+  if (other) throw new Refused("Another refund on this order is still open. Finish that one first.", 409);
+  await tx.update(R).set({ status: "approved", error: null, providerRefundId: null }).where(eq(R.id, r.id));
+  await queueRefund(tx, r.id);
+  await logEvent(tx, o.id, { actor: "staff", userId: staffId, message: `Our team is sending your refund of ${money(r.amountCents)} again.` });
+  return o;
+}
+
+/** Staff got the money to the customer some other way, so the refund that failed is done after all. */
+export async function settleByHand(tx: Conn, refundId: string, how: string): Promise<Order> {
+  const { o, r } = await owedRefund(tx, refundId);
+  // Without Stripe's number, a repeat of its message about the failure no longer finds this.
+  await refundArrived(tx, { ...r, providerRefundId: null, decisionNote: how }, o, how);
+  return o;
+}
+
+/** The customer has their money. Everything that follows from that, once. */
+async function refundArrived(tx: Conn, r: Refund, order: Order, how?: string): Promise<void> {
+  await tx.update(R).set({ status: "succeeded", error: null, providerRefundId: r.providerRefundId, decisionNote: r.decisionNote }).where(eq(R.id, r.id));
+  let o = order;
+  const [p] = await tx.update(P).set({ refundedCents: sql`${P.refundedCents} + ${r.amountCents}`, status: sql`case when ${P.refundedCents} + ${r.amountCents} >= ${P.amountCents} then 'refunded' else 'partially_refunded' end::payment_status` }).where(eq(P.id, r.paymentId)).returning();
+  const full = (await refundedSoFar(tx, o.id)) >= o.totalCents, closed = o.status === "refunded", said = how ? `${money(r.amountCents)} returned to you. ${how}` : `${money(r.amountCents)} refunded to your card.`;
+  if (full && !closed) o = await move(tx, o, "refunded", { actor: "system", message: said });
+  else {
+    await logEvent(tx, o.id, { actor: "system", message: said });
+    await resume(tx, o);
+  }
+  if (full && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
+  await clawBack(tx, o, `refund:${r.id}`);
+  if (!closed) await tellProvider(tx, o, full, `refund:${r.id}`);
+  await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });
+  await sendEmail(tx, {
+    kind: "refund-paid", to: o.email, orderId: o.id, dedupeKey: `refund-paid:${r.id}:${r.tries}`, subject: `We have refunded ${money(r.amountCents)}`,
+    body: [how ? `This is your refund for ${o.title}. ${how}` : `Your refund for ${o.title} has been sent to the card you paid with. Banks usually take 5 to 10 business days to show it.`, ...(p.provider === "simulated" ? ["This is a simulated refund on a test site. No money moved."] : [])],
+    action: { label: "See your order", url: orderLink(o) },
+  });
+}
+
+/** After a refund or a lost dispute, brings what the provider should have down to their share of what is left. A job then takes back what they were sent too much. */
+export async function clawBack(tx: Conn, o: Order, because: string): Promise<void> {
   const [t] = await tx.select().from(T).where(eq(T.orderId, o.id)).for("update");
   if (!t || t.status === "reversed") return;
-  const { providerCents, commissionCents } = split(o, await refundedSoFar(tx, o.id)), back = t.amountCents - providerCents;
-  if (t.status === "paid" && back > 0) await payments()?.reverseTransfer({ transferId: t.providerTransferId!, amountCents: back, key: `reverse:${cause}` });
-  await tx.update(T).set({ amountCents: providerCents, commissionCents, ...(!providerCents && { status: "reversed" as const }) }).where(eq(T.id, t.id));
+  const now = split(o, await refundedSoFar(tx, o.id));
+  // Never back up again. Their pay does not grow because a customer's refund bounced.
+  if (now.providerCents >= t.amountCents) return;
+  await tx.update(T).set({ amountCents: now.providerCents, commissionCents: now.commissionCents, ...(!now.providerCents && { status: "reversed" as const, blockedReason: null }) }).where(eq(T.id, t.id));
+  // Stripe is asked afterwards, in a job. If it says no, the customer's refund is still on record.
+  await queuePay(tx, o.id, because);
 }
 
 /** Whoever did the work hears what a refund or a lost dispute means for their pay. Someone who already lost the job was told then. */
@@ -169,8 +263,9 @@ export async function tellProvider(tx: Conn, o: Order, full: boolean, key: strin
   if (!who) return;
   const body = full ? "The customer got all their money back, so you will not be paid for this one." : `The customer got part of their money back. Your share is now ${money(split(o, await refundedSoFar(tx, o.id)).providerCents)}.`;
   const title = full ? `${o.title} was refunded` : `Part of ${o.title} was refunded`, href = o.kind === "print" ? `/maker/jobs/${o.code}` : `/designer/projects/${o.code}`;
-  await notify(tx, who.userId, { title, body, href });
-  await sendEmail(tx, { kind: "provider-refunded", to: (await userEmail(tx, who.userId)).email, orderId: o.id, dedupeKey: `provider-refunded:${key}`, subject: title, body: [body, ...(env().SUPPORT_EMAIL ? ["If you think this is wrong, reply to this email."] : [])], action: { label: "See the job", url: site(href) } });
+  // A refund that bounced and was sent again arrives twice. They hear about it once.
+  const news = await sendEmail(tx, { kind: "provider-refunded", to: (await userEmail(tx, who.userId)).email, orderId: o.id, dedupeKey: `provider-refunded:${key}`, subject: title, body: [body, ...(env().SUPPORT_EMAIL ? ["If you think this is wrong, reply to this email."] : [])], action: { label: "See the job", url: site(href) } });
+  if (news) await notify(tx, who.userId, { title, body, href });
 }
 
 /* ---------------------------------------------------------------- transfers */
@@ -183,43 +278,84 @@ export async function oweProvider(tx: Conn, o: Order): Promise<void> {
   const p = await paidPayment(tx, o);
   const { providerCents, commissionCents } = split(o, await refundedSoFar(tx, o.id));
   await tx.insert(T).values({ orderId: o.id, payeeUserId: who.userId, amountCents: providerCents, commissionCents, provider: p.provider }).onConflictDoNothing();
-  await enqueue(tx, "payment.transfer", { orderId: o.id }, { dedupeKey: `transfer:${o.id}`, maxAttempts: 8 });
+  await queuePay(tx, o.id);
 }
 
-/** Job: send a provider their money, once, and only when nothing is in dispute. */
+/**
+ * Job: brings what a provider has been sent in line with what they are owed. Sends their money once, when nothing is in
+ * dispute, and takes back whatever a refund has since made too much.
+ */
 export async function runTransfer(orderId: string): Promise<void> {
-  const [t] = await db.select().from(T).where(eq(T.orderId, orderId));
-  if (!t || !["pending", "blocked", "failed"].includes(t.status) || t.providerTransferId || t.amountCents === 0) return;
-  const [o] = await db.select().from(O).where(eq(O.id, orderId));
-  const [acct] = await db.select().from(PA).where(eq(PA.userId, t.payeeUserId));
-  const p = await paidPayment(db, o);
-  const block = async (blockedReason: string, tell: boolean) => {
+  let [t] = await db.select().from(T).where(eq(T.orderId, orderId));
+  if (t && !t.providerTransferId) t = await onRecord(t, send);
+  if (t?.providerTransferId && t.sentCents > t.amountCents) await onRecord(t, takeBack);
+}
+
+/** Runs one step with the payment company and writes down what went wrong, so staff can see it while the job keeps trying. */
+async function onRecord<X>(t: Transfer, step: (t: Transfer) => Promise<X>): Promise<X> {
+  try {
+    return await step(t);
+  } catch (e) {
+    const refused = e instanceof Declined, error = refused ? e.message : describeError(e);
     await db.transaction(async (tx) => {
-      await tx.update(T).set({ status: "blocked", blockedReason }).where(eq(T.id, t.id));
-      if (!tell) return;
-      const who = await userEmail(tx, t.payeeUserId);
-      const page = o.kind === "print" ? "/maker/payouts" : "/designer/payouts";
-      await notify(tx, t.payeeUserId, { title: `Set up payouts to receive ${money(t.amountCents)}`, href: page });
-      await sendEmail(tx, { kind: "payout-blocked", to: who.email, orderId, dedupeKey: `payout-blocked:${t.id}`, subject: `Set up payouts to receive ${money(t.amountCents)}`, body: [`You finished ${o.title}, and ${money(t.amountCents)} is ready for you. We need your payout details before we can send it.`], action: { label: "Set up payouts", url: site(page) } });
+      await tx.update(T).set({ error, ...(refused && { tries: sql`${T.tries} + 1` }) }).where(eq(T.id, t.id));
+      await tx.update(T).set({ status: "failed", blockedReason: "We could not send this yet. Our team has been told, and we keep trying." }).where(unsent(t));
+      if (!refused) return;
+      const [[o], who] = await Promise.all([tx.select().from(O).where(eq(O.id, t.orderId)), userEmail(tx, t.payeeUserId)]);
+      const page = { action: { label: "See it on the money page", url: site("/admin/money#owed") }, orderId: o.id };
+      await tellStaff(tx, t.providerTransferId
+        ? { ...page, kind: "staff-payment", dedupeKey: `staff-take-back:${t.id}`, subject: `We could not take back ${money(t.sentCents - t.amountCents)} from ${who.name}`, body: [`The customer was refunded for ${o.title}, so ${who.name} has more than their share.`, `Stripe’s reason: ${error}`, "We try again every hour."] }
+        : { ...page, kind: "staff-payment", dedupeKey: `staff-payment:${t.id}`, subject: `We could not pay ${who.name} ${money(t.amountCents)}`, body: [`They finished ${o.title} and we owe them this money.`, `Stripe’s reason: ${error}`, "We try again every hour. If the balance is too low, make sure Stripe does not send it to your bank by itself."] });
     });
-  };
-  if (await hasOpenProblem(db, orderId)) return block("There is an open refund or dispute on this order.", false);
-  if (!acct?.transfersActive || acct.provider !== p.provider) return block("Payout details are not finished.", true);
-  const driver = payments();
-  if (!driver || driver.name !== p.provider || !p.chargeId) throw new Error(`Cannot transfer for order ${orderId}: driver or charge missing`);
-  const sent = await driver.transfer({ accountId: acct.providerAccountId, amountCents: t.amountCents, chargeId: p.chargeId, group: o.checkoutId, key: `transfer:${t.id}` });
-  await db.transaction(async (tx) => {
+    throw e;
+  }
+}
+/** Still owed and not sent, as far as we know. */
+const unsent = (t: Transfer) => and(eq(T.id, t.id), gt(T.amountCents, 0), isNull(T.providerTransferId));
+
+async function send(t: Transfer): Promise<Transfer> {
+  const [o] = await db.select().from(O).where(eq(O.id, t.orderId));
+  const p = await paidPayment(db, o), driver = driverFor(p.provider), page = o.kind === "print" ? "/maker/payouts" : "/designer/payouts";
+  // An earlier try may have gone through without us hearing back. Then there is nothing left to decide.
+  const before = await driver.findTransfer({ id: t.id, group: o.checkoutId });
+  if (before) return recordSent(t, o, before, page);
+  if (!t.amountCents) return t;
+  const hold = (blockedReason: string, tell: boolean) => db.transaction(async (tx) => {
+    const [held] = await tx.update(T).set({ status: "blocked", blockedReason, error: null }).where(unsent(t)).returning();
+    if (held && tell) {
+      const who = await userEmail(tx, t.payeeUserId);
+      await notify(tx, t.payeeUserId, { title: `Set up payouts to receive ${money(t.amountCents)}`, href: page });
+      await sendEmail(tx, { kind: "payout-blocked", to: who.email, orderId: o.id, dedupeKey: `payout-blocked:${t.id}`, subject: `Set up payouts to receive ${money(t.amountCents)}`, body: [`You finished ${o.title}, and ${money(t.amountCents)} is ready for you. We need your payout details before we can send it.`], action: { label: "Set up payouts", url: site(page) } });
+    }
+    return held ?? t;
+  });
+  const [acct] = await db.select().from(PA).where(eq(PA.userId, t.payeeUserId));
+  if (await hasOpenProblem(db, o.id)) return hold("There is an open refund or dispute on this order.", false);
+  if (!acct?.transfersActive || acct.provider !== p.provider) return hold("Payout details are not finished.", true);
+  if (!p.chargeId) throw new Error("Stripe has not told us which charge paid for this order.");
+  return recordSent(t, o, await driver.transfer({ id: t.id, tries: t.tries, accountId: acct.providerAccountId, amountCents: t.amountCents, chargeId: p.chargeId, group: o.checkoutId }), page);
+}
+
+/** The money has left us. Writes that down and tells them, once. */
+async function recordSent(t: Transfer, o: Order, sent: { id: string; sentCents: number }, page: string): Promise<Transfer> {
+  return db.transaction(async (tx) => {
+    // A refund can settle while the money is on its way, so what they are owed is read again.
     const [now] = await tx.select().from(T).where(eq(T.id, t.id)).for("update");
-    if (now.providerTransferId) return;
-    // A refund can settle while the money is on its way. Take the difference back, so their balance matches our record.
-    if (now.amountCents < t.amountCents) await driver.reverseTransfer({ transferId: sent.id, amountCents: t.amountCents - now.amountCents, key: `reverse:late:${t.id}` });
-    await tx.update(T).set({ status: now.amountCents ? "paid" : "reversed", providerTransferId: sent.id, blockedReason: null, paidAt: new Date() }).where(eq(T.id, t.id));
-    if (!now.amountCents) return;
+    if (now.providerTransferId) return now;
+    const [done] = await tx.update(T).set({ status: now.amountCents ? "paid" : "reversed", providerTransferId: sent.id, sentCents: sent.sentCents, blockedReason: null, error: null, paidAt: new Date() }).where(eq(T.id, t.id)).returning();
+    if (!done.amountCents) return done;
     if (o.kind === "design") await tx.update(schema.projects).set({ stage: "settled" }).where(and(eq(schema.projects.id, o.projectId!), eq(schema.projects.stage, "approved")));
     const who = await userEmail(tx, t.payeeUserId);
-    await notify(tx, t.payeeUserId, { title: `${money(now.amountCents)} is on its way to you`, body: o.title, href: o.kind === "print" ? "/maker/payouts" : "/designer/payouts" });
-    await sendEmail(tx, { kind: "payout-sent", to: who.email, orderId, dedupeKey: `payout-sent:${t.id}`, subject: `You have been paid ${money(now.amountCents)}`, body: [`Your earnings from ${o.title} are now in your payout balance and will go to your bank on your normal payout schedule.`, ...(p.provider === "simulated" ? ["This is a simulated payout on a test site. No money moved."] : [])], action: { label: "See your payouts", url: site(o.kind === "print" ? "/maker/payouts" : "/designer/payouts") } });
+    await notify(tx, t.payeeUserId, { title: `${money(done.amountCents)} is on its way to you`, body: o.title, href: page });
+    await sendEmail(tx, { kind: "payout-sent", to: who.email, orderId: o.id, dedupeKey: `payout-sent:${t.id}`, subject: `You have been paid ${money(done.amountCents)}`, body: [`Your earnings from ${o.title} are now in your payout balance and will go to your bank on your normal payout schedule.`, ...(done.provider === "simulated" ? ["This is a simulated payout on a test site. No money moved."] : [])], action: { label: "See your payouts", url: site(page) } });
+    return done;
   });
+}
+
+async function takeBack(t: Transfer): Promise<void> {
+  const left = await driverFor(t.provider).takeBack({ transferId: t.providerTransferId!, tries: t.tries, leaveCents: t.amountCents });
+  // It only ever goes down, so an answer that comes in late cannot undo a newer one.
+  await db.update(T).set({ sentCents: sql`least(${T.sentCents}, ${left})`, error: null }).where(eq(T.id, t.id));
 }
 
 /** Everything finished: pay the provider and ask for a review. */
@@ -278,6 +414,6 @@ export async function syncPayoutAccount(providerAccountId: string): Promise<void
   await db.transaction(async (tx) => {
     await tx.update(PA).set(s).where(eq(PA.id, acct.id));
     if (!s.transfersActive) return;
-    for (const t of await tx.select().from(T).where(and(eq(T.payeeUserId, acct.userId), eq(T.status, "blocked")))) await enqueue(tx, "payment.transfer", { orderId: t.orderId }, { dedupeKey: `transfer:${t.orderId}`, maxAttempts: 8 });
+    for (const t of await tx.select().from(T).where(and(eq(T.payeeUserId, acct.userId), inArray(T.status, ["blocked", "failed"])))) await payNow(tx, t.orderId);
   });
 }

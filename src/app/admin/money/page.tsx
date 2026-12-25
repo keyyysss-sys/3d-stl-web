@@ -9,7 +9,8 @@ import { requireStaff } from "@/server/auth/viewer";
 import { canPartRefund } from "@/server/payments/split";
 import { Notice, Prose, Status } from "@/ui/bits";
 import { Act } from "../act";
-import { Actions, None, OrderStatusTag, RefundActions, Table, Title } from "../parts";
+import { Actions, because, None, OrderStatusTag, OwedRefund, RefundActions, Table, Title, TryNow } from "../parts";
+import { OurBalance } from "./balance";
 
 export const metadata: Metadata = { title: "Money" };
 export default function Page() {
@@ -22,7 +23,7 @@ const BANK = { pending: "On its way", in_transit: "On its way", paid: "Arrived",
 
 async function Money() {
   const { user } = await requireStaff(), boss = user.role === "admin";
-  const { asked, disputes, stuck, bank, ledger, wrong } = await moneyDesk();
+  const { asked, disputes, owed, over, bank, ledger, wrong } = await moneyDesk();
   return (
     <>
       <Title>Money</Title>
@@ -33,8 +34,13 @@ async function Money() {
         </Notice>
       )}
 
-      <section id="refunds" aria-labelledby="h-refunds" className="scroll-mt-6">
-        <h2 id="h-refunds" className="mb-3 text-xl">Refunds to decide</h2>
+      <section aria-labelledby="h-balance">
+        <h2 id="h-balance" className="mb-3 text-xl">Our Stripe balance</h2>
+        <Suspense fallback={<div className="hold h-28" />}><OurBalance /></Suspense>
+      </section>
+
+      <section id="refunds" aria-labelledby="h-refunds" className="mt-14 scroll-mt-6">
+        <h2 id="h-refunds" className="mb-3 text-xl">Refunds to sort out</h2>
         {!asked.length && <None>Nobody is waiting for a refund.</None>}
         <ul className={cx(asked.length > 0 && "border-t-2 border-ink")}>
           {asked.map(({ r, code, title, kind, status, customer, totalCents, backCents, who }) => {
@@ -43,12 +49,11 @@ async function Money() {
               <li key={r.id} className="border-b border-line py-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1"><h3 className="text-base"><Link href={`/admin/orders/${code}`} className="link">{title}</Link></h3><span className="figures text-sm text-ash">{code}, asked {when(r.createdAt)}</span></div>
                 <p className="mt-1 text-sm">{customer} paid {money(totalCents)}{backCents > 0 && ` and has had ${money(backCents)} back`}. {who ? `The ${worker} is ${who}.` : `It has no ${worker}.`}</p>
-                {r.status === "failed" ? <p className="mt-2 font-bold text-stop">A refund of {money(r.amountCents)} failed. {r.error}</p> : <Prose text={r.reason} className="mt-2 max-w-2xl" />}
-                {boss && (r.status === "failed" ? <p className="mt-2 text-sm">Open the order to send it again.</p> : (
-                  <Actions>
-                    <RefundActions orderId={r.orderId} asked={r.id} leftCents={left} partOk={canPartRefund({ kind, status })} />
-                  </Actions>
-                ))}
+                {r.status === "requested" ? <Prose text={r.reason} className="mt-2 max-w-2xl" />
+                  : r.status === "failed" ? <><p className="mt-2 font-bold text-stop">A refund of {money(r.amountCents)} did not go through.</p>{r.error && <p className="text-sm">{because(r.error)}</p>}</>
+                  : <p className="mt-2 max-w-prose">{r.providerRefundId ? `Stripe has had this refund of ${money(r.amountCents)} since ${when(r.updatedAt)} and has not sent it. That usually means our balance is too low.` : `This refund of ${money(r.amountCents)} has not left yet. Check that the worker is running.`}</p>}
+                {boss && r.status === "requested" && <Actions><RefundActions orderId={r.orderId} asked={r.id} leftCents={left} partOk={canPartRefund({ kind, status })} /></Actions>}
+                {boss && r.status === "failed" && <OwedRefund id={r.id} cents={r.amountCents} />}
               </li>
             );
           })}
@@ -86,13 +91,40 @@ async function Money() {
 
       <section id="owed" aria-labelledby="h-owed" className="mt-14 scroll-mt-6">
         <h2 id="h-owed" className="mb-3 text-xl">Money we owe makers and designers</h2>
-        {stuck.length ? (
-          <Table label="Payments waiting" min="min-w-[40rem]">
+        {owed.length ? (
+          <Table label="Payments waiting" min="min-w-[44rem]">
             <thead><tr><th>Who</th><th>For</th><th>Waiting because</th><th className="text-right!">Amount</th></tr></thead>
-            <tbody>{stuck.map((t) => <tr key={t.t.id}><td><Link className="link font-bold" href={`/admin/people/${t.payeeId}`}>{t.payee}</Link></td><td><Link className="link" href={`/admin/orders/${t.code}`}>{t.title}</Link></td><td>{t.t.status === "failed" ? <Status tone="problem">Failed</Status> : t.t.status === "pending" ? "It is being sent now" : t.t.blockedReason}{t.t.status === "failed" && <span className="mt-1 block text-ash">{t.t.blockedReason}. Run it again under Email and system.</span>}</td><td className="figures text-right">{money(t.t.amountCents)}</td></tr>)}</tbody>
+            <tbody>
+              {owed.map(({ t, payee, payeeId, code, title }) => (
+                <tr key={t.id}>
+                  <td><Link className="link font-bold" href={`/admin/people/${payeeId}`}>{payee}</Link></td><td><Link className="link" href={`/admin/orders/${code}`}>{title}</Link></td>
+                  <td>{t.status === "failed" ? <><Status tone="problem">Failed</Status><span className="mt-1 block max-w-prose">{t.error ? because(t.error) : "Stripe did not say why."} We try again every hour.</span>{boss && <Actions><TryNow orderId={t.orderId} /></Actions>}</> : t.status === "pending" ? "It is being sent now" : t.blockedReason}</td>
+                  <td className="figures text-right">{money(t.amountCents)}</td>
+                </tr>
+              ))}
+            </tbody>
           </Table>
         ) : <None>Everything that is due has been sent.</None>}
       </section>
+
+      {over.length > 0 && (
+        <section id="over" aria-labelledby="h-over" className="mt-14 scroll-mt-6">
+          <h2 id="h-over" className="mb-3 text-xl">Money to take back</h2>
+          <p className="mb-3 max-w-prose text-sm text-ash">These customers were refunded after the maker or designer had been paid. Stripe can only take money back while there is some in their payout balance.</p>
+          <Table label="Money to take back" min="min-w-[44rem]">
+            <thead><tr><th>Who</th><th>For</th><th>Where it is up to</th><th className="text-right!">Amount</th></tr></thead>
+            <tbody>
+              {over.map(({ t, payee, payeeId, code, title }) => (
+                <tr key={t.id}>
+                  <td><Link className="link font-bold" href={`/admin/people/${payeeId}`}>{payee}</Link></td><td><Link className="link" href={`/admin/orders/${code}`}>{title}</Link></td>
+                  <td>{t.error ? <><Status tone="problem">Failed</Status><span className="mt-1 block max-w-prose">{because(t.error)} We try again every hour.</span>{boss && <Actions><TryNow orderId={t.orderId} /></Actions>}</> : "It is being taken back now"}</td>
+                  <td className="figures text-right">{money(t.sentCents - t.amountCents)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </section>
+      )}
 
       <section id="bank" aria-labelledby="h-bank" className="mt-14 scroll-mt-6">
         <h2 id="h-bank" className="mb-3 text-xl">Transfers to their banks</h2>
