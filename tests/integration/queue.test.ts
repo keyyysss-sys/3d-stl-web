@@ -1,15 +1,73 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { eq, sql } from "drizzle-orm";
+import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { sliceAhead } from "@/server/catalogue/prices";
 import { db, schema } from "@/server/db";
+import { env } from "@/server/env";
 import { lanesFor } from "@/server/jobs/lanes";
-import { claim, enqueue } from "@/server/jobs/queue";
+import { claim, enqueue, releaseStale } from "@/server/jobs/queue";
 import { ensureSlice } from "@/server/slicing/service";
 import { openShop, part } from "./shop";
 import { drain, maker, upload, visitor } from "./world";
 
 openShop();
+/** What a restart of the database does to everyone who is connected. */
+async function dropConnections() {
+  const other = new pg.Client({ connectionString: env().DATABASE_URL });
+  await other.connect();
+  const { rowCount } = await other.query("select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()");
+  await other.end();
+  return rowCount;
+}
 const taken = async (t?: Parameters<typeof claim>[1]) => (await claim("test", t))?.kind ?? null;
+const pool = () => (globalThis as unknown as { __pool: pg.Pool }).__pool;
+const inUse = () => pool().totalCount - pool().idleCount;
+
+describe("losing the database", () => {
+  it("carries on with new connections, instead of stopping the whole worker", async () => {
+    await enqueue(db, "email.send", { emailId: "a" });
+    await Promise.all([1, 2, 3].map(() => db.execute(sql`select pg_sleep(0.05)`)));
+    expect(await dropConnections()).toBeGreaterThanOrEqual(3);
+    await sleep(100);
+    expect(await taken()).toBe("email.send");
+  });
+
+  it("loses only the work in hand when it happens in the middle of a transaction", async () => {
+    const work = db.transaction(async (tx) => {
+      await enqueue(tx, "email.send", { emailId: "a" });
+      const { rows: [{ pid }] } = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      await db.execute(sql`select pg_terminate_backend(${pid})`);
+      await sleep(100);
+      await tx.execute(sql`select 1`);
+    });
+    await expect(work).rejects.toThrow();
+    expect(await taken()).toBeNull();
+    expect(inUse()).toBe(0);
+  });
+
+  it("gives back a connection that turns out to be dead before the first statement", async () => {
+    const c = (await pool().connect()) as pg.PoolClient & { connection: { stream: { destroy(): void } } };
+    c.release();
+    // The pool has not heard about this yet, so it still hands the same one out.
+    c.connection.stream.destroy();
+    await expect(db.transaction((tx) => tx.execute(sql`select 1`))).rejects.toThrow();
+    await sleep(100);
+    expect(inUse()).toBe(0);
+  });
+});
+
+describe("a worker that disappears", () => {
+  it("leaves its job for somebody else after 15 minutes, and not before", async () => {
+    await enqueue(db, "email.send", { emailId: "a" });
+    expect(await taken()).toBe("email.send");
+    const started = (minutes: number) => db.update(schema.jobs).set({ lockedAt: new Date(Date.now() - minutes * 60_000) });
+    await started(14);
+    expect([await releaseStale(), await taken()]).toEqual([0, null]);
+    await started(16);
+    expect([await releaseStale(), await taken()]).toEqual([1, "email.send"]);
+  });
+});
 
 describe("the order work is done in", () => {
   it("puts whatever somebody is waiting for first, however long the rest has waited", async () => {

@@ -42,7 +42,8 @@ const schema = z.object({
 
   ORCA_BIN: z.string().default("/opt/orcaslicer/bin/orca-slicer"),
   ORCA_LIB_DIR: z.string().default("/opt/orcaslicer/lib/orca-runtime:/opt/orcaslicer/bin"),
-  SLICE_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(180),
+  /** A job that has been running for 15 minutes counts as lost and starts again, so this stays well below that. */
+  SLICE_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(600).default(180),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
 
   /** How long a maker has to answer an order before it moves on. */
