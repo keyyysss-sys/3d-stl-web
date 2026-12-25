@@ -28,7 +28,7 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, the real slicer | 241 tests pass |
+| Rules, money, dates, access, every order step, Stripe's messages, the real slicer | 277 tests pass |
 | The journeys above and every page, in Chrome's engine, on two screen sizes | 48 walks pass |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
@@ -49,7 +49,7 @@ These have a sensible value so that everything works. None of them is a recommen
 | Decision | What it does today | Where |
 | --- | --- | --- |
 | The name | "Fettle". Nobody has searched the trade marks register | `src/config.ts` |
-| Your share | 10% of the print or the design, nothing on postage. Stripe's card fee comes out of it | `PLATFORM_FEE_BPS` |
+| Your share | 10% of the print or the design, nothing on postage. Stripe's fee comes out of it, and on [small orders](#what-is-left-on-a-small-order) that fee is more than your share | `PLATFORM_FEE_BPS` |
 | When the next maker costs more | Nobody is charged more. The customer chooses: wait for somebody who can do it for that, or have all of it back. Small differences in how a price splits come out of your share | `src/server/orders/assign.ts` |
 | How long a maker has to answer | 12 hours, then the next one is asked | `MAKER_RESPONSE_HOURS` |
 | When makers are paid | When the customer says it arrived, 3 days after delivery, or 5 days after the latest expected arrival | `src/config.ts` |
@@ -57,14 +57,28 @@ These have a sensible value so that everything works. None of them is a recommen
 | Creators whose designs are printed | They are credited, and get no royalty | Needs new code if you want it |
 | Who gets an order | The nearest who can make it, then the least busy. Ratings play no part | `src/server/matching/query.ts` |
 
+### What is left on a small order
+
+Stripe's fee is on everything the customer pays, postage included. Your share is only on the print. This is what is left with $9.90 postage and a card fee of 1.7% + 30c:
+
+| The print | Your 10% | Stripe's fee | Left for you |
+| --- | --- | --- | --- |
+| $5.00 | $0.50 | $0.55 | **You lose $0.05** |
+| $10.00 | $1.00 | $0.64 | $0.36 |
+| $30.00 | $3.00 | $0.98 | $2.02 |
+
+Overseas cards cost more, Stripe charges something for each maker's account as well, and it keeps its fee when you refund. The 1.7% comes from other companies' websites, because Stripe's own price page could not be opened here, so [look up yours](https://stripe.com/au/pricing). Then choose: a higher percentage, a smallest order, or a fixed amount on each order. The first is a setting. The other two need a little code. Makers can already set the least they charge for a job, but that protects them and not you.
+
 ## Limits worth knowing
 
 - **MakerWorld and Thingiverse are not sources.** MakerWorld's terms bar automated copying and we found no public way in. Thingiverse's API terms bar selling. Creators can list their own work here, with a link back to the original.
 - **Nothing scans uploads** for weapons, copied designs or anything else. A maker can flag a file, which stops the job until staff look at it.
+- **A maker can keep a copy.** To print a file they have to download it. The site closes it to them when the job ends and asks them to delete their copy, and your terms say so. Nothing can check.
 - **Suburb-level addresses.** Suburbs complete as people type. Street addresses rely on the browser's own autofill, because Google's terms do not fit our own map.
 - **Some models crash the slicer.** Those go to people for a price.
 - **A bank dispute covers a whole payment.** If it paid for prints from two makers, one staff decision applies to both.
 - **Before posting, cancelling gives everything back.** Part refunds are for after.
+- **You carry a refund until the maker's share comes back.** If they were already paid, Stripe can only take it back while there is money in their Stripe balance. The site keeps trying, and **Money** shows what is still out.
 - **No tax invoices**, and designers have no place for an ABN yet. Ask the accountant whether you need them.
 - **Two things only staff can do for people:** change the email on an account (there is no way at all yet), and close an account (a command in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)).
 - **Phone numbers are never asked for.** Makers and customers write to each other on the site.
@@ -79,9 +93,9 @@ These have a sensible value so that everything works. None of them is a recommen
 
 ## What to do next, in this order
 
-1. **Ask Stripe whether an Australian marketplace may use "separate charges and transfers".** Everything about money rests on the answer, and it costs nothing to ask.
-2. **Put it on a server with Stripe's test keys** and do the walk-through in [INTEGRATIONS](INTEGRATIONS.md#walk-through-it-in-test-mode). That finishes H and I.
-3. **Connect email.** Without it nobody can confirm their address, so no maker can go live.
-4. **Take the legal checklist to a lawyer.** Some answers may change how payments work, so do it before you spend on marketing.
+1. **Put it on a server with Stripe's test keys** and do the walk-through in [INTEGRATIONS](INTEGRATIONS.md#walk-through-it-in-test-mode). That finishes H and I. Set your own Stripe payouts to manual while you are there, or Stripe sends the makers' money to your bank.
+2. **Connect email.** Without it nobody can confirm their address, so no maker can go live.
+3. **Take the legal checklist to a lawyer.** Some answers may change how payments work, so do it before you spend on marketing.
+4. **Settle your share on [small orders](#what-is-left-on-a-small-order).** Most first orders will be small.
 5. **Sign up a handful of makers in one city before looking for customers.** The site can show a customer that nobody nearby can help. It cannot fix it.
 6. **Print the 18 designs** and photograph them.

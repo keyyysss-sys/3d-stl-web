@@ -65,6 +65,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           {o.placedAt && (v.threadId || !["cancelled", "refunded"].includes(o.status)) && <Section id="messages" title={v.maker ? `Messages with ${v.maker.name}` : "Messages"}>
             {v.threadId ? <Thread threadId={v.threadId} empty="Nothing yet. Ask about fit, finish or timing here, and it stays with your order." /> : <p className="text-ash">You can message the maker as soon as one accepts the job.</p>}
           </Section>}
+          {v.earlier.map((t) => <details key={t.id} open={t.unread} className="mt-8"><summary className="link w-fit cursor-pointer text-sm">Earlier messages with {t.name}</summary><div className="mt-5"><Thread threadId={t.id} empty="" /></div></details>)}
           <Section title="What has happened">
             <ol className="border-t border-line">{v.events.map((e) => <li key={e.id} className="grid gap-x-6 border-b border-line py-3 text-sm sm:grid-cols-[9rem_1fr]"><time className="figures text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time><span>{e.message}</span></li>)}</ol>
           </Section>

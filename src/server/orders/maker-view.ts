@@ -3,10 +3,10 @@ import { SENT_BACK, SETUP_PAGE, SUSPENDED, WORK_PAGE } from "../../ui/words";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
 import { providerShare, refundedOn, split } from "../payments/split";
-import { hasOpenProblem, makerForUser } from "./core";
+import { makerForUser, needsFiles, openProblem } from "./core";
 import { historyFor } from "./history";
 import { add, jobOf } from "./parcel";
-import type { OrderStatus } from "./state";
+import { AT_WORK } from "./state";
 
 const { assignments: A, orders: O, quotes: Q, threads: T, transfers: X } = schema;
 export type MakerRow = typeof schema.makers.$inferSelect;
@@ -49,9 +49,7 @@ export async function makerWaiting(maker: MakerRow) {
   return n;
 }
 
-const HAS_ADDRESS: OrderStatus[] = ["accepted", "printing", "ready", "dispatched", "delivered"];
-
-/** One job. Street addresses appear after accepting and disappear again once the order is finished. */
+/** One job. Street addresses appear after accepting. They disappear again once the order is finished, and so do the customer's files. */
 export async function makerJob(userId: string, code: string) {
   const maker = await makerForUser(db, userId);
   const [row] = maker ? await db.select({ a: A, o: O, q: Q, material: schema.materials.name, printer: schema.printers, model: schema.printerModels }).from(A).innerJoin(O, eq(O.id, A.orderId)).innerJoin(Q, eq(Q.id, O.quoteId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId))
@@ -67,16 +65,16 @@ export async function makerJob(userId: string, code: string) {
     db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId)),
     q.designId ? db.select({ slug: schema.designs.slug, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, tint: schema.designs.tint, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
     db.select().from(schema.orderEvents).where(and(eq(schema.orderEvents.orderId, o.id), eq(schema.orderEvents.customerVisible, true))).orderBy(desc(schema.orderEvents.createdAt)),
-    db.select({ id: T.id }).from(T).where(and(eq(T.orderId, o.id), eq(T.makerId, maker.id))),
+    db.select({ id: T.id, last: T.lastMessageAt }).from(T).where(and(eq(T.orderId, o.id), eq(T.makerId, maker.id))),
     mine ? db.select().from(X).where(eq(X.orderId, o.id)) : [],
     mine ? db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)) : [],
-    mine ? hasOpenProblem(db, o.id) : false,
+    mine ? openProblem(db, o.id) : null,
     db.select({ back: refundedOn }).from(O).where(eq(O.id, o.id)),
     // The rest of the parcel, as far as it is or was this maker's.
     o.parcelId ? db.select({ code: O.code, title: O.title, status: O.status, earningsCents: A.earningsCents }).from(O).innerJoin(A, and(eq(A.orderId, O.id), eq(A.makerId, maker.id), inArray(A.status, ["offered", "accepted", "fulfilled"]))).where(and(eq(O.parcelId, o.parcelId), ne(O.id, o.id))).orderBy(O.id) : [],
     jobOf(db, o),
   ]);
-  const share = shareOf(o.status, o.totalCents, a.earningsCents, back);
+  const share = shareOf(o.status, o.totalCents, a.earningsCents, back), open = offered || needsFiles(o.status, problem);
   const profiles = slice ? await db.select({ id: P.id, name: P.name }).from(P).where(inArray(P.id, [slice.machineProfileId, slice.processProfileId, slice.filamentProfileId])) : [];
   const named = (id?: string) => profiles.find((p) => p.id === id)?.name ?? "";
   const [stock] = await db.select().from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, printer.id), eq(schema.printerMaterials.materialId, q.materialId)));
@@ -84,14 +82,14 @@ export async function makerJob(userId: string, code: string) {
     gone: false as const, offered, maker,
     order: { id: o.id, code: o.code, title: o.title, status: o.status, delivery: o.delivery, dispatchBy: o.dispatchBy, arriveTo: o.arriveTo, carrier: o.carrier, trackingNumber: o.trackingNumber, trackingUrl: o.trackingUrl, placedAt: o.placedAt, completedAt: o.completedAt, totalCents: o.totalCents, postageCents: o.price.shippingCents, postageLabel: o.price.shippingLabel },
     parcel, /** How many prints the next step covers. */ prints: job.length, /** For everything in the parcel, while they are deciding. */ altogetherCents: a.earningsCents + add(parcel, (x) => x.earningsCents),
-    customer: firstName(o.customerName), going: o.shipTo ? `${o.shipTo.suburb}, ${o.shipTo.state}` : null, shipTo: mine && HAS_ADDRESS.includes(o.status) ? o.shipTo : null,
+    customer: firstName(o.customerName), going: o.shipTo ? `${o.shipTo.suburb}, ${o.shipTo.state}` : null, shipTo: mine && AT_WORK.includes(o.status) ? o.shipTo : null,
     respondBy: a.respondBy, distanceKm: a.distanceKm, earningsCents: share.providerCents, commissionCents: share.commissionCents, backCents: o.totalCents - share.leftCents,
-    part: { quantity: q.quantity, material, colour: q.colour, hex: stock?.colours.find((c) => c.name === q.colour)?.hex ?? null, quality: q.quality, strength: q.strength, supports: q.supports, autoOrient: q.autoOrient, handPriced: q.basis === "manual", meshId: an?.meshFileId ?? null, size: an?.sizeX ? ([an.sizeX, an.sizeY!, an.sizeZ!] as [number, number, number]) : null, issues: an?.issues ?? [] },
-    printer: { name: printer.nickname, model: `${model.manufacturer} ${model.model}` }, file, design: design ?? null,
-    slice: slice?.status === "done" ? { printSeconds: slice.printSeconds!, grams: slice.filamentGrams!, layers: slice.layers, version: slice.slicerVersion, warnings: slice.warnings, projectFileId: slice.projectFileId, machine: named(slice.machineProfileId), process: named(slice.processProfileId), filament: named(slice.filamentProfileId), settings: slice.settings } : null,
+    part: { quantity: q.quantity, material, colour: q.colour, hex: stock?.colours.find((c) => c.name === q.colour)?.hex ?? null, quality: q.quality, strength: q.strength, supports: q.supports, autoOrient: q.autoOrient, handPriced: q.basis === "manual", meshId: open ? (an?.meshFileId ?? null) : null, size: an?.sizeX ? ([an.sizeX, an.sizeY!, an.sizeZ!] as [number, number, number]) : null, issues: an?.issues ?? [] },
+    printer: { name: printer.nickname, model: `${model.manufacturer} ${model.model}` }, /** Null once they can no longer open it. */ file: open ? file : null, design: q.designId ? design : null,
+    slice: slice?.status === "done" ? { printSeconds: slice.printSeconds!, grams: slice.filamentGrams!, layers: slice.layers, version: slice.slicerVersion, warnings: slice.warnings, projectFileId: open ? slice.projectFileId : null, machine: named(slice.machineProfileId), process: named(slice.processProfileId), filament: named(slice.filamentProfileId), settings: slice.settings } : null,
     // Only what has happened since it reached this maker, starting with the line saved in the same moment. Who was asked before them is not their business.
-    events: historyFor(events.filter((e) => e.createdAt >= a.createdAt), firstName(o.customerName)), threadId: thread?.id ?? null,
-    transfer: transfer ? { status: transfer.status, amountCents: transfer.amountCents, reason: transfer.blockedReason, paidAt: transfer.paidAt } : null,
+    events: historyFor(events.filter((e) => e.createdAt >= a.createdAt), firstName(o.customerName)), threadId: thread?.id ?? null, talked: !!thread?.last,
+    transfer: transfer ? { status: transfer.status, amountCents: transfer.amountCents, sentCents: transfer.sentCents, reason: transfer.blockedReason, paidAt: transfer.paidAt } : null,
     review: review?.status === "published" ? { rating: review.rating, body: review.body } : null, problem,
   };
 }

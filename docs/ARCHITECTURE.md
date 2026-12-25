@@ -69,6 +69,14 @@ Money follows Stripe's *separate charges and transfers*: the customer pays us, a
 
 `payments/split.ts` is the only place that divides an order's money.
 
+Money moves in background jobs, never while someone waits and never inside a database transaction. A payment, a refund and a maker's debt are each one row that stays until it is settled, however often it takes:
+
+- **Before sending, look.** Each transfer and refund carries our own id in Stripe. A job looks for it first, so an answer that got lost is found and not paid twice.
+- **A refusal and a silence are different.** The request's key changes only after Stripe clearly said no, because it repeats its first answer to an old key. When nothing came back, the same request goes out again.
+- **A failed refund is still owed.** The same row goes back to waiting when the customer's bank returns it, and the maker is not paid until it is settled.
+- **What was sent and what is due are separate numbers.** When a refund makes them differ, a job takes the difference back.
+- **`payments/balance.ts`** works out how much of our Stripe balance belongs to other people.
+
 ### One parcel, one job
 
 Prints from the same payment that the same maker will post share a `parcel_id`. Until it is posted, a parcel is **one job**: it is offered, accepted, handed to someone else and posted as a whole, so a maker takes all of it or none. The postage sits on the first print in it. If that print is cancelled, the postage moves to the next, because something still has to be posted. After posting, each print is checked, refunded and reviewed by itself. The rules are in `orders/parcel.ts`.
@@ -91,7 +99,7 @@ Offers go out one at a time, up to six. Someone who already said no is not asked
 
 Brief ─► the customer sees designers who suit it and asks some ─► they quote ─► customer picks and pays ─► files delivered ─► approved, or changes asked for ─► designer paid ─► "Print this" opens a price with the approved file already in it.
 
-Designers who are not picked lose access to the files. Seven quiet days after a delivery count as approval, and the customer is told so beforehand.
+Designers who are not picked lose access to the files, and the one who is picked loses it when the project ends. Seven quiet days after a delivery count as approval, and the customer is told so beforehand.
 
 ### The queue
 
@@ -120,7 +128,7 @@ Each of these has tests.
 2. **Orders move only along `orders/state.ts`.** Each move names who may make it. The database refuses impossible rows too: `0001_rules.sql` holds the constraints.
 3. **Money is whole cents.** No floating point, and every rounding happens once.
 4. **A maker's street address never leaves the server** except to a customer who is collecting an accepted, paid order. Everyone else gets a point moved 300 to 700 metres in a fixed direction, and the suburb. The direction is keyed to a secret, so it cannot be undone by averaging.
-5. **A customer's name and address** reach a maker only after they accept, and only while they need it.
+5. **A customer's name and address** reach a maker only after they accept, and only while they need it. **Their files** open with the offer and close when the job ends or moves on. They open again while a reported problem is being settled. `needsFiles` in `src/server/orders/core.ts` decides, and the privacy page promises it.
 6. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
 7. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
 8. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
@@ -140,7 +148,7 @@ Each of these has tests.
 | Choice | Why | What it costs |
 | --- | --- | --- |
 | Postgres as the queue | Jobs are saved with the change that needs them, and there is one thing fewer to run | Not load-tested. If the jobs table itself ever becomes the slow part, a real queue |
-| Separate charges and transfers | One payment, many makers, and makers can change | We carry refunds and disputes. Needs Stripe's agreement for Australia, see [INTEGRATIONS.md](INTEGRATIONS.md) |
+| Separate charges and transfers | One payment, many makers, and makers can change | We carry refunds and disputes, and our own payouts must be manual. See [INTEGRATIONS.md](INTEGRATIONS.md#stripe) |
 | Makers pay for their own postage from what the customer paid | No carrier account needed to start | Makers must set sensible prices |
 | Slicing on real profiles | Prices can be defended | Seconds instead of instant, and a worker with the slicer on it |
 | Guest checkout with private links in emails | No account before buying | Whoever has the email has the order. Links open that order and nothing else |

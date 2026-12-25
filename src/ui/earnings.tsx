@@ -28,12 +28,20 @@ export function PayoutSetup({ e, page, back, again }: { e: Data; page: "maker" |
           ));
 }
 
-/** Where one job's pay has got to. A refund can come after they were paid, and then part of it has to go back. */
-function whereItIs(r: Data["rows"][number]): [Tone, string, string?] {
-  if (r.sentCents > r.amountCents) return ["wait", "Going back", `You were paid ${money(r.sentCents)}. ${money(r.sentCents - r.amountCents)} of it goes back, because the customer got money back. Stripe takes it from your balance there.`];
-  if (r.status === "paid") return ["on", "In your balance"];
-  if (r.status === "reversed") return ["off", "Nothing due", "The customer got their money back."];
-  return r.status === "failed" ? ["problem", "Trying again"] : ["wait", r.status === "blocked" ? "On hold" : "On its way"];
+type Pay = Pick<Data["rows"][number], "status" | "amountCents" | "sentCents" | "reason" | "paidAt">;
+
+/** Where one job's pay has got to. A refund can come after they were paid, and then some or all of it has to go back. */
+function whereItIs(t: Pay): [Tone, string, string | null] {
+  if (t.sentCents > t.amountCents) return ["wait", "Going back", `You were paid ${money(t.sentCents)}. ${t.amountCents ? `${money(t.sentCents - t.amountCents)} of it` : "All of it"} goes back, because the customer got money back. Stripe takes it from your balance there.`];
+  if (t.status === "paid") return ["on", "In your balance", null];
+  if (t.status === "reversed") return ["off", "Nothing due", t.paidAt ? "The customer got their money back, so what you were paid went back too." : "The customer got their money back."];
+  return t.status === "failed" ? ["problem", "Trying again", t.reason] : ["wait", t.status === "blocked" ? "On hold" : "On its way", t.reason];
+}
+
+/** The same in one line, for the page of a single job. */
+export function PayLine({ t, page }: { t: Pay; page: "maker" | "designer" }) {
+  const [, , why] = whereItIs(t);
+  return <p className="mt-3 text-sm">{why ?? (t.status === "paid" ? `Sent to your payout balance${t.paidAt ? ` ${when(t.paidAt)}` : ""}.` : "On its way to your payout balance.")} <Link className="link" href={`/${page}/payouts`}>See your earnings</Link></p>;
 }
 
 /** Money for makers and designers: whether we can pay them, what is on its way, and what has arrived. */
@@ -51,7 +59,7 @@ export function Earnings({ e, page, back, again, job }: { e: Data; page: "maker"
           {e.rows.length ? (
             <table className="data mt-3"><thead><tr><th>Job</th><th className="hidden sm:table-cell">Commission</th><th className="text-right!">You</th><th>Where it is</th></tr></thead>
               <tbody>{e.rows.map((r) => {
-                const [tone, state, why = r.reason] = whereItIs(r);
+                const [tone, state, why] = whereItIs(r);
                 return <tr key={r.id}><td><Link className="link font-bold" href={job(r.code)}>{r.title}</Link><span className="figures block text-ash">{when(r.at)}</span></td><td className="figures hidden sm:table-cell">{money(r.commissionCents)}</td><td className="figures text-right font-bold">{money(r.amountCents)}</td><td><Status tone={tone}>{state}</Status>{why && <span className="mt-1 block max-w-64 text-ash">{why}</span>}</td></tr>;
               })}</tbody>
             </table>

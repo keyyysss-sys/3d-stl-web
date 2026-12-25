@@ -9,24 +9,31 @@ import { requestLink } from "../requests/service";
 const { threads: T, messages: M } = schema;
 type ThreadViewer = Viewer & { orderKeys?: Record<string, string> };
 
+/** The job went to somebody else: another maker took it over, or the customer hired another designer. `t` is what the query calls the threads table. */
+export const movedOn = (t: string) => sql<boolean>`(case when ${sql.raw(t)}.order_id is not null then ${sql.raw(t)}.maker_id is distinct from (select x.maker_id from orders x where x.id = ${sql.raw(t)}.order_id)
+  else exists (select 1 from projects p where p.request_id = ${sql.raw(t)}.request_id and p.stage <> 'awaiting_payment' and p.designer_id <> ${sql.raw(t)}.designer_id) end)`;
+
 async function context(threadId: string) {
-  const [t] = await db.select({ t: T, o: schema.orders, r: schema.designRequests, m: schema.makers, d: schema.designers }).from(T)
+  const [t] = await db.select({ t: T, o: schema.orders, r: schema.designRequests, m: schema.makers, d: schema.designers, moved: movedOn("threads") }).from(T)
     .leftJoin(schema.orders, eq(schema.orders.id, T.orderId)).leftJoin(schema.designRequests, eq(schema.designRequests.id, T.requestId))
     .leftJoin(schema.makers, eq(schema.makers.id, T.makerId)).leftJoin(schema.designers, eq(schema.designers.id, T.designerId)).where(eq(T.id, threadId));
   if (!t) throw new Refused("We could not find that conversation.", 404);
   const subject = (t.o ?? t.r)!;
-  return { thread: t.t, subject, order: t.o, request: t.r, provider: { userId: (t.m ?? t.d)!.userId, name: (t.m ?? t.d)!.displayName, kind: t.m ? ("maker" as const) : ("designer" as const) } };
+  return { thread: t.t, subject, order: t.o, request: t.r, moved: t.moved, provider: { userId: (t.m ?? t.d)!.userId, name: (t.m ?? t.d)!.displayName, kind: t.m ? ("maker" as const) : ("designer" as const) } };
 }
 
-/** A conversation has exactly two sides. Staff can read it but not write as either. */
+/**
+ * A conversation has exactly two sides. Staff can read it but not write as either. Once the job has gone to somebody else
+ * nobody can: each page shows the conversation with whoever has the job, so a message here would not be found.
+ */
 export async function sideOf(viewer: ThreadViewer, threadId: string) {
-  const c = await context(threadId);
-  if (viewer.userId && viewer.userId === c.provider.userId) return { ...c, side: "provider" as const };
-  const s = c.subject;
-  const key = viewer.orderKeys?.[s.code];
-  if ((viewer.userId && s.userId === viewer.userId) || (viewer.visitorId && s.visitorId === viewer.visitorId) || (key && tokenMatches(s, key))) return { ...c, side: "customer" as const };
-  if (viewer.staff) return { ...c, side: "staff" as const };
-  throw new Refused("We could not find that conversation.", 404);
+  const { moved, ...c } = await context(threadId), s = c.subject, key = viewer.orderKeys?.[s.code];
+  const side = viewer.userId && viewer.userId === c.provider.userId ? ("provider" as const)
+    : (viewer.userId && s.userId === viewer.userId) || (viewer.visitorId && s.visitorId === viewer.visitorId) || (key && tokenMatches(s, key)) ? ("customer" as const)
+    : viewer.staff ? ("staff" as const) : null;
+  if (!side) throw new Refused("We could not find that conversation.", 404);
+  const why = c.provider.kind === "designer" ? `${side === "customer" ? "You" : "The customer"} hired another designer` : side === "provider" ? "You no longer have this job" : `${c.provider.name} no longer has this job`;
+  return { ...c, side, /** Why it is over, if it is. */ ended: moved ? `${why}, so this conversation has ended.` : null };
 }
 
 export async function readThread(viewer: ThreadViewer, threadId: string) {
@@ -44,6 +51,7 @@ export async function markRead(viewer: ThreadViewer, threadId: string): Promise<
 export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { body: string; fileIds: string[] }): Promise<void> {
   const c = await sideOf(viewer, threadId);
   if (c.side === "staff") throw new Refused("Staff can read conversations but not write in them.", 403);
+  if (c.ended) throw new Refused(c.ended, 409);
   const body = i.body.trim();
   if (!body && !i.fileIds.length) throw new Refused("Write a message or add a file first.");
   if (body.length > 5000) throw new Refused("That message is too long. Please keep it under 5,000 characters.");
@@ -66,7 +74,7 @@ export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { b
   });
 }
 
-/** Conversations for a signed-in person, on either side, newest first. */
+/** Conversations for a signed-in person, on either side, newest first. A maker who lost the job cannot open its page, so theirs goes from the list. */
 export async function inbox(userId: string) {
   const { rows } = await db.execute<{ id: string; title: string; code: string; kind: string; side: string; other: string; other_slug: string | null; last_at: Date; preview: string | null; unread: boolean }>(sql`
     select t.id, coalesce(o.title, r.title) as title, coalesce(o.code, r.code) as code, case when o.id is null then 'request' else 'order' end as kind,
@@ -76,7 +84,7 @@ export async function inbox(userId: string) {
       t.last_message_at is not null and t.last_message_at > coalesce(case when coalesce(m.user_id, d.user_id) = ${userId} then t.provider_read_at else t.customer_read_at end, 'epoch') as unread
     from threads t left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id left join makers m on m.id = t.maker_id left join designers d on d.id = t.designer_id
     left join lateral (select body from messages where thread_id = t.id order by created_at desc limit 1) lm on true
-    where (o.user_id = ${userId} or r.user_id = ${userId} or m.user_id = ${userId} or d.user_id = ${userId}) and t.last_message_at is not null
+    where (o.user_id = ${userId} or r.user_id = ${userId} or (m.user_id = ${userId} and not ${movedOn("t")}) or d.user_id = ${userId}) and t.last_message_at is not null
     order by last_at desc limit 100`);
   return rows;
 }

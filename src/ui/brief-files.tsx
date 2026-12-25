@@ -5,8 +5,8 @@ import { Viewer } from "./viewer";
 type BriefFile = { id: string; filename: string; bytes: number; contentType: string; meshId: string | null; size: [number, number, number] | null };
 
 /** The photos and files on a brief, shown large, because they usually say more than the words do. */
-export function BriefFiles({ files, hidden }: { files: BriefFile[]; hidden?: boolean }) {
-  if (hidden) return files.length ? <p className="max-w-prose text-ash">The customer’s photos and files are only open to designers who can still take the job.</p> : null;
+export function BriefFiles({ files, closed }: { files: BriefFile[]; /** Why they can no longer be opened. */ closed?: string | null }) {
+  if (closed) return files.length ? <p className="max-w-prose text-ash">{closed}</p> : null;
   const pics = files.filter((f) => f.contentType.startsWith("image/")), models = files.filter((f) => f.meshId && f.size), rest = files.filter((f) => !pics.includes(f));
   if (!files.length) return <p className="text-ash">No photos or files with this one.</p>;
   return (

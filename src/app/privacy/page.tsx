@@ -44,9 +44,10 @@ async function Policy() {
       ["While you use the site", <>The internet address and browser you signed in from, which helps us spot somebody else using your account. We also count which steps people reach, such as “saw a price”, under a random number that is not linked to your name.</>],
     ]} /> },
     { id: "sees", title: "Who sees what", body: <Rows rows={[
-      ["A maker offered your order", "Your first name, your suburb and the model, so they can decide."],
-      ["The maker who takes it", "Your full name and delivery address as well, if they are posting it. They lose the address when the order is finished or moves to somebody else."],
-      ["Designers you send a brief to", "Your first name, the brief and its files. Never your email or address. Once you hire one, the others can no longer open the files."],
+      ["A maker we ask for a price, or offer your order", "Your suburb and the model, so they can decide, and your first name once there is an order. If the job does not go to them, they can no longer open the model."],
+      ["The maker who takes it", "Your full name and delivery address as well, if they are posting it. They lose the address and the model when the order is finished or moves to somebody else. If you report a problem later, they can open the model again until it is settled."],
+      ["Designers you send a brief to", "Your first name, the brief and its files. Never your email or address. Once you hire one, the others can no longer open the files. The one you hired can until the project is finished, and while a problem you report is being settled."],
+      ["Somebody you write to", "Your messages and any files you add to them. Those stay in the conversation."],
       ["Anyone visiting the site", <>Reviews, signed with your first name and one initial. For makers: a name, a suburb and a map point moved by a few hundred metres. Nothing else about you.</>],
       ["A customer collecting from a maker", "The maker’s street address, after they have paid and the maker has accepted."],
       ["Our staff", "Orders, messages, files and account details, so they can help and sort out problems. What they change is recorded."],

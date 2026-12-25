@@ -37,10 +37,11 @@ Without Docker, the same steps are `npm ci`, `npm run setup`, `npm run build` an
 ## Before real customers
 
 - [ ] The walk-through in [INTEGRATIONS.md](INTEGRATIONS.md#stripe) passes in Stripe's test mode
+- [ ] Your own payouts are set to **manual** in Stripe's live mode. The staff **Money** page shows no warning
 - [ ] A real email arrives, and is not in spam
 - [ ] Somebody reads the `SUPPORT_EMAIL` mailbox every working day
 - [ ] A lawyer has been through [LEGAL-CHECKLIST.md](LEGAL-CHECKLIST.md)
-- [ ] You have chosen the commission in `PLATFORM_FEE_BPS`. 10% is a placeholder
+- [ ] You have chosen the commission in `PLATFORM_FEE_BPS`. 10% is a placeholder, and [loses money on small orders](STATUS.md#what-is-left-on-a-small-order)
 - [ ] `SHOW_DEMO` is `false`
 - [ ] You have restored a backup once, somewhere else
 - [ ] At least one maker near your first customers is live, and has printed a real order from start to finish
@@ -113,7 +114,12 @@ Point an uptime checker at the first. Compose does not open the worker's port to
 | Someone paid, and the order still waits for payment | Stripe's messages are not arriving | Stripe's dashboard shows failed deliveries, and **System** shows any we refused. Usually a wrong `STRIPE_WEBHOOK_SECRETS`. Fix it and have Stripe send them again |
 | "Our records do not agree" on **Money** | Money moved in Stripe that the site did not start | Each line says what it found. If a refund there does not match one order, there is no button for it yet: sort it out with the customer, and refund from the order's page next time |
 | No maker takes an order | Nobody suitable is free | **Find another maker** on its staff page, or refund it. An order that ran out of makers is on the first staff page at once, one that is still asking after two days |
-| A transfer to a maker failed | Usually their Stripe account has a problem | **System → Run it again** once it is fixed. It cannot pay twice. If the amount changed in between, Stripe refuses the old request and it stays on the board for a person |
+| A payment to a maker failed | Our Stripe balance is too low, or their Stripe account has a problem. **Money** shows Stripe's reason | Fix the reason. The site tries every hour for two weeks, and **Try again now** does it at once. It cannot pay twice |
+| A refund did not go through | Stripe refused it, or the customer's bank sent it back, sometimes weeks later | Press **Send it again**. If it fails again, look in Stripe that it really did not go out, ask the customer how to pay them, do that, then press **They got it another way**. The maker waits until this is settled |
+| "Money to take back" on **Money** | A customer was refunded after the maker was paid, and the maker's Stripe balance is empty | Nothing at first: it is tried every hour, and their next sale fills the balance. If they have stopped selling, write to them |
+| "Stripe holds less than we owe" | The balance went to your bank, or a dispute took money out | Set payouts to **manual** in Stripe and leave new sales where they are. Payments and refunds catch up by themselves |
+| An order was paid for months ago and is still open | Somebody stopped halfway | Finish it or refund it. Stripe lets an Australian business hold customers' money for [90 days](https://docs.stripe.com/connect/account-balances) |
+| The database was restarted, or dropped out for a moment | Updates, or a move to another machine | Nothing. The site and the worker connect again by themselves within about a second. Background work that was cut off in the middle starts again after 15 minutes |
 | Emails say "held" | Resend is not connected | Connect it, then send the ones that still matter from **System** |
 | People are told they tried too often, all at once | The site thinks they are one person | Check `TRUSTED_PROXIES` and the proxy's `X-Forwarded-For` |
 | Uploads stop with "interrupted" | The bucket does not allow browsers to send files | Its CORS rule, in [INTEGRATIONS.md](INTEGRATIONS.md#file-storage) |

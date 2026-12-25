@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
-import { hasOpenProblem } from "../orders/core";
+import { needsFiles, openProblem } from "../orders/core";
 import { historyFor } from "../orders/history";
 import { firstName } from "../orders/maker-view";
 import { refundedOn, split } from "../payments/split";
@@ -63,14 +63,15 @@ export async function designerBrief(userId: string, code: string) {
   const [[kind], files, quotes, [project], [thread]] = await Promise.all([
     db.select({ name: schema.specialisations.name }).from(schema.specialisations).where(eq(schema.specialisations.id, r.specialisationId)), filesOn(r.id),
     db.select().from(Prop).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id))).orderBy(desc(Prop.createdAt)),
-    db.select().from(Proj).where(eq(Proj.requestId, r.id)), db.select({ id: T.id }).from(T).where(and(eq(T.requestId, r.id), eq(T.designerId, designer.id))),
+    db.select().from(Proj).where(eq(Proj.requestId, r.id)), db.select({ id: T.id, last: T.lastMessageAt }).from(T).where(and(eq(T.requestId, r.id), eq(T.designerId, designer.id))),
   ]);
   const paid = project && project.stage !== "awaiting_payment" ? project : null;
-  const [order] = paid?.designerId === designer.id ? await db.select({ code: O.code }).from(O).where(and(eq(O.projectId, paid.id), eq(O.kind, "design"), sql`${O.placedAt} is not null`)).orderBy(desc(O.createdAt)).limit(1) : [];
+  const [order] = paid?.designerId === designer.id ? await db.select({ id: O.id, code: O.code, status: O.status }).from(O).where(and(eq(O.projectId, paid.id), eq(O.kind, "design"), sql`${O.placedAt} is not null`)).orderBy(desc(O.createdAt)).limit(1) : [];
   const live = quotes.find((q) => q.status === "submitted" || q.status === "accepted") ?? null;
   return {
-    designer, brief: words(r, kind.name), files: files.map(({ x, y, z, ...f }) => ({ ...f, size: x ? ([x, y!, z!] as [number, number, number]) : null })), threadId: thread?.id ?? null,
+    designer, brief: words(r, kind.name), files: files.map(({ x, y, z, ...f }) => ({ ...f, size: x ? ([x, y!, z!] as [number, number, number]) : null })), threadId: thread?.id ?? null, talked: !!thread?.last,
     quote: live && { priceCents: live.priceCents, deliveryDays: live.deliveryDays, revisions: live.revisions, scope: live.scope, at: live.createdAt }, projectCode: order?.code ?? null, dropped: r.status === "closed",
+    filesOpen: !invite.declinedAt && (order ? needsFiles(order.status, await openProblem(db, order.id)) : r.status === "open"),
     state: invite.declinedAt ? ("passed" as const) : order ? ("hired" as const) : paid || r.status !== "open" ? ("closed" as const) : live ? ("quoted" as const) : ("open" as const),
   };
 }
@@ -84,15 +85,15 @@ export async function designerProject(userId: string, code: string) {
   const { o, p, r, prop } = row, E = schema.orderEvents;
   const [files, deliveries, events, [thread], [transfer], [review], problem, [{ back }]] = await Promise.all([
     filesOn(r.id), deliveriesOf(p.id), db.select().from(E).where(and(eq(E.orderId, o.id), eq(E.customerVisible, true))).orderBy(desc(E.createdAt)),
-    db.select({ id: T.id }).from(T).where(and(eq(T.requestId, r.id), eq(T.designerId, designer.id))), db.select().from(X).where(eq(X.orderId, o.id)), db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)), hasOpenProblem(db, o.id), db.select({ back: refundedOn }).from(O).where(eq(O.id, o.id)),
+    db.select({ id: T.id, last: T.lastMessageAt }).from(T).where(and(eq(T.requestId, r.id), eq(T.designerId, designer.id))), db.select().from(X).where(eq(X.orderId, o.id)), db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)), openProblem(db, o.id), db.select({ back: refundedOn }).from(O).where(eq(O.id, o.id)),
   ]);
   const customer = firstName(r.name), history = historyFor(events, customer), share = split(o, back);
   const wanted = p.stage === "changes_requested" ? (history.find((e) => e.message.startsWith(`${customer} asked for changes: `))?.message.split(" asked for changes: ")[1] ?? null) : null;
   return {
     order: { code: o.code, title: o.title, status: o.status, placedAt: o.placedAt, totalCents: o.totalCents, commissionCents: share.commissionCents, earningsCents: share.providerCents, backCents: o.totalCents - share.leftCents },
     project: { stage: p.stage, dueOn: p.dueOn, revisionsUsed: p.revisionsUsed, revisions: prop.revisions, scope: prop.scope, days: prop.deliveryDays, approvedAt: p.approvedAt, checkBy: p.stage === "delivered" && o.deliveredAt ? new Date(o.deliveredAt.getTime() + POLICY.designReviewDays * 86_400_000) : null },
-    brief: words(r, row.kind), files, deliveries, wanted, history, threadId: thread?.id ?? null, problem,
-    transfer: transfer ? { status: transfer.status, amountCents: transfer.amountCents, reason: transfer.blockedReason, paidAt: transfer.paidAt } : null,
+    brief: words(r, row.kind), files, filesOpen: needsFiles(o.status, problem), deliveries, wanted, history, threadId: thread?.id ?? null, talked: !!thread?.last, problem,
+    transfer: transfer ? { status: transfer.status, amountCents: transfer.amountCents, sentCents: transfer.sentCents, reason: transfer.blockedReason, paidAt: transfer.paidAt } : null,
     review: review?.status === "published" ? { rating: review.rating, body: review.body } : null,
   };
 }

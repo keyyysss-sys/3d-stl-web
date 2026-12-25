@@ -1,11 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql, type SQL } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
 import { Refused } from "../errors";
 import type { Viewer } from "../files/service";
 import { refundOpen, refundOwed } from "../payments/split";
-import { assertMove, NotAllowed, type Actor, type OrderStatus } from "./state";
+import { assertMove, AT_WORK, NotAllowed, type Actor, type OrderStatus } from "./state";
 
 export type Order = typeof schema.orders.$inferSelect;
 export type Assignment = typeof schema.assignments.$inferSelect;
@@ -78,9 +78,20 @@ export const userEmail = async (conn: Conn, userId: string) => (await conn.selec
 export const refundsOf = async (conn: Conn, orderId: string) =>
   (await conn.select({ r: schema.refunds, owed: sql<boolean>`${refundOwed("refunds")}` }).from(schema.refunds).where(eq(schema.refunds.orderId, orderId)).orderBy(asc(schema.refunds.createdAt))).map(({ r, owed }) => ({ ...r, owed }));
 
-export const hasOpenProblem = async (conn: Conn, orderId: string) => {
-  const [r] = await conn.select({ n: sql<number>`count(*)` }).from(schema.refunds).where(and(eq(schema.refunds.orderId, orderId), refundOpen("refunds")));
-  const [d] = await conn.select({ n: sql<number>`count(*)` }).from(schema.disputes).innerJoin(schema.payments, eq(schema.payments.id, schema.disputes.paymentId)).innerJoin(O, eq(O.checkoutId, schema.payments.checkoutId))
-    .where(and(eq(O.id, orderId), sql`${schema.disputes.status} not in ('won','warning_closed','prevented') and ${schema.disputes.decision} is null`));
-  return Number(r.n) + Number(d.n) > 0;
+/** `asked`: the customer or their bank wants money back, and nobody has decided. `agreed`: we have said yes, and it is not there yet. */
+export type Problem = "asked" | "agreed";
+/** What is unsettled on an order. `o` is what the surrounding query calls the orders table. */
+const problemOn = (o: string) => {
+  const refund = (which: SQL) => sql`exists (select 1 from refunds x where x.order_id = ${sql.raw(o)}.id and ${which})`;
+  const disputed = sql`exists (select 1 from disputes d join payments p on p.id = d.payment_id where p.checkout_id = ${sql.raw(o)}.checkout_id and d.status not in ('won','warning_closed','prevented') and d.decision is null)`;
+  return sql<Problem | null>`(case when ${refund(sql`x.status = 'requested'`)} or ${disputed} then 'asked' when ${refund(refundOpen("x"))} then 'agreed' end)`;
 };
+export const openProblem = async (conn: Conn, orderId: string): Promise<Problem | null> => (await conn.select({ what: problemOn("orders") }).from(O).where(eq(O.id, orderId)))[0]?.what ?? null;
+export const hasOpenProblem = async (conn: Conn, orderId: string) => (await openProblem(conn, orderId)) !== null;
+
+/**
+ * Whether a maker or designer may still open the customer's files: while they work on the order, and again if something
+ * turns out to be wrong with it. The privacy page promises this. Here it is for one order, and below for a query.
+ */
+export const needsFiles = (status: OrderStatus, problem: Problem | null) => AT_WORK.includes(status) || (status === "completed" && !!problem);
+export const needsFilesOn = (o: string) => sql`(${sql.raw(o)}.status in (${sql.join(AT_WORK.map((s) => sql`${s}`), sql`, `)}) or (${sql.raw(o)}.status = 'completed' and ${problemOn(o)} is not null))`;

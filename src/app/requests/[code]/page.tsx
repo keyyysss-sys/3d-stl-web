@@ -41,7 +41,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
     throw e;
   }
   const r = v.request, p = v.project, hired = p && v.asked.find((a) => a.id === p.designerId);
-  const talk = hired ?? v.asked.find((a) => a.slug === one(q.chat)) ?? v.asked.filter((a) => a.thread?.last).toSorted((a, b) => +b.thread!.last! - +a.thread!.last!)[0] ?? null;
+  const talk = v.asked.find((a) => a.slug === one(q.chat)) ?? hired ?? v.asked.filter((a) => a.thread?.last).toSorted((a, b) => +b.thread!.last! - +a.thread!.last!)[0] ?? null;
   const quotes = v.asked.filter((a) => a.quote && !a.declined), waiting = v.asked.filter((a) => !a.quote && !a.declined), passed = v.asked.filter((a) => a.declined);
   const closed = !p && r.status === "closed", over = closed || (!!p && (p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status)));
   const choosing = !p && !closed && v.room > 0 && (!v.asked.length || !!one(q.choose));
@@ -91,7 +91,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
             <section id="messages" className="mt-14 scroll-mt-6 border-t-2 border-ink pt-5">
               <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
                 <h2 className="text-xl">Messages with {talk.name}</h2>
-                {!hired && v.asked.filter((a) => a.thread && a !== talk && !a.declined).map((a) => <Link key={a.id} scroll={false} className="link text-sm" href={`/requests/${r.code}?chat=${a.slug}#messages`}>{a.name}{a.thread!.unread && " (new)"}</Link>)}
+                {v.asked.filter((a) => a !== talk && a.thread && (hired ? a === hired || a.thread.last : !a.declined)).map((a) => <Link key={a.id} scroll={false} className="link text-sm" href={`/requests/${r.code}?chat=${a.slug}#messages`}>{a.name}{a.thread!.unread && " (new)"}</Link>)}
               </div>
               <Thread threadId={talk.thread.id} empty={`Nothing yet. ${talk.name} may ask about sizes or fit here, and you can too.`} />
             </section>
@@ -193,7 +193,7 @@ function ProjectSide({ v }: { v: RequestView }) {
     <div className="mt-9 border-t-2 border-ink pt-5">
       <h2 className="text-lg">What you agreed</h2>
       <Prose className="mt-3 text-base" text={p.scope} />
-      <Specs className="mt-4" rows={[["Paid", money(p.priceCents)], ["Rounds of changes", `${p.revisionsUsed} of ${p.revisions} used`], ...(p.dueOn ? [["Due", dayLong(p.dueOn)] as [string, string]] : []), ["Order", p.order.code]]} />
+      <Specs className="mt-4" rows={[["Paid", money(p.priceCents)], ["Rounds of changes", `${p.revisionsUsed} of ${p.revisions} used`], ...(p.dueOn && p.order.status === "in_progress" ? [["Due", dayLong(p.dueOn)] as [string, string]] : []), ["Order", p.order.code]]} />
       <RefundLines refunds={p.refunds} />
       {!p.openProblem && ["in_progress", "delivered", "completed"].includes(p.order.status) && <div className="mt-4"><ProblemForm design code={p.order.code} /></div>}
     </div>

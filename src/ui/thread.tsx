@@ -34,8 +34,9 @@ export async function Thread({ threadId, empty }: { threadId: string; empty: str
             </li>
           ))}
         </ol>
-      ) : <p className="text-ash">{empty}</p>}
-      {t.side !== "staff" && <Composer key={t.messages.length} threadId={threadId} to={t.side === "customer" ? t.provider.name : customer} />}
+      ) : !t.ended && <p className="text-ash">{empty}</p>}
+      {t.ended && <p className={cx("text-ash", t.messages.length > 0 && "mt-6")}>{t.ended}</p>}
+      {t.side !== "staff" && !t.ended && <Composer key={t.messages.length} threadId={threadId} to={t.side === "customer" ? t.provider.name : customer} />}
     </div>
   );
 }

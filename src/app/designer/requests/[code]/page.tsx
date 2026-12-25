@@ -33,16 +33,16 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
       <header className="pt-8 pb-7"><p className="figures text-sm text-ash">Brief {b.code} from {b.customer}, {when(b.at)}</p><h1 className="mt-1 max-w-4xl text-3xl break-words">{b.title}</h1></header>
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_25rem]">
         <div className="min-w-0">
-          <BriefFiles files={v.files} hidden={v.state === "passed" || v.state === "closed"} />
+          <BriefFiles files={v.files} closed={v.filesOpen ? null : v.state === "hired" ? "The customer’s photos and files closed when this project ended." : "The customer’s photos and files are only open to designers who can still take the job."} />
           <Prose className="mt-8 text-lg" text={b.description} />
           <Specs className="mt-7 max-w-2xl" rows={[
             ["Kind of job", KIND[b.kind]], ["Kind of work", b.sort], ...(b.whatBroke && b.whatBroke !== b.description ? [["What broke", b.whatBroke] as [string, ReactNode]] : []), ...(b.productModel ? [["Came off", b.productModel] as [string, ReactNode]] : []),
             ["Sizes given", b.measurements ?? "None yet. Ask for them below."], ["Needed", URGENCY[b.urgency]], ["Budget", b.budgetCents ? `About ${moneyShort(b.budgetCents)}` : "Not given"],
           ]} />
-          {v.threadId && (
+          {v.threadId && (v.filesOpen || v.talked) && (
             <section id="messages" className="mt-14 scroll-mt-6 border-t-2 border-ink pt-5">
               <h2 className="mb-5 text-xl">Messages with {b.customer}</h2>
-              <Thread threadId={v.threadId} empty={`Nothing yet. If a size or a photo is missing, ask ${b.customer} here before you quote.`} />
+              <Thread threadId={v.threadId} empty={v.state === "hired" ? "Nothing yet." : `Nothing yet. If a size or a photo is missing, ask ${b.customer} here before you quote.`} />
             </section>
           )}
         </div>
@@ -59,7 +59,9 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
                 <div className="mt-1"><Pass code={b.code} quoted /></div>
               </>
             )}
-            {v.state === "hired" && <><h2 className="text-2xl">You are hired</h2><p className="mt-3">{b.customer} accepted your quote and has paid.</p><Link href={`/designer/projects/${v.projectCode}`} className="btn btn-go mt-6">Open the project</Link></>}
+            {v.state === "hired" && (v.filesOpen
+              ? <><h2 className="text-2xl">You are hired</h2><p className="mt-3">{b.customer} accepted your quote and has paid.</p><Link href={`/designer/projects/${v.projectCode}`} className="btn btn-go mt-6">Open the project</Link></>
+              : <><h2 className="text-2xl">This project is over</h2><p className="mt-3">What you sent and what you were paid are on its own page.</p><Link href={`/designer/projects/${v.projectCode}`} className="btn btn-plain mt-6">Open the project</Link></>)}
             {v.state === "closed" && <><h2 className="text-2xl">{v.dropped ? "No longer needed" : "This one has gone"}</h2><p className="mt-3">{b.customer} {v.dropped ? "closed this brief" : "chose another designer"}. {v.quote ? "Your quote is closed and nothing is owed either way." : ""}</p><Link href="/designer" className="btn btn-plain mt-6">Back to your briefs</Link></>}
             {v.state === "passed" && <><h2 className="text-2xl">You passed on this one</h2><p className="mt-3">{b.customer} can see that you are not able to take it.</p><div className="mt-6"><Pass code={b.code} undo /></div></>}
           </div>

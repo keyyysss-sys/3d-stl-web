@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
-import { tokenMatches } from "../orders/core";
+import { needsFilesOn, tokenMatches } from "../orders/core";
 import { getFile, ownsFile, type FileRow, type Viewer } from "./service";
 
 type Reader = Viewer & { orderKeys?: Record<string, string> };
@@ -31,17 +31,19 @@ async function canRead(viewer: Reader, file: FileRow): Promise<boolean> {
   const u = viewer.userId;
   if (u) {
     const { rows: [mine] } = await db.execute(sql`
-      -- a maker who has been offered, or is making, or has made this part
+      -- a maker who has been offered this part, or is working on it
       select 1 from assignments a join makers m on m.id = a.maker_id and m.user_id = ${u} join orders o on o.id = a.order_id join quotes q on q.id = o.quote_id left join slices s on s.id = a.slice_id
-        where a.status in ('offered', 'accepted', 'fulfilled') and (q.model_file_id = ${file.id} or s.project_file_id = ${file.id})
+        where (q.model_file_id = ${file.id} or s.project_file_id = ${file.id})
+          and ((a.status = 'offered' and o.status = 'finding_maker') or (a.status in ('accepted', 'fulfilled') and o.maker_id = m.id and ${needsFilesOn("o")}))
       union all
-      -- a maker asked to price it by hand
+      -- a maker asked to price it by hand, until the customer picks a price
       select 1 from manual_quotes mq join quotes q on q.id = mq.quote_id join printers p on p.id = mq.printer_id join makers m on m.id = p.maker_id
-        where m.user_id = ${u} and mq.declined_at is null and q.model_file_id = ${file.id}
+        where m.user_id = ${u} and mq.declined_at is null and q.status = 'manual_requested' and q.model_file_id = ${file.id}
       union all
-      -- a designer the customer sent the brief to, until they hire somebody else
+      -- a designer the customer sent the brief to, until they hire one, and that one while they work on it
       select 1 from design_request_files rf join design_requests r on r.id = rf.request_id join request_invites i on i.request_id = rf.request_id join designers d on d.id = i.designer_id
-        where rf.file_id = ${file.id} and d.user_id = ${u} and i.declined_at is null and (r.status = 'open' or exists (select 1 from projects p where p.request_id = r.id and p.designer_id = d.id))
+        where rf.file_id = ${file.id} and d.user_id = ${u} and i.declined_at is null
+          and (r.status = 'open' or exists (select 1 from projects p join orders o on o.project_id = p.id and o.kind = 'design' where p.request_id = r.id and p.designer_id = d.id and ${needsFilesOn("o")}))
       union all
       -- somebody who ordered a print of their own file
       select 1 from orders o join quotes q on q.id = o.quote_id where q.model_file_id = ${file.id} and q.design_id is null and o.user_id = ${u}

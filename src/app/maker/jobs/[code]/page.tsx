@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
+import { cx } from "@/lib/cx";
 import { dayLong, duration, fileSize, grams, km, money, size, when } from "@/lib/format";
 import { requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
@@ -10,6 +11,7 @@ import { makerJob, type MakerJobView } from "@/server/orders/maker-view";
 import { titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Docket, Specs, Swatch } from "@/ui/bits";
+import { PayLine } from "@/ui/earnings";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
@@ -33,7 +35,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
   const v = await makerJob(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
   if (v.gone) return <div className="max-w-2xl py-12"><h1 className="text-2xl">{v.title}</h1><p className="mt-3 text-lg">{GONE[v.how]}</p><Link href="/maker" className="btn btn-plain mt-7">Back to your jobs</Link></div>;
-  const { order: o, part: p, slice: s } = v, make = `${p.quantity} × ${p.material}`;
+  const { order: o, part: p, slice: s } = v, make = `${p.quantity} × ${p.material}`, toMake = ["finding_maker", "accepted", "printing"].includes(o.status);
   return (
     <>
       <KeepFresh seconds={30} />
@@ -44,21 +46,21 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
           <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now"><Now v={v} /></section>
 
           <section className="mt-12" aria-labelledby="print">
-            <h2 id="print" className="border-t-2 border-ink pt-5 text-xl">Print it like this</h2>
-            <div className="mt-5 grid gap-x-10 gap-y-6 md:grid-cols-2">
-              {p.meshId && p.size ? <Viewer className="aspect-square self-start rounded-picture" meshId={p.meshId} size={p.size} colour={p.hex ?? undefined} label={`3D view of ${o.title}. Drag or use the arrow keys to turn it.`} /> : <div className="grid aspect-square place-items-center rounded-picture bg-road px-8 text-center text-sm text-ash">We could not draw this file. Open it in your slicer.</div>}
+            <h2 id="print" className="border-t-2 border-ink pt-5 text-xl">{toMake ? "Print it like this" : ["cancelled", "refunded"].includes(o.status) ? "What it was" : "What you made"}</h2>
+            <div className={cx("mt-5 grid gap-x-10 gap-y-6", v.file ? "md:grid-cols-2" : "max-w-xl")}>
+              {!v.file ? null : p.meshId && p.size ? <Viewer className="aspect-square self-start rounded-picture" meshId={p.meshId} size={p.size} colour={p.hex ?? undefined} label={`3D view of ${o.title}. Drag or use the arrow keys to turn it.`} /> : <div className="grid aspect-square place-items-center rounded-picture bg-road px-8 text-center text-sm text-ash">We could not draw this file. Open it in your slicer.</div>}
               <div>
                 <Specs className="-mt-2.5" rows={[
-                  ["Make", <b key="q">{make}</b>], ...(p.colour ? [["Colour", <span key="c" className="inline-flex items-center gap-2">{p.hex && <Swatch hex={p.hex} />}{p.colour}</span>] as [string, ReactNode]] : []),
+                  [toMake ? "Make" : "Asked for", <b key="q">{make}</b>], ...(p.colour ? [["Colour", <span key="c" className="inline-flex items-center gap-2">{p.hex && <Swatch hex={p.hex} />}{p.colour}</span>] as [string, ReactNode]] : []),
                   ["On", `${v.printer.name}, ${v.printer.model}`], ...(p.size ? [["Size", size(...p.size)] as [string, ReactNode]] : []), ["Detail", DETAIL[p.quality]], ["Strength", STRENGTH[p.strength]], ["Supports", p.supports ? "On where the slicer needs them" : "Off"], ["Which way up", p.autoOrient ? "Turned flat by the slicer" : "As the file has it"],
                   ...(s ? [["Time for one", duration(s.printSeconds)], ...(p.quantity > 1 ? [["Time for all", duration(s.printSeconds * p.quantity)] as [string, ReactNode]] : []), ["Plastic for one", grams(s.grams)]] as [string, ReactNode][] : []),
                 ]} />
               </div>
             </div>
-            <div className="mt-6 grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
+            {v.file && <div className="mt-6 grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
               {s?.projectFileId && <div><a className="link font-bold" href={`/api/files/${s.projectFileId}`} download>Download the ready-to-print project</a><p className="mt-1 text-sm text-ash">3MF for OrcaSlicer {s.version}, with the exact settings the price came from.</p></div>}
               <div><a className="link font-bold break-all" href={`/api/files/${v.file.id}`} download>Download {v.file.filename}</a><p className="mt-1 text-sm text-ash">The original model, {fileSize(v.file.bytes)}.</p></div>
-            </div>
+            </div>}
             {s && (
               <details className="mt-5"><summary className="link w-fit cursor-pointer text-sm">Slicer profiles and settings</summary>
                 <Specs className="mt-2 max-w-xl" rows={[["Machine", s.machine], ["Process", s.process], ["Filament", s.filament], ["Layers", String(s.layers ?? "")], ...Object.entries(s.settings).map(([k, x]) => [k.replaceAll("_", " "), x] as [string, string])]} />
@@ -67,13 +69,15 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
             )}
             {p.handPriced && <p className="mt-5 text-sm">You set the price for this one yourself, so there is no slicer project.</p>}
             {v.design && <p className="mt-5 text-sm text-ash">From <Link className="link" href={`/designs/${v.design.slug}`}>our design library</Link>, by {v.design.creator}. Licence: {v.design.licence}. Please do not reuse the file for anything else.</p>}
-            {!v.design && <p className="mt-5 text-sm text-ash">This is the customer’s own file. Use it for this job only, then delete it.</p>}
+            {!v.design && <p className="mt-5 text-sm text-ash">{v.file ? "This is the customer’s own file. Use it for this job only, then delete it." : "The customer’s file closed when this job ended. If you kept a copy, please delete it."}</p>}
           </section>
 
-          <section id="messages" className="mt-12 scroll-mt-6">
-            <h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">Messages with {v.customer}</h2>
-            {v.threadId ? <Thread threadId={v.threadId} empty={`Nothing yet. Tell ${v.customer} if something about the file worries you before you print it.`} /> : <p className="text-ash">You can message {v.customer} once you accept.</p>}
-          </section>
+          {(v.file || v.talked) && (
+            <section id="messages" className="mt-12 scroll-mt-6">
+              <h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">Messages with {v.customer}</h2>
+              {v.threadId ? <Thread threadId={v.threadId} empty={v.problem ? "Nothing yet." : `Nothing yet. Tell ${v.customer} if something about the file worries you before you print it.`} /> : <p className="text-ash">You can message {v.customer} once you accept.</p>}
+            </section>
+          )}
         </div>
 
         <aside>
@@ -85,7 +89,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
             </section>
           )}
           <div className="mt-9"><Docket lines={[{ label: "The customer paid", cents: o.totalCents, note: o.postageCents ? `Includes ${money(o.postageCents)} for ${o.postageLabel.toLowerCase()}` : o.delivery === "collect" ? "Collection, so no postage" : o.postageLabel }, ...(v.backCents ? [{ label: "Refunded to them", cents: -v.backCents }] : []), ...(v.earningsCents ? [{ label: "Our commission", cents: -v.commissionCents }] : [])]} totalCents={v.earningsCents} totalLabel="You earn" /></div>
-          {v.transfer && <p className="mt-3 text-sm">{v.transfer.status === "paid" ? `Sent to your payout balance ${v.transfer.paidAt ? when(v.transfer.paidAt) : ""}.` : v.transfer.status === "reversed" ? "This was taken back after a refund." : v.transfer.reason ?? "On its way to your payout balance."} <Link className="link" href="/maker/payouts">See your earnings</Link></p>}
+          {v.transfer && <PayLine t={v.transfer} page="maker" />}
           {!v.offered && ["accepted", "printing"].includes(o.status) && <div className="mt-7"><GiveUp id={o.id} prints={v.prints} /></div>}
           {v.review && <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">Their review</h2><p className="mt-2"><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></div>}
           <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">What has happened</h2><ol className="mt-3 grid gap-3 text-sm">{v.events.map((e) => <li key={e.id}><time className="figures block text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time>{e.message}</li>)}</ol></div>
@@ -114,6 +118,8 @@ function Now({ v }: { v: MakerJobView }) {
   const o = v.order, collect = o.delivery === "collect";
   const say = (title: string, body: ReactNode, action?: ReactNode) => <><h2 id="now" className="text-2xl">{title}</h2><div className="mt-3 max-w-prose">{body}</div>{action && <div className="mt-6">{action}</div>}</>;
   const by = o.dispatchBy && <>{collect ? "Have it ready" : "Post it"} by <b>{dayLong(o.dispatchBy)}</b>.</>;
+  if (o.status === "refunded") return say("Refunded", `The customer ${v.problem ? "is getting" : "got"} their money back for this one.`);
+  if (v.problem === "agreed") return say(`${v.customer} is getting money back`, "We agreed to that, and it is on its way. You are paid your share of whatever is left.");
   if (v.problem) return say("The customer has reported a problem", <>Our team is looking at it and may message you. You will not be paid for this job until it is settled. Reply to {v.customer} below if you can help sort it out.</>);
   const several = v.prints > 1, all = [{ title: o.title }, ...v.parcel];
   if (v.offered) return say(several ? `Take ${v.prints === 2 ? "both prints" : `all ${v.prints} prints`} for ${money(v.altogetherCents)}?` : `Take this job for ${money(v.earningsCents)}?`, <>
@@ -129,7 +135,6 @@ function Now({ v }: { v: MakerJobView }) {
     case "dispatched": return say("In the post", <><p>Sent with {o.carrier}{o.trackingNumber && <>, tracking {o.trackingUrl ? <a className="link" href={o.trackingUrl} rel="noreferrer">{o.trackingNumber}</a> : <b className="figures">{o.trackingNumber}</b>}</>}. You are paid when {v.customer} confirms it arrived.</p><p className="mt-2 text-sm text-ash">If they forget, the job finishes by itself a few days after the parcel should have arrived.</p></>);
     case "delivered": return say("With the customer", <>{v.customer} has {POLICY.daysToCheck} days to check it. If there is no problem, you are paid automatically.</>);
     case "completed": return say("Finished", <>Nice work. {v.transfer?.status === "paid" ? `${money(v.transfer.amountCents)} is in your payout balance.` : `${money(v.earningsCents)} is waiting to be sent to you.`}</>);
-    case "refunded": return say("Refunded", "The customer got their money back for this one.");
     default: return say("Cancelled", "This job will not go ahead. Nothing else for you to do.");
   }
 }

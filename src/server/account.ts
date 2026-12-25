@@ -2,6 +2,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, or, sql 
 import { fromPrices } from "./catalogue/prices";
 import { listingsById } from "./catalogue/service";
 import { db, schema } from "./db";
+import { movedOn } from "./messages/service";
 import { detailsOf } from "./people/designers";
 
 const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyses: A, designRequests: R, projects: P, notifications: N, threads: T } = schema;
@@ -107,7 +108,7 @@ export async function hats(userId: string): Promise<{ maker: boolean; designer: 
     db.select({ id: M.id }).from(M).where(eq(M.userId, userId)), db.select({ id: De.id }).from(De).where(eq(De.userId, userId)),
     db.select({ n: sql<number>`count(*)::int` }).from(D).where(eq(D.creatorId, userId)),
     db.select({ n: sql<number>`count(*)::int` }).from(T).leftJoin(O, eq(O.id, T.orderId)).leftJoin(R, eq(R.id, T.requestId)).leftJoin(M, eq(M.id, T.makerId)).leftJoin(De, eq(De.id, T.designerId))
-      .where(sql`${T.lastMessageAt} is not null and ((coalesce(${M.userId}, ${De.userId}) = ${userId} and ${T.lastMessageAt} > coalesce(${T.providerReadAt}, 'epoch')) or (coalesce(${O.userId}, ${R.userId}) = ${userId} and coalesce(${M.userId}, ${De.userId}) <> ${userId} and ${T.lastMessageAt} > coalesce(${T.customerReadAt}, 'epoch')))`),
+      .where(sql`${T.lastMessageAt} is not null and ((coalesce(${M.userId}, ${De.userId}) = ${userId} and not (${T.makerId} is not null and ${movedOn("threads")}) and ${T.lastMessageAt} > coalesce(${T.providerReadAt}, 'epoch')) or (coalesce(${O.userId}, ${R.userId}) = ${userId} and coalesce(${M.userId}, ${De.userId}) <> ${userId} and ${T.lastMessageAt} > coalesce(${T.customerReadAt}, 'epoch')))`),
   ]);
   return { maker: !!m, designer: !!d, listings: l.n, unreadMessages: t.n };
 }

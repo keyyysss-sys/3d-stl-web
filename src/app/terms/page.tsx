@@ -51,13 +51,13 @@ async function Terms() {
       <li>Describe your printers as they are, and only accept jobs you can do well and on time.</li>
       <li>Print from the project we give you, with the settings the price came from.</li>
       <li>If a print is not right, print it again or talk to the customer about it. The price covers good parts, however many tries it takes.</li>
-      <li>Use a customer’s name and address only to deliver their order. Do not keep them, or the model, for anything else.</li>
+      <li>Use a customer’s name, address and model only for their order. Delete your copies when it is finished.</li>
       <li>We keep {fee} of the printing price and nothing from postage. You are paid when the order finishes.</li>
     </ul> },
     { id: "designers", title: "If you are a designer", body: <ul>
       <li>Quote a price and a date you can keep, and say in the quote what the customer gets.</li>
       <li>Send work that is your own or that you have the right to use, with at least one file that can be printed.</li>
-      <li>Keep a customer’s brief, photos and files to yourself.</li>
+      <li>Keep a customer’s brief, photos and files to yourself, and delete your copies when the project is finished.</li>
       <li>We keep {fee} of your price. You are paid when the customer approves the files, or {review} after you send them if they say nothing.</li>
     </ul> },
     { id: "tax", title: "Tax, insurance and permits", body: <p>Makers and designers look after their own. The law may require us to report what you earn here to the Australian Taxation Office.</p> },

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
@@ -9,6 +8,7 @@ import { Refused } from "@/server/errors";
 import { designerProject, type DesignerProjectView } from "@/server/requests/designer-view";
 import { Docket, Notice, Prose, Specs, Working } from "@/ui/bits";
 import { BriefFiles } from "@/ui/brief-files";
+import { PayLine } from "@/ui/earnings";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Steps, type Step } from "@/ui/steps";
 import { Thread } from "@/ui/thread";
@@ -69,12 +69,12 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
 
           <section className="mt-12" aria-labelledby="brief">
             <h2 id="brief" className="mb-5 border-t-2 border-ink pt-5 text-xl">The brief</h2>
-            <BriefFiles files={v.files.map(({ x, y, z, ...f }) => ({ ...f, size: x ? ([x, y!, z!] as [number, number, number]) : null }))} />
+            <BriefFiles files={v.files.map(({ x, y, z, ...f }) => ({ ...f, size: x ? ([x, y!, z!] as [number, number, number]) : null }))} closed={v.filesOpen ? null : "The customer’s photos and files closed when this project ended. If you kept copies, please delete them."} />
             <Prose className="mt-6 text-base" text={b.description} />
             <Specs className="mt-5 max-w-2xl" rows={[["Kind of job", KIND[b.kind]], ...(b.whatBroke && b.whatBroke !== b.description ? [["What broke", b.whatBroke] as [string, ReactNode]] : []), ...(b.productModel ? [["Came off", b.productModel] as [string, ReactNode]] : []), ...(b.measurements ? [["Sizes given", b.measurements] as [string, ReactNode]] : []), ["Needed", URGENCY[b.urgency]]]} />
           </section>
 
-          {v.threadId && (
+          {v.threadId && (v.filesOpen || v.talked) && (
             <section id="messages" className="mt-12 scroll-mt-6">
               <h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">Messages with {b.customer}</h2>
               <Thread threadId={v.threadId} empty={`Nothing yet. Ask ${b.customer} here if you need a size or another photo.`} />
@@ -84,8 +84,8 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
 
         <aside>
           <Docket lines={[{ label: `${b.customer} paid`, cents: o.totalCents }, ...(o.backCents ? [{ label: "Refunded to them", cents: -o.backCents }] : []), ...(o.earningsCents ? [{ label: "Our commission", cents: -o.commissionCents }] : [])]} totalCents={o.earningsCents} totalLabel="You earn" />
-          {v.transfer && <p className="mt-3 text-sm">{v.transfer.status === "paid" ? `Sent to your payout balance ${v.transfer.paidAt ? when(v.transfer.paidAt) : ""}.` : v.transfer.status === "reversed" ? "This was taken back after a refund." : v.transfer.reason ?? "On its way to your payout balance."} <Link className="link" href="/designer/payouts">See your earnings</Link></p>}
-          <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">What you agreed</h2><Prose className="mt-3 text-base" text={p.scope} /><Specs className="mt-3" rows={[["Rounds of changes", p.revisions ? `${p.revisionsUsed} of ${p.revisions} used` : "None included"], ...(p.dueOn ? [["Files due", dayLong(p.dueOn)] as [string, string]] : [])]} /></div>
+          {v.transfer && <PayLine t={v.transfer} page="designer" />}
+          <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">What you agreed</h2><Prose className="mt-3 text-base" text={p.scope} /><Specs className="mt-3" rows={[["Rounds of changes", p.revisions ? `${p.revisionsUsed} of ${p.revisions} used` : "None included"], ...(p.dueOn && o.status === "in_progress" ? [["Files due", dayLong(p.dueOn)] as [string, string]] : [])]} /></div>
           {o.status === "in_progress" && !v.problem && <div className="mt-6"><HandBack code={o.code} customer={b.customer} paid={money(o.totalCents)} /></div>}
           {v.review && <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">Their review</h2><p className="mt-2"><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></div>}
           <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">What has happened</h2><ol className="mt-3 grid gap-3 text-sm">{v.history.map((e) => <li key={e.id}><time className="figures block text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time>{e.message}</li>)}</ol></div>
@@ -98,7 +98,8 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
 function Now({ v }: { v: DesignerProjectView }) {
   const { order: o, project: p } = v, who = v.brief.customer;
   const say = (title: string, body: ReactNode, action?: ReactNode) => <><h2 id="now" className="text-2xl">{title}</h2><div className="mt-3 max-w-prose">{body}</div>{action && <div className="mt-6">{action}</div>}</>;
-  if (o.status === "refunded" || o.status === "cancelled") return say(o.status === "refunded" ? "Refunded" : "This project has ended", <>{who} {o.status === "refunded" ? "got their money back" : "is getting their money back"}. Nothing else for you to do.</>);
+  if (o.status === "refunded" || o.status === "cancelled") return say(o.status === "refunded" ? "Refunded" : "This project has ended", <>{who} {o.status === "refunded" && !v.problem ? "got their money back" : "is getting their money back"}. Nothing else for you to do.</>);
+  if (v.problem === "agreed") return say(`${who} is getting money back`, "We agreed to that, and it is on its way. You are paid your share of whatever is left.");
   if (v.problem) return say(`${who} has reported a problem`, <>Our team is looking at it and may message you. You will not be paid for this project until it is settled. Reply to {who} below if you can help sort it out.</>);
   if (p.stage === "changes_requested") return say(`${who} asked for changes`, <>{v.wanted && <blockquote className="border-l-[3px] border-ink pl-4 font-text text-lg leading-relaxed whitespace-pre-line">{v.wanted}</blockquote>}<p className="mt-3 text-sm text-ash">Round {p.revisionsUsed} of {p.revisions}.</p></>, <Deliver code={o.code} customer={who} again />);
   if (o.status === "in_progress") return say(p.dueOn ? `Send your files by ${dayLong(p.dueOn)}` : "Send your files here", <>{who} has {count(POLICY.designReviewDays, "day")} to check them. You are paid when they approve, or when that time is up.</>, <Deliver code={o.code} customer={who} again={false} />);

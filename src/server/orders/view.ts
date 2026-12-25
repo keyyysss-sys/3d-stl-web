@@ -28,7 +28,7 @@ export async function orderView(viewer: Reader, code: string) {
     jobOf(db, o),
   ]);
   const [asked] = offer?.status === "offered" ? await db.select({ name: schema.makers.displayName, suburb: schema.makers.suburb, state: schema.makers.state, isDemo: schema.makers.isDemo }).from(schema.makers).where(eq(schema.makers.id, offer.makerId)) : [];
-  const [thread] = maker ? await db.select({ id: schema.threads.id }).from(schema.threads).where(and(eq(schema.threads.orderId, o.id), eq(schema.threads.makerId, maker.id))) : [];
+  const threads = await db.select({ id: schema.threads.id, makerId: schema.threads.makerId, name: schema.makers.displayName, last: schema.threads.lastMessageAt, read: schema.threads.customerReadAt }).from(schema.threads).innerJoin(schema.makers, eq(schema.makers.id, schema.threads.makerId)).where(eq(schema.threads.orderId, o.id)).orderBy(desc(schema.threads.createdAt));
   const [analysis] = q ? await db.select({ meshFileId: schema.modelAnalyses.meshFileId, x: schema.modelAnalyses.sizeX, y: schema.modelAnalyses.sizeY, z: schema.modelAnalyses.sizeZ }).from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.q.modelFileId)) : [];
   const [stock] = q?.shown && q.q.colour && (o.printerId ?? q.q.printerId) ? await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, (o.printerId ?? q.q.printerId)!), eq(schema.printerMaterials.materialId, q.q.materialId))) : [];
   const hex = stock?.colours.find((c) => c.name === q!.q.colour)?.hex;
@@ -45,7 +45,9 @@ export async function orderView(viewer: Reader, code: string) {
     pickup: going ? { address: `${maker.addressLine1}, ${maker.suburb} ${maker.state} ${maker.postcode}`, notes: maker.collectionNotes } : null,
     part: q ? { quantity: q.q.quantity, material: q.material, colour: q.q.colour, quality: q.q.quality, strength: q.q.strength, image: q.imagePath ?? (q.imageFileId ? `/api/files/${q.imageFileId}` : null), tint: q.tint, slug: q.slug, /** The picture shows one colour. Say so when the order is for another. */ otherColour: !!hex && !!q.shown && apart(hex, q.shown) > ALIKE, meshId: analysis?.meshFileId ?? null, size: analysis?.x ? ([analysis.x, analysis.y!, analysis.z!] as [number, number, number]) : null } : null,
     events: events.map((e) => ({ id: e.id, at: e.createdAt, message: e.message, to: e.toStatus })),
-    threadId: thread?.id ?? null,
+    threadId: threads.find((t) => t.makerId === maker?.id)?.id ?? null,
+    /** What was said with makers who had this job before. */
+    earlier: threads.filter((t) => t.last && t.makerId !== maker?.id).map((t) => ({ id: t.id, name: t.name, unread: t.last! > (t.read ?? new Date(0)) })),
     review: review ? { rating: review.rating, body: review.body } : null,
     /** One that failed is only worth telling them about while they are still owed it. */
     refunds: refunds.filter((r) => r.status !== "failed" || r.owed).map((r) => ({ id: r.id, status: r.status, amountCents: r.amountCents, note: r.decisionNote, /** Not to their card. The note says how. */ byHand: r.status === "succeeded" && !r.providerRefundId })),
