@@ -28,7 +28,7 @@ const BACK: Record<StaffOrder["refunds"][number]["status"], string> = { requeste
 async function Order({ params }: PageProps<"/admin/orders/[code]">) {
   const { user } = await requireStaff(), v = await staffOrder((await params).code);
   if (!v) notFound();
-  const { order: o, part, who, payment, transfer } = v, boss = user.role === "admin", print = o.kind === "print", worker = print ? "maker" : "designer";
+  const { order: o, part, who, payment, transfer } = v, boss = user.role === "admin", print = o.kind === "print", worker = print ? "maker" : "designer", stopped = ["cancelled", "refunded"].includes(o.status);
   const asked = v.refunds.find((r) => r.status === "requested"), held = v.reports.filter((r) => r.status === "open"), dispute = v.disputes.find((d) => !["won", "warning_closed", "prevented"].includes(d.status) && !d.decision), openRefund = v.refunds.some((r) => ["requested", "approved", "processing"].includes(r.status)), owed = v.refunds.filter((r) => r.owed);
   const canMoveOn = print && ["finding_maker", "needs_customer", "waitlisted", "accepted", "printing"].includes(o.status) && !held.length, canFinish = print && ["ready", "dispatched", "delivered"].includes(o.status) && !openRefund && !owed.length && !dispute, canRefund = !!payment && payment.status !== "pending" && o.status !== "refunded" && v.leftCents > 0 && !openRefund && !owed.length;
   return (
@@ -131,7 +131,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
               ["Payment", payment ? `${PAID[payment.status]}${payment.provider === "simulated" ? " (test, no money moved)" : payment.livemode ? "" : " (Stripe test mode)"}` : "None"],
               ...(v.refundedCents ? [["Refunded", money(v.refundedCents)] as [string, string]] : []),
               ["Our commission", money(v.share.commissionCents)], [`The ${worker} earns`, money(v.share.providerCents)],
-              ["Sent to them", !transfer ? "When the order finishes" : transfer.sentCents > transfer.amountCents ? `${money(transfer.sentCents)}, and ${money(transfer.sentCents - transfer.amountCents)} of it has to come back` : transfer.status === "reversed" ? (transfer.providerTransferId ? "All taken back" : "Nothing, it was refunded first") : `${SENT[transfer.status]}, ${money(transfer.amountCents)}`],
+              ["Sent to them", !transfer ? (stopped ? "Nothing" : "When the order finishes") : transfer.sentCents > transfer.amountCents ? `${money(transfer.sentCents)}, and ${money(transfer.sentCents - transfer.amountCents)} of it has to come back` : transfer.status === "reversed" ? (transfer.providerTransferId ? "All taken back" : "Nothing, it was refunded first") : `${SENT[transfer.status]}, ${money(transfer.amountCents)}`],
               ...(payment?.provider === "stripe" && payment.paymentIntentId ? [["Stripe", <a key="s" className="link" target="_blank" rel="noreferrer noopener" href={`https://dashboard.stripe.com/${payment.livemode ? "" : "test/"}payments/${payment.paymentIntentId}`}>Open the payment</a>] as [string, React.ReactNode]] : []),
             ]} />
             {(transfer?.error ?? transfer?.blockedReason) && <p className="mt-3 text-sm">{transfer?.error ? <>{because(transfer.error)} <Link className="link" href={`/admin/money#${transfer.sentCents > transfer.amountCents ? "over" : "owed"}`}>See it on the money page</Link></> : transfer?.blockedReason}</p>}
@@ -150,7 +150,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
             <Specs rows={[
               ["Customer", v.account ? <Link key="c" href={`/admin/people/${v.account.id}`} className="link">{o.customerName}</Link> : `${o.customerName} (guest)`], ["Email", <span key="e" className="break-all">{o.email}</span>],
               ...(o.shipTo ? [["Post to", `${o.shipTo.line1}${o.shipTo.line2 ? `, ${o.shipTo.line2}` : ""}, ${o.shipTo.suburb} ${o.shipTo.state} ${o.shipTo.postcode}`] as [string, string]] : print ? [["Delivery", "Collecting it"] as [string, string]] : []),
-              [print ? "Maker" : "Designer", who ? <Link key="w" href={`/admin/people/${who.userId}`} className="link">{who.name}</Link> : "Nobody yet"],
+              [print ? "Maker" : "Designer", who ? <Link key="w" href={`/admin/people/${who.userId}`} className="link">{who.name}</Link> : stopped ? "Nobody" : "Nobody yet"],
               ...(who ? [["Their email", <span key="we" className="break-all">{who.email}</span>] as [string, React.ReactNode]] : []),
             ]} />
           </section>

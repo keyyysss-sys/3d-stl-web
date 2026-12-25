@@ -213,22 +213,23 @@ export async function sendRefundAgain(tx: Conn, refundId: string, staffId: strin
 }
 
 /** Staff got the money to the customer some other way, so the refund that failed is done after all. */
-export async function settleByHand(tx: Conn, refundId: string, how: string): Promise<Order> {
+export async function settleByHand(tx: Conn, refundId: string, staffId: string, how: string): Promise<Order> {
   const { o, r } = await owedRefund(tx, refundId);
   // Without Stripe's number, a repeat of its message about the failure no longer finds this.
-  await refundArrived(tx, { ...r, providerRefundId: null, decisionNote: how }, o, how);
+  await refundArrived(tx, { ...r, providerRefundId: null, decisionNote: how }, o, { staffId, how });
   return o;
 }
 
 /** The customer has their money. Everything that follows from that, once. */
-async function refundArrived(tx: Conn, r: Refund, order: Order, how?: string): Promise<void> {
+async function refundArrived(tx: Conn, r: Refund, order: Order, byHand?: { staffId: string; how: string }): Promise<void> {
   await tx.update(R).set({ status: "succeeded", error: null, providerRefundId: r.providerRefundId, decisionNote: r.decisionNote }).where(eq(R.id, r.id));
   let o = order;
   const [p] = await tx.update(P).set({ refundedCents: sql`${P.refundedCents} + ${r.amountCents}`, status: sql`case when ${P.refundedCents} + ${r.amountCents} >= ${P.amountCents} then 'refunded' else 'partially_refunded' end::payment_status` }).where(eq(P.id, r.paymentId)).returning();
-  const full = (await refundedSoFar(tx, o.id)) >= o.totalCents, closed = o.status === "refunded", said = how ? `${money(r.amountCents)} returned to you. ${how}` : `${money(r.amountCents)} refunded to your card.`;
-  if (full && !closed) o = await move(tx, o, "refunded", { actor: "system", message: said });
+  const full = (await refundedSoFar(tx, o.id)) >= o.totalCents, closed = o.status === "refunded";
+  const said = byHand ? { actor: "staff" as const, userId: byHand.staffId, message: `${money(r.amountCents)} returned to you. ${byHand.how}` } : { actor: "system" as const, message: `${money(r.amountCents)} refunded to your card.` };
+  if (full && !closed) o = await move(tx, o, "refunded", said);
   else {
-    await logEvent(tx, o.id, { actor: "system", message: said });
+    await logEvent(tx, o.id, said);
     await resume(tx, o);
   }
   if (full && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
@@ -237,7 +238,7 @@ async function refundArrived(tx: Conn, r: Refund, order: Order, how?: string): P
   await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });
   await sendEmail(tx, {
     kind: "refund-paid", to: o.email, orderId: o.id, dedupeKey: `refund-paid:${r.id}:${r.tries}`, subject: `We have refunded ${money(r.amountCents)}`,
-    body: [how ? `This is your refund for ${o.title}. ${how}` : `Your refund for ${o.title} has been sent to the card you paid with. Banks usually take 5 to 10 business days to show it.`, ...(p.provider === "simulated" ? ["This is a simulated refund on a test site. No money moved."] : [])],
+    body: [byHand ? `This is your refund for ${o.title}. ${byHand.how}` : `Your refund for ${o.title} has been sent to the card you paid with. Banks usually take 5 to 10 business days to show it.`, ...(p.provider === "simulated" ? ["This is a simulated refund on a test site. No money moved."] : [])],
     action: { label: "See your order", url: orderLink(o) },
   });
 }

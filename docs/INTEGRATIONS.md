@@ -14,17 +14,20 @@ Put keys in the environment of the server, never in the code. `.env.example` lis
 
 ## Stripe
 
-**Tested so far:** every call and message below, against a local stand-in that checks what we send and signs what it returns the way Stripe does. **Not tested:** Stripe itself. The first job after adding test keys is the walk-through at the end of this section.
+**Tested so far:** every call and message below, against a local stand-in written from Stripe's documentation. It checks what we send, signs what it returns, repeats old answers, loses replies, runs out of money and sends refunds back. **Not tested:** Stripe itself. The first job after adding test keys is the walk-through at the end of this section.
 
 How the money moves: the customer pays the marketplace on Stripe's own page. When an order finishes, the maker's share is sent to their Stripe account, and Stripe pays it to their bank. Our commission is what is left, and Stripe's card fee comes out of it. Stripe calls this [separate charges and transfers](https://docs.stripe.com/connect/separate-charges-and-transfers). The marketplace is the seller as far as the bank is concerned, so refunds and disputes land on us first.
 
-> **Ask Stripe before you build on this.** Separate charges and transfers may need Stripe's approval for an Australian platform. Ask their support to confirm it for your account.
+Stripe [lists Australia](https://docs.stripe.com/connect/separate-charges-and-transfers) among the countries where this works, for makers and designers who are in Australia too.
+
+> **Your own payouts must be manual.** Left alone, Stripe sends your [whole balance](https://docs.stripe.com/payouts/minimum-balances-for-automatic-payouts) to your bank by itself. Part of it belongs to makers, designers and customers. Once it has gone, nobody can be paid or refunded, and in Australia putting money back in is a [private preview](https://docs.stripe.com/connect/top-ups) you would have to ask for. Step 2 below switches it off.
 
 ### Set up
 
-1. Make a Stripe account for the business and turn on **Connect**. Choose the marketplace kind: you collect the money and pay it out.
-2. In test mode, copy the secret key (`sk_test_…`) into `STRIPE_SECRET_KEY` and set `PAYMENTS=stripe`.
-3. Add three webhook destinations under **Developers → Webhooks**. All three use the address `https://YOUR.DOMAIN/api/webhooks/stripe`. They are separate because Stripe does not mix these kinds of message in one destination.
+1. Make a Stripe account for the business and turn on **Connect**. Choose the marketplace kind: you collect the money and pay it out. Fill in the [platform profile](https://dashboard.stripe.com/connect/profile), which Stripe has to approve.
+2. Open [Settings → Payouts](https://dashboard.stripe.com/settings/payouts) and set your payouts to **manual**. Do it again for live mode. From then on, send yourself only what the staff **Money** page calls "Yours to take out". That page warns you while the setting is wrong, and the site writes to `SUPPORT_EMAIL` about it once a week.
+3. In test mode, copy the secret key (`sk_test_…`) into `STRIPE_SECRET_KEY` and set `PAYMENTS=stripe`.
+4. Add three webhook destinations under **Developers → Webhooks**. All three use the address `https://YOUR.DOMAIN/api/webhooks/stripe`. They are separate because Stripe does not mix these kinds of message in one destination.
 
    | | Events from | Payload | Events |
    | --- | --- | --- | --- |
@@ -32,29 +35,36 @@ How the money moves: the customer pays the marketplace on Stripe's own page. Whe
    | 2 | Your account | Thin | `v2.core.account[configuration.recipient].capability_status_updated` `v2.core.account[requirements].updated` |
    | 3 | Connected accounts | Snapshot | `payout.created` `payout.updated` `payout.paid` `payout.failed` `payout.canceled` |
 
-4. Each destination has its own signing secret (`whsec_…`). Put all three in `STRIPE_WEBHOOK_SECRETS`, separated by commas.
-5. Under payment methods, start with **cards only** (Apple Pay and Google Pay come with them). Others work, but some take days to clear and have their own refund rules.
-6. Set your business name, logo and the name on card statements, so customers recognise the charge.
-7. Restart the site and the worker.
+5. Each destination has its own signing secret (`whsec_…`). Put all three in `STRIPE_WEBHOOK_SECRETS`, separated by commas.
+6. Under payment methods, start with **cards only** (Apple Pay and Google Pay come with them). Others work, but some take days to clear and have their own refund rules.
+7. Set your business name, logo and the name on card statements, so customers recognise the charge.
+8. Restart the site and the worker.
 
-The labels in Stripe's dashboard may have moved. These steps come from its documentation as found through a search and from its own code library, because its site could not be opened while this was written.
+These steps come from Stripe's documentation as it was in December 2026. Nobody has followed them in a real account yet, so a label in the dashboard may be called something else.
 
 ### Walk through it in test mode
 
-1. Order a design with card `4242 4242 4242 4242`, any future date and any three digits. The order must turn from "Waiting for payment" to "Waiting for the maker to accept" by itself.
-2. As a maker, open **Payouts → Set up payouts** and finish Stripe's test form.
-3. Accept, print, post, then confirm delivery as the customer. The transfer must show under **Payouts**, and in Stripe.
-4. Refund part of an order from its staff page. Check the customer's refund, and that the maker's transfer went down.
-5. Pay with `4000 0000 0000 0259`, which opens a dispute. It must appear on the staff **Money** page, and the maker's pay must wait.
-6. Stop the worker, pay for something, start it again. The order must catch up.
+Use any future date and any three digits with these [test cards](https://docs.stripe.com/testing). Start with the first: its money can be used at once, and refunds need that.
 
-Only then swap in the live key and make three live destinations. Test and live secrets are different.
+1. Order a design with card `4000 0000 0000 0077`. The order must turn from "Waiting for payment" to "Waiting for the maker to accept" by itself.
+2. As a maker, open **Earnings → Set up payouts** and finish Stripe's test form. For the bank account use [routing `110000`, account `000123456`](https://docs.stripe.com/connect/testing?accounts-namespace=v2).
+3. Accept, print, post, then confirm delivery as the customer. The money must show under **Earnings**, and in Stripe.
+4. Refund part of an order from its staff page. Check the customer's refund, and that the maker's transfer went down.
+5. Pay with `4000 0000 0000 5126`, refund it, and wait a few minutes. Stripe sends this refund back. The staff **Money** page must say it did not go through, and the order must tell the customer you still owe them.
+6. Pay with `4000 0000 0000 0259`, which opens a dispute. It must appear on **Money**, and the maker's pay must wait.
+7. Stop the worker, pay for something, start it again. The order must catch up.
+8. Compare **Our Stripe balance** on **Money** with Stripe's own figure.
+
+Only then swap in the live key, make three live destinations, and set live payouts to manual. Test and live secrets are different.
 
 ### Good to know
 
 - **Refund from the order's staff page, not from Stripe.** Then the maker's share comes back too. If someone does refund in Stripe, the marketplace notices and puts it on the order. It can only do that when the amount fits one order; anything else shows as "Our records do not agree" on **Money**.
 - An order is only ever marked paid by a signed message from Stripe, or by asking Stripe directly.
-- Every write carries a key that makes repeats harmless. If a job fails after Stripe has acted, trying again cannot pay twice.
+- **Trying again cannot pay twice.** Before it sends money, the site looks in Stripe for its own note about that payment. If Stripe never answered, the next try repeats the same request, and Stripe carries it out once. If Stripe clearly refused, the next try is a new request, because Stripe [repeats its first answer](https://docs.stripe.com/api/idempotent_requests) to an old one.
+- **A refund can come back.** For up to [30 days](https://docs.stripe.com/refunds) a bank can return it, for example when the card was closed. The customer is then owed it again, and the maker waits until staff send it again or pay it some other way.
+- **Do not sit on an order.** Stripe lets a business in Australia hold customers' money for [90 days](https://docs.stripe.com/connect/account-balances). The first staff page says so when an order is still open 75 days after it was paid.
+- **Work out your share on small orders.** Stripe's fee is on everything the customer pays, postage included, and your share is not. See [Decisions that are yours](STATUS.md#decisions-that-are-yours).
 - Accounts use Stripe's newer [Accounts v2](https://docs.stripe.com/connect/accounts-v2) with their Express dashboard. Stripe collects identity and bank details. We never see them.
 - `PAYMENTS=simulated` is for development. It moves no money, says so on every page, and a production server refuses to start with it.
 

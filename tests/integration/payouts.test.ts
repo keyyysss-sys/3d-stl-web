@@ -21,6 +21,7 @@ import { drain, maker, pay, user, visitor } from "./world";
 const stripe = openShop();
 const transfer = async () => (await db.select().from(schema.transfers))[0];
 const refundRow = async () => (await db.select().from(schema.refunds).orderBy(schema.refunds.createdAt)).at(-1)!;
+const lastEvent = async (orderId: string) => (await db.select().from(schema.orderEvents).where(sql`order_id = ${orderId}`).orderBy(schema.orderEvents.createdAt)).at(-1)!;
 const news = (userId: string) => db.select().from(schema.notifications).where(sql`user_id = ${userId}`);
 const payment = async () => (await db.select().from(schema.payments)).find((p) => p.paymentIntentId)!;
 const boss = async () => ({ id: (await user("Ada Admin", "admin")).id, role: "admin" as const });
@@ -276,7 +277,26 @@ describe("refunding a customer", () => {
     expect(await refundRow()).toMatchObject({ status: "succeeded", decisionNote: "Bank transfer on 3 March." });
     expect(await payment()).toMatchObject({ status: "refunded", refundedCents: o.totalCents });
     expect(await page()).toEqual([`succeeded ${o.totalCents}, another way`]);
+    expect(await lastEvent(o.id), "the history names who did it").toMatchObject({ actor: "staff", actorUserId: staff.id, message: expect.stringContaining("Bank transfer on 3 March.") });
     expect((await db.select().from(schema.emails)).filter((m) => m.kind === "refund-paid").at(-1)!.textBody).toContain("Bank transfer on 3 March.");
+    expect(await mismatches()).toEqual([]);
+  });
+
+  it("closes the order when a refund Stripe would never send is settled another way", async () => {
+    supportInbox();
+    const { a, v, o } = await finished(), staff = await boss();
+    stripe.refuse = [{ path: /refunds$/, message: "This charge is too old to refund." }];
+    await admin.refundOrder(staff, o.id, o.totalCents, "It never arrived.");
+    await drain();
+    expect((await order()).status).toBe("completed");
+    expect(stripe.transfers.size, "nobody is paid while the customer is owed").toBe(0);
+    await admin.refundedByHand(staff, (await refundRow()).id, "Bank transfer on 3 March.");
+    await drain();
+    expect((await order()).status).toBe("refunded");
+    expect(await lastEvent(o.id)).toMatchObject({ actor: "staff", actorUserId: staff.id, toStatus: "refunded" });
+    expect((await orderView(v, o.code)).held).toBe(false);
+    expect(stripe.transfers.size).toBe(0);
+    expect(await earnings(a.user.id, "print")).toMatchObject({ paidCents: 0, stuckCents: 0 });
     expect(await mismatches()).toEqual([]);
   });
 

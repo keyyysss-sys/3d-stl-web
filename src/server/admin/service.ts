@@ -186,7 +186,7 @@ export async function refundedByHand(s: Staff, refundId: string, how: string): P
   adminOnly(s);
   if (how.trim().length < 5) throw new Refused("Say how they got the money. The customer will see this.");
   await db.transaction(async (tx) => {
-    const o = await settleByHand(tx, refundId, how.trim());
+    const o = await settleByHand(tx, refundId, s.id, how.trim());
     await audit(tx, s, "refund.by-hand", o.code, how.trim());
   });
 }

@@ -39,7 +39,7 @@ Look hardest at these clauses in `src/app/terms/page.tsx`:
 Between payment and the end of an order the money sits in our Stripe balance. The site never calls this escrow, because it is not.
 
 - Do we need a financial services licence, or does an exemption cover us? The rules are [being rewritten](https://treasury.gov.au/policy-topics/banking-and-finance/payments-licensing-reforms). A draft law came out in [March 2026](https://consult.treasury.gov.au/c2026-746108), and one law firm's guide names marketplace platforms among the businesses it covers. We could not find out whether it has passed
-- Stripe must agree to this way of paying sellers in Australia. See [INTEGRATIONS.md](INTEGRATIONS.md#stripe)
+- Stripe lists Australia for this way of paying sellers, and lets an Australian business hold customers' money for [90 days](https://docs.stripe.com/connect/account-balances). Its advice is to ask a lawyer about holding money at all. The site points out orders still open after 75 days
 
 ### 4. Are makers and designers contractors?
 

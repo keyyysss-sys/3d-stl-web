@@ -32,7 +32,7 @@ async function Orders({ searchParams }: PageProps<"/admin/orders">) {
                 <td><Link href={`/admin/orders/${o.code}`} className="link font-bold">{o.title}</Link><span className="figures block text-ash">{o.code}{o.kind === "design" && ", design work"}</span></td>
                 <td><OrderStatusTag status={o.status} late={o.late} />{o.problem && <span className="mt-1.5 block"><Status tone="problem">Problem</Status></span>}{o.dispatchBy && ["accepted", "printing", "finding_maker"].includes(o.status) && <span className="mt-1 block text-ash">Due {day(o.dispatchBy)}</span>}</td>
                 <td>{o.customer}<span className="block text-ash">{o.email}</span></td>
-                <td>{o.who ?? <span className="text-ash">Nobody yet</span>}</td>
+                <td>{o.who ?? <span className="text-ash">{["cancelled", "refunded"].includes(o.status) ? "Nobody" : "Nobody yet"}</span>}</td>
                 <td className="figures whitespace-nowrap">{o.placedAt ? date(o.placedAt) : <span className="text-ash">Not paid</span>}</td>
                 <td className="figures text-right">{money(o.totalCents)}</td>
               </tr>
