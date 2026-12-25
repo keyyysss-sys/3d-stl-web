@@ -139,10 +139,13 @@ export async function mismatches() {
 
 /* --------------------------------------------------------- reports, reviews */
 
+/** Paid orders for a design that are still to be posted or collected. Taking it down does not stop them, so staff have to know. */
+const unposted = sql<number>`(select count(*)::int from orders o join quotes q on q.id = o.quote_id where q.design_id = ${D.id} and o.status in ('finding_maker', 'waitlisted', 'needs_customer', 'accepted', 'printing', 'ready'))`;
+
 export async function reportsDesk(i: { q: string | null; page: number }) {
   const review = { id: Rv.id, rating: Rv.rating, body: Rv.body, author: Rv.authorName, status: Rv.status, at: Rv.createdAt, code: O.code, about: sql<string | null>`coalesce(${M.displayName}, ${De.displayName})` };
   const [open, reviews] = await Promise.all([
-    db.select({ id: Rp.id, reason: Rp.reason, at: Rp.createdAt, reporter: U.name, review, design: { id: D.id, slug: D.slug, title: D.title, status: D.status }, order: { id: sql<string | null>`held.id`, code: sql<string | null>`held.code`, title: sql<string | null>`held.title`, totalCents: sql<number | null>`held.total_cents` } })
+    db.select({ id: Rp.id, reason: Rp.reason, at: Rp.createdAt, reporter: U.name, review, design: { id: D.id, slug: D.slug, title: D.title, status: D.status, unposted }, order: { id: sql<string | null>`held.id`, code: sql<string | null>`held.code`, title: sql<string | null>`held.title`, totalCents: sql<number | null>`held.total_cents` } })
       .from(Rp).leftJoin(U, eq(U.id, Rp.reporterUserId)).leftJoin(Rv, eq(Rv.id, Rp.reviewId)).leftJoin(O, eq(O.id, Rv.orderId)).leftJoin(M, eq(M.id, Rv.makerId)).leftJoin(De, eq(De.id, Rv.designerId)).leftJoin(D, eq(D.id, Rp.designId)).leftJoin(sql`orders held`, sql`held.id = ${Rp.orderId}`)
       .where(eq(Rp.status, "open")).orderBy(sql`${Rp.orderId} is null`, asc(Rp.createdAt)).limit(PAGE),
     db.select(review).from(Rv).innerJoin(O, eq(O.id, Rv.orderId)).leftJoin(M, eq(M.id, Rv.makerId)).leftJoin(De, eq(De.id, Rv.designerId)).where(i.q ? has(i.q, Rv.body, Rv.authorName, O.code, M.displayName, De.displayName) : undefined).orderBy(desc(Rv.createdAt)).limit(PAGE + 1).offset((i.page - 1) * PAGE),
@@ -158,7 +161,7 @@ export async function findDesigns(i: { view: DesignViewName; q: string | null; s
   const rows = await db.select({
     id: D.id, slug: D.slug, title: D.title, summary: D.summary, status: D.status, creator: D.creatorName, creatorId: D.creatorId, sourceUrl: D.sourceUrl, imagePath: D.imagePath, imageFileId: D.imageFileId, imageNote: D.imageNote, tint: D.tint, rank: D.featuredRank, category: schema.categories.name, licenceId: D.licenceId, licence: schema.licences.name, sold: schema.licences.allowsPaidPrinting, source: S.name, at: D.createdAt, resized: sql<boolean>`exists (select 1 from files f where f.id = ${D.modelFileId} and f.resized_from is not null)`,
     fileId: D.modelFileId, reading: A.status, readError: A.error, meshId: A.meshFileId, x: A.sizeX, y: A.sizeY, z: A.sizeZ, triangles: A.triangles, watertight: A.watertight, issues: A.issues, reports: sql<number>`(select count(*)::int from reports r where r.design_id = ${D.id} and r.status = 'open')`,
-    printed: sql<number>`(select count(*)::int from orders o join quotes q on q.id = o.quote_id where q.design_id = ${D.id} and o.placed_at is not null)`,
+    printed: sql<number>`(select count(*)::int from orders o join quotes q on q.id = o.quote_id where q.design_id = ${D.id} and o.placed_at is not null)`, unposted,
   }).from(D).innerJoin(schema.licences, eq(schema.licences.id, D.licenceId)).innerJoin(schema.categories, eq(schema.categories.id, D.categoryId)).innerJoin(S, eq(S.id, D.sourceId)).leftJoin(A, eq(A.fileId, D.modelFileId))
     .where(and(i.view === "featured" ? sql`${D.featuredRank} is not null and ${D.status} = 'published'` : eq(D.status, i.view), i.source ? eq(D.sourceId, i.source) : undefined, i.q ? has(i.q, D.title, D.creatorName, D.summary) : undefined))
     .orderBy(...(i.view === "featured" ? [asc(D.featuredRank)] : i.view === "pending_review" ? [sql`${D.creatorId} is null`, asc(D.createdAt)] : [desc(D.updatedAt)])).limit(PAGE + 1).offset((i.page - 1) * PAGE);

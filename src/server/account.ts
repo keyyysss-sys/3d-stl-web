@@ -2,18 +2,13 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, or, sql 
 import { fromPrices } from "./catalogue/prices";
 import { listingsById } from "./catalogue/service";
 import { db, schema } from "./db";
+import { onOffer } from "./files/listed";
+import { LOOK, withLook } from "./look";
 import { movedOn } from "./messages/service";
 import { detailsOf } from "./people/designers";
 
 const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyses: A, designRequests: R, projects: P, notifications: N, threads: T } = schema;
 
-/** What a print looks like in a list: the design's own picture, or the part's proportions when it has none. */
-export type Look = { src: string | null; tint: string | null; size: [number, number, number] | null };
-const LOOK = { imagePath: D.imagePath, imageFileId: D.imageFileId, tint: D.tint, x: A.sizeX, y: A.sizeY, z: A.sizeZ } as const;
-type RawLook = { imagePath: string | null; imageFileId: string | null; tint: string | null; x: number | null; y: number | null; z: number | null };
-function withLook<T extends RawLook>({ imagePath, imageFileId, tint, x, y, z, ...rest }: T) {
-  return { ...rest, look: { src: imagePath ?? (imageFileId ? `/api/files/${imageFileId}` : null), tint, size: x && y && z ? [x, y, z] : null } as Look };
-}
 const cover = sql<string | null>`(select f.id from design_request_files rf join files f on f.id = rf.file_id where rf.request_id = ${R.id} and f.content_type like 'image/%' and f.content_type <> 'image/heic' order by f.created_at limit 1)`;
 
 /** Prints that are paid for and not finished yet. */
@@ -46,7 +41,7 @@ export async function unusedPrices(userId: string) {
     id: Q.id, title: Q.title, status: Q.status, price: Q.price, quantity: Q.quantity, material: schema.materials.name, colour: Q.colour, expiresAt: Q.expiresAt, baggedAt: Q.baggedAt,
     offers: sql<number>`(select count(*)::int from manual_quotes m where m.quote_id = ${Q.id} and m.answered_at is not null and m.declined_at is null)`, ...LOOK,
   }).from(Q).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(A, eq(A.fileId, Q.modelFileId))
-    .where(and(eq(Q.userId, userId), inArray(Q.status, ["priced", "needs_manual", "manual_requested"]), gt(Q.expiresAt, new Date()))).orderBy(desc(Q.updatedAt)).limit(12);
+    .where(and(eq(Q.userId, userId), inArray(Q.status, ["priced", "needs_manual", "manual_requested"]), gt(Q.expiresAt, new Date()), onOffer(Q.designId))).orderBy(desc(Q.updatedAt)).limit(12);
   return rows.map(({ price, baggedAt, ...r }) => ({ ...withLook(r), totalCents: price?.totalCents ?? null, inBag: !!baggedAt }));
 }
 export type UnusedPrice = Awaited<ReturnType<typeof unusedPrices>>[number];
@@ -54,7 +49,7 @@ export type UnusedPrice = Awaited<ReturnType<typeof unusedPrices>>[number];
 /** Finished, cancelled and refunded orders, newest first, with what was paid and what came back. */
 export async function pastOrders(userId: string, limit: number) {
   const rows = await db.select({
-    code: O.code, kind: O.kind, title: O.title, status: O.status, totalCents: O.totalCents, placedAt: O.placedAt, requestCode: R.code, who: sql<string | null>`coalesce(${M.displayName}, ${De.displayName})`, canRepeat: isNotNull(O.quoteId).mapWith(Boolean),
+    code: O.code, kind: O.kind, title: O.title, status: O.status, totalCents: O.totalCents, placedAt: O.placedAt, requestCode: R.code, who: sql<string | null>`coalesce(${M.displayName}, ${De.displayName})`, canRepeat: sql<boolean>`${O.quoteId} is not null and ${onOffer(Q.designId)}`,
     refundedCents: sql<number>`coalesce((select sum(r.amount_cents) from refunds r where r.order_id = ${O.id} and r.status = 'succeeded'), 0)::int`, reviewed: sql<boolean>`exists (select 1 from reviews v where v.order_id = ${O.id})`, ...LOOK,
   }).from(O).leftJoin(M, eq(M.id, O.makerId)).leftJoin(De, eq(De.id, O.designerId)).leftJoin(Q, eq(Q.id, O.quoteId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(A, eq(A.fileId, Q.modelFileId)).leftJoin(P, eq(P.id, O.projectId)).leftJoin(R, eq(R.id, P.requestId))
     .where(and(eq(O.userId, userId), isNotNull(O.placedAt), inArray(O.status, ["completed", "cancelled", "refunded"]))).orderBy(desc(O.placedAt)).limit(limit + 1);

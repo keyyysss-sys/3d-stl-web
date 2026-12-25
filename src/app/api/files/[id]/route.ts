@@ -2,25 +2,33 @@ import { z } from "zod";
 import { disposition } from "@/lib/filename";
 import { getViewer } from "@/server/auth/viewer";
 import { readableFile } from "@/server/files/access";
+import { openToAll } from "@/server/files/listed";
+import { getFile } from "@/server/files/service";
 import { storage } from "@/server/storage";
 
 const PICTURES = ["image/jpeg", "image/png", "image/webp"];
+const nothing = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 
-/** Every private file goes through this door, and `readableFile` decides who may pass. */
-export async function GET(_req: Request, { params }: RouteContext<"/api/files/[id]">) {
+/** Every file goes through this door. `openToAll` and `readableFile` decide who may pass. */
+export async function GET(req: Request, { params }: RouteContext<"/api/files/[id]">) {
   const { id } = await params;
-  const file = z.uuid().safeParse(id).success ? await readableFile(await getViewer(), id) : null;
-  if (!file) return new Response("Not found", { status: 404 });
+  if (!z.uuid().safeParse(id).success) return nothing();
+  const open = await openToAll(id), file = open ? await getFile(id) : await readableFile(await getViewer(), id);
+  if (file?.status !== "stored") return nothing();
+  // What is in a file never changes, so its id says it all. A private one may stay in the browser, but the browser has to ask here
+  // every time it wants to show it. That way it stops working for somebody the moment they may no longer see it.
+  const headers = { etag: `"${file.id}"`, "cache-control": open ? "public, max-age=3600" : "private, no-cache" };
+  if (req.headers.get("if-none-match")?.includes(headers.etag)) return new Response(null, { status: 304, headers });
   const data = await storage().get(file.storageKey);
   return new Response(new Uint8Array(data), {
     headers: {
+      ...headers,
       "content-type": file.contentType,
       "content-length": String(data.length),
       // Only plain pictures open in the browser. Anything else, including SVG, is a download.
       "content-disposition": disposition(PICTURES.includes(file.contentType) ? "inline" : "attachment", file.filename),
       "content-security-policy": "default-src 'none'; sandbox",
       "x-content-type-options": "nosniff",
-      "cache-control": file.isPublic ? "public, max-age=31536000, immutable" : "private, max-age=3600",
     },
   });
 }

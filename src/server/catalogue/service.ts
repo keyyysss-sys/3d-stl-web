@@ -66,7 +66,6 @@ export async function submitDesign(user: { id: string }, viewer: Viewer, i: Subm
   return db.transaction(async (tx) => {
     const slug = await freeSlug(D, i.title, tx);
     await startAnalysis(tx, model);
-    await tx.update(schema.files).set({ isPublic: true }).where(eq(schema.files.id, image.id));
     const { confirmsRights: _c, ...rest } = i;
     const [d] = await tx.insert(D).values({ ...rest, slug, sourceId: "creators", sourceRef: model.id, creatorId: user.id, contentSha: model.sha256, status: "pending_review", needsSupports: true, imageNote: "Picture supplied by the creator", search: searchText(i) }).returning();
     return d.id;

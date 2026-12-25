@@ -2,6 +2,8 @@ import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { SENT_BACK, SETUP_PAGE, SUSPENDED, WORK_PAGE } from "../../ui/words";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
+import { LOOK, withLook } from "../look";
+import { onOffer, whileListed } from "../files/listed";
 import { providerShare, refundedOn, split } from "../payments/split";
 import { makerForUser, needsFiles, openProblem } from "./core";
 import { historyFor } from "./history";
@@ -22,12 +24,12 @@ export async function makerJobs(maker: MakerRow) {
   const rows = await db.select({
     offer: A.status, respondBy: A.respondBy, agreed: A.earningsCents, totalCents: O.totalCents, back: refundedOn, distanceKm: A.distanceKm, askedAt: A.createdAt,
     id: O.id, code: O.code, status: O.status, parcelId: O.parcelId, title: O.title, name: O.customerName, delivery: O.delivery, shipTo: O.shipTo, dispatchBy: O.dispatchBy, arriveTo: O.arriveTo, completedAt: O.completedAt, updatedAt: O.updatedAt,
-    quantity: Q.quantity, colour: Q.colour, material: schema.materials.name, printer: schema.printers.nickname, printSeconds: schema.slices.printSeconds, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, tint: schema.designs.tint,
+    quantity: Q.quantity, colour: Q.colour, material: schema.materials.name, printer: schema.printers.nickname, printSeconds: schema.slices.printSeconds, ...LOOK,
     unread: sql<boolean>`coalesce(${T.lastMessageAt} > coalesce(${T.providerReadAt}, 'epoch'), false)`, paid: X.status,
   }).from(A).innerJoin(O, eq(O.id, A.orderId)).innerJoin(Q, eq(Q.id, O.quoteId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).innerJoin(schema.printers, eq(schema.printers.id, A.printerId))
-    .leftJoin(schema.slices, eq(schema.slices.id, A.sliceId)).leftJoin(schema.designs, eq(schema.designs.id, Q.designId)).leftJoin(T, and(eq(T.orderId, O.id), eq(T.makerId, A.makerId))).leftJoin(X, eq(X.orderId, O.id))
+    .leftJoin(schema.slices, eq(schema.slices.id, A.sliceId)).leftJoin(schema.designs, eq(schema.designs.id, Q.designId)).leftJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, Q.modelFileId)).leftJoin(T, and(eq(T.orderId, O.id), eq(T.makerId, A.makerId))).leftJoin(X, eq(X.orderId, O.id))
     .where(and(eq(A.makerId, maker.id), or(eq(A.status, "offered"), and(inArray(A.status, ["accepted", "fulfilled"]), eq(O.makerId, maker.id))))).orderBy(desc(O.updatedAt)).limit(300);
-  const jobs = rows.map(({ name, shipTo, imageFileId, imagePath, agreed, totalCents, back, ...r }) => ({ ...r, earningsCents: shareOf(r.status, totalCents, agreed, back).providerCents, customer: firstName(name), going: r.delivery === "ship" && shipTo ? `${shipTo.suburb}, ${shipTo.state}` : null, image: imagePath ?? (imageFileId ? `/api/files/${imageFileId}` : null) }));
+  const jobs = rows.map(withLook).map(({ name, shipTo, agreed, totalCents, back, ...r }) => ({ ...r, earningsCents: shareOf(r.status, totalCents, agreed, back).providerCents, customer: firstName(name), going: r.delivery === "ship" && shipTo ? `${shipTo.suburb}, ${shipTo.state}` : null }));
   const soonest = (a: (typeof jobs)[number], b: (typeof jobs)[number]) => (a.dispatchBy ?? "9").localeCompare(b.dispatchBy ?? "9");
   const held = jobs.filter((j) => j.offer !== "offered");
   // Prints that go in one parcel are one question with one answer. The first print carries the postage, so it leads.
@@ -45,7 +47,7 @@ export type MakerJob = Awaited<ReturnType<typeof makerJobs>>["offers"][number][n
 export async function makerWaiting(maker: MakerRow) {
   const { rows: [n] } = await db.execute<{ offers: number; quotes: number }>(sql`select
     (select count(distinct coalesce(o.parcel_id, o.id))::int from assignments a join orders o on o.id = a.order_id where a.maker_id = ${maker.id} and a.status = 'offered' and a.respond_by > now() and o.status = 'finding_maker') as offers,
-    (select count(*)::int from manual_quotes mq join printers p on p.id = mq.printer_id join quotes q on q.id = mq.quote_id where p.maker_id = ${maker.id} and mq.answered_at is null and mq.declined_at is null and q.status = 'manual_requested') as quotes`);
+    (select count(*)::int from manual_quotes mq join printers p on p.id = mq.printer_id join quotes q on q.id = mq.quote_id where p.maker_id = ${maker.id} and mq.answered_at is null and mq.declined_at is null and q.status = 'manual_requested' and ${onOffer(sql`q.design_id`)}) as quotes`);
   return n;
 }
 
@@ -63,7 +65,7 @@ export async function makerJob(userId: string, code: string) {
     a.sliceId ? db.select().from(S).where(eq(S.id, a.sliceId)) : [],
     db.select({ id: schema.files.id, filename: schema.files.filename, bytes: schema.files.bytes }).from(schema.files).where(eq(schema.files.id, q.modelFileId)),
     db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId)),
-    q.designId ? db.select({ slug: schema.designs.slug, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, tint: schema.designs.tint, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
+    q.designId ? db.select({ slug: whileListed(schema.designs.slug), creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
     db.select().from(schema.orderEvents).where(and(eq(schema.orderEvents.orderId, o.id), eq(schema.orderEvents.customerVisible, true))).orderBy(desc(schema.orderEvents.createdAt)),
     db.select({ id: T.id, last: T.lastMessageAt }).from(T).where(and(eq(T.orderId, o.id), eq(T.makerId, maker.id))),
     mine ? db.select().from(X).where(eq(X.orderId, o.id)) : [],
@@ -100,12 +102,12 @@ export async function handQuotes(maker: MakerRow) {
   const MQ = schema.manualQuotes, An = schema.modelAnalyses;
   const rows = await db.select({
     id: MQ.id, note: MQ.note, answeredAt: MQ.answeredAt, declinedAt: MQ.declinedAt, itemsCents: MQ.itemsCents, shippingCents: MQ.shippingCents, productionDays: MQ.productionDays, at: MQ.createdAt, printer: schema.printers.nickname,
-    title: Q.title, status: Q.status, quantity: Q.quantity, colour: Q.colour, quality: Q.quality, strength: Q.strength, problem: Q.problem, delivery: Q.delivery, suburb: Q.destSuburb, state: Q.destState, chosen: sql<boolean>`${Q.printerId} = ${MQ.printerId}`,
+    title: Q.title, status: Q.status, quantity: Q.quantity, colour: Q.colour, quality: Q.quality, strength: Q.strength, problem: Q.problem, delivery: Q.delivery, suburb: Q.destSuburb, state: Q.destState, chosen: sql<boolean>`${Q.printerId} = ${MQ.printerId}`, listed: onOffer(Q.designId),
     material: schema.materials.name, fileId: schema.files.id, filename: schema.files.filename, meshId: An.meshFileId, x: An.sizeX, y: An.sizeY, z: An.sizeZ,
   }).from(MQ).innerJoin(Q, eq(Q.id, MQ.quoteId)).innerJoin(schema.printers, eq(schema.printers.id, MQ.printerId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).innerJoin(schema.files, eq(schema.files.id, Q.modelFileId)).leftJoin(An, eq(An.fileId, Q.modelFileId))
     .where(eq(schema.printers.makerId, maker.id)).orderBy(desc(MQ.createdAt)).limit(60);
   const all = rows.map((r) => ({ ...r, size: r.x ? ([r.x, r.y!, r.z!] as [number, number, number]) : null }));
-  return { open: all.filter((r) => !r.answeredAt && !r.declinedAt && r.status === "manual_requested"), past: all.filter((r) => r.answeredAt || r.declinedAt) };
+  return { open: all.filter((r) => !r.answeredAt && !r.declinedAt && r.status === "manual_requested" && r.listed), past: all.filter((r) => r.answeredAt || r.declinedAt) };
 }
 
 /** What someone has earned, what is stuck and why, and what has reached their bank. */

@@ -104,12 +104,12 @@ export async function startAnalysis(conn: Conn, file: FileRow, o: { background?:
 }
 
 /** Saves bytes the server produced itself, such as a normalised mesh or a slicer project. */
-export async function storeDerived(i: { data: Uint8Array; filename: string; contentType: string; purpose?: Purpose; ownerId?: string | null; visitorId?: string | null; isPublic?: boolean; resizedFrom?: string; scale?: number }): Promise<FileRow> {
+export async function storeDerived(i: { data: Uint8Array; filename: string; contentType: string; purpose?: Purpose; ownerId?: string | null; visitorId?: string | null; resizedFrom?: string; scale?: number }): Promise<FileRow> {
   const id = uuidv7();
   const storageKey = `${i.purpose ?? "derived"}/${id}/${i.filename.replace(/[^\w.-]/g, "_")}`;
   await storage().put(storageKey, i.data, i.contentType);
   const [row] = await db.insert(schema.files).values({
-    id, storageKey, ownerId: i.ownerId ?? null, visitorId: i.visitorId ?? null, resizedFrom: i.resizedFrom, scale: i.scale, purpose: i.purpose ?? "derived", status: "stored", isPublic: i.isPublic ?? false, filename: i.filename,
+    id, storageKey, ownerId: i.ownerId ?? null, visitorId: i.visitorId ?? null, resizedFrom: i.resizedFrom, scale: i.scale, purpose: i.purpose ?? "derived", status: "stored", filename: i.filename,
     contentType: i.contentType, bytes: i.data.length, sha256: createHash("sha256").update(i.data).digest("hex"),
   }).returning();
   return row;

@@ -1,4 +1,4 @@
-import { expect, test, wellMade } from "./kit";
+import { expect, rows, test, wellMade } from "./kit";
 
 /** Every page someone can reach by browsing: no console errors, nothing wider than the screen, no accessibility failures. */
 const PUBLIC = ["/", "/designs", "/designs?in=workshop", "/designs?q=nothing+matches+this", "/designs/star-knob-m8", "/upload", "/printers", "/designers", "/designers?for=replacement", "/brief", "/brief/fix", "/bag", "/how-it-works", "/licences", "/prohibited", "/privacy", "/terms", "/sell", "/offer-design", "/sell-designs", "/sign-in", "/sign-up", "/forgot", "/printers/merri-creek-prints", "/designers/noor-haddad"];
@@ -51,4 +51,29 @@ test("the main menu works on a small screen and by keyboard", async ({ open }, i
   await p.page.getByRole("dialog").getByRole("link", { name: "Find a designer" }).click();
   await p.page.waitForURL(/\/designers/);
   await expect(p.page.getByRole("dialog")).toBeHidden();
+});
+
+test("an answer that hands out a visitor id is never one a CDN may keep", async ({ playwright, baseURL }, info) => {
+  test.skip(info.project.name === "phone", "The headers are the same on every screen");
+  // Nobody here has been before, so every page wants to give them an id. The router asks for the same pages in several ways.
+  const first = async (path: string, headers: Record<string, string>) => {
+    const r = await playwright.request.newContext({ baseURL }), got = await r.get(path, { headers, maxRedirects: 0 }), h = got.headers();
+    const said = { status: got.status(), to: h.location, keep: h["cache-control"] ?? "", id: (h["set-cookie"] ?? "").includes("fettle_visitor") };
+    await r.dispose();
+    return said;
+  };
+  const picture = (await rows<{ id: string }>("select image_file_id as id from designs where status = 'published' and image_file_id is not null limit 1"))[0]?.id;
+  const ways: Record<string, string>[] = [{}, { rsc: "1" }, { rsc: "1", "next-router-prefetch": "1" }, { rsc: "1", "next-router-prefetch": "1", "next-router-segment-prefetch": "/_tree" }];
+  const paths = [...PUBLIC, "/sign-in", "/sign-up", "/no/such/page", "/robots.txt", "/sitemap.xml", ...(picture ? [`/api/files/${picture}`, `/_next/image?url=${encodeURIComponent(`/api/files/${picture}`)}&w=640&q=75`] : [])];
+  let ids = 0;
+  for (const headers of ways) await Promise.all(paths.map(async (path) => {
+    let a = await first(path, headers);
+    for (let hops = 0; a.to && hops < 3; hops++) {
+      if (a.id) expect.soft(a.keep, `${path} sends on ${JSON.stringify(headers)}`).toMatch(/no-store/);
+      a = await first(a.to, headers);
+    }
+    if (a.id) ids++;
+    if (a.id) expect.soft(a.keep, `${path} asked with ${JSON.stringify(headers)}`).toMatch(/no-store/);
+  }));
+  expect(ids).toBeGreaterThan(PUBLIC.length);
 });

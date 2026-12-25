@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -8,7 +7,9 @@ import { changeQuote, pay, toggleBag } from "@/app/actions/shop";
 import { count, day, dayRange, money } from "@/lib/format";
 import type { QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, PageHead } from "@/ui/bits";
+import { pictureOf } from "@/ui/design-card";
 import { Form, FormMessage, RemindTick, Submit, TextField } from "@/ui/form";
+import { Tile } from "@/ui/look";
 import { SuburbField, suburbText } from "@/ui/suburb";
 import { plain } from "@/ui/words";
 
@@ -41,24 +42,24 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
   const spread = new Set(posted.flatMap((p) => p.prints).filter((i) => i.destination).map((i) => suburbText(i.destination!))).size > 1;
   const items = ready.reduce((n, i) => n + i.price!.itemsCents, 0), post = ready.reduce((n, i) => n + i.price!.shippingCents, 0);
   const row = (i: QuoteView) => {
-    const pic = i.origin.kind === "design" ? (i.origin.imagePath ?? (i.origin.imageFileId ? `/api/files/${i.origin.imageFileId}` : null)) : null;
+    const pic = i.origin.kind === "design" ? pictureOf(i.origin) : null, gone = i.over === "gone";
     return (
       <li key={i.id} className="grid grid-cols-[5.5rem_1fr] gap-x-5 border-b border-line py-6 last:border-0 sm:grid-cols-[8rem_1fr_auto]" aria-busy={busy === i.id}>
-        <Link href={`/quote/${i.id}`} aria-hidden tabIndex={-1} className="relative grid aspect-square place-items-center overflow-hidden rounded-picture bg-bed text-xs text-ash">{pic ? <Image src={pic} alt="" fill sizes="8rem" className="object-cover" /> : "Your file"}</Link>
+        <Link href={`/quote/${i.id}`} aria-hidden tabIndex={-1} className="self-start"><Tile look={{ src: pic, tint: null, size: i.part?.size ?? null }} /></Link>
         <div className="min-w-0">
           <h2 className="text-lg"><Link href={`/quote/${i.id}`} className="hover:underline">{i.title}</Link></h2>
           <p className="mt-1 text-sm">{plain(i.materials.find((m) => m.id === i.materialId)?.name ?? "")}{i.colour && `, ${i.colour.toLowerCase()}`}</p>
-          {i.status !== "priced" && <p className="mt-1 text-sm font-bold">{["analysing", "slicing"].includes(i.status) ? "Working out the price" : "Needs your attention before you can order it"}</p>}
-          {i.expired && <p className="mt-1 text-sm font-bold">This price has expired. Open it to get a new one.</p>}
+          {!gone && i.status !== "priced" && <p className="mt-1 text-sm font-bold">{["analysing", "slicing"].includes(i.status) ? "Working out the price" : "Needs your attention before you can order it"}</p>}
+          {i.over && <p className="mt-1 text-sm font-bold">{gone ? "This design is no longer listed, so it cannot be ordered." : "This price has expired. Open it to get a new one."}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
-            <label className="flex items-center gap-2">Quantity
+            {!gone && <><label className="flex items-center gap-2">Quantity
               <select className="input input-sm w-20" value={i.quantity} disabled={!!busy} onChange={(e) => act(i.id, () => changeQuote(i.id, { quantity: Number(e.target.value) }))}>{[...new Set([1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 50, i.quantity])].sort((a, b) => a - b).map((n) => <option key={n}>{n}</option>)}</select>
             </label>
-            <Link href={`/quote/${i.id}`} className="link">Change options</Link>
+            <Link href={`/quote/${i.id}`} className="link">Change options</Link></>}
             <button type="button" className="link" disabled={!!busy} onClick={() => act(i.id, () => toggleBag(i.id, false))}>Remove<span className="sr-only"> {i.title}</span></button>
           </div>
         </div>
-        <div className="figures col-start-2 mt-2 sm:col-start-3 sm:mt-0 sm:text-right">{i.price && !i.expired && <b className="text-lg">{money(i.price.itemsCents)}</b>}</div>
+        <div className="figures col-start-2 mt-2 sm:col-start-3 sm:mt-0 sm:text-right">{i.price && !i.over && <b className="text-lg">{money(i.price.itemsCents)}</b>}</div>
       </li>
     );
   };

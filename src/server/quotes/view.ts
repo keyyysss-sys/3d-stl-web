@@ -1,6 +1,7 @@
 import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
+import { openToAll, whileListed } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { anySize, findPrinters, materialAvailability, type Candidate } from "../matching/query";
 import { hasNoUnits, UNITS, type Unit } from "../mesh/resize";
@@ -19,12 +20,12 @@ export type CustomerPrice = Omit<PriceBreakdown, "platformFeeCents" | "earningsC
 export const forCustomer = ({ platformFeeCents: _f, earningsCents: _e, ...price }: PriceBreakdown): CustomerPrice => price;
 
 export type QuoteView = {
-  id: string; status: Quote["status"]; basis: Quote["basis"]; title: string; problem: string | null; expired: boolean; expiresAt: string; inBag: boolean; orderCode: string | null;
+  id: string; status: Quote["status"]; basis: Quote["basis"]; title: string; problem: string | null; /** Why nobody can order it at this price any more: its design was taken down, or the price ran out. */ over: "gone" | "expired" | null; expiresAt: string; inBag: boolean; orderCode: string | null;
   quantity: number; materialId: string; colour: string | null; quality: Quote["quality"]; strength: Quote["strength"]; supports: boolean; delivery: Quote["delivery"]; shippingId: string | null; pinned: boolean;
   destination: { suburb: string; state: string; postcode: string } | null;
   price: CustomerPrice | null; timing: Timing | null;
-  part: { size: [number, number, number]; volumeCm3: number; meshId: string | null; issues: { code: string; severity: string; message: string }[]; pieces: number; /** How we read a file that does not state its unit. Null when it does, or when the size is already settled. */ unit: Unit | null } | null;
-  origin: { kind: "upload" } | { kind: "design"; slug: string; imagePath: string | null; imageFileId: string | null; shownColour: string | null; creator: string; licence: string } | { kind: "project"; code: string };
+  part: { size: [number, number, number]; volumeCm3: number; /** Null when they may not open the file, as with a design whose creator does not share it. */ meshId: string | null; issues: { code: string; severity: string; message: string }[]; pieces: number; /** How we read a file that does not state its unit. Null when it does, or when the size is already settled. */ unit: Unit | null } | null;
+  origin: { kind: "upload" } | { kind: "design"; /** Null once the listing is gone. */ slug: string | null; imagePath: string | null; imageFileId: string | null; shownColour: string | null; creator: string; licence: string } | { kind: "project"; code: string };
   printer: PrinterCard | null; others: PrinterCard[]; deliveries: DeliveryChoice[];
   materials: { id: string; name: string; goodFor: string; watchOut: string; makers: number; why: string | null }[];
   colours: { name: string; hex: string }[];
@@ -51,7 +52,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   const [[a], [file], design, project, materials, slicer, hand, order] = await Promise.all([
     db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId)),
     db.select({ scale: schema.files.scale, source: sql<string | null>`(select o.filename from files o where o.id = ${schema.files.resizedFrom})` }).from(schema.files).where(eq(schema.files.id, q.modelFileId)),
-    q.designId ? db.select({ slug: schema.designs.slug, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, shownColour: schema.designs.shownColour, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
+    q.designId ? db.select({ slug: whileListed(schema.designs.slug), imagePath: schema.designs.imagePath, imageFileId: whileListed(schema.designs.imageFileId), shownColour: schema.designs.shownColour, creator: schema.designs.creatorName, licence: schema.licences.name }).from(schema.designs).innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(eq(schema.designs.id, q.designId)) : [],
     q.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, q.projectId)) : [],
     db.select().from(schema.materials).orderBy(schema.materials.position),
     q.sliceId ? slicerFacts(q.sliceId) : null,
@@ -61,7 +62,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   ]);
   const ready = a?.status === "ready", size = ready ? sizeOf(a) : null, dest = destOf(q);
   const need = size && { size, materialId: q.materialId, autoOrient: q.autoOrient };
-  const open = need && !["ordered", "expired"].includes(q.status);
+  const gone = design[0]?.slug === null, open = need && !gone && !["ordered", "expired"].includes(q.status);
   // Once people are pricing it, the slicer has already said it cannot, so there are no other printers to compare.
   const manual = q.basis === "manual", asking = q.status === "needs_manual" || q.status === "manual_requested";
   const wrongWay = open && asking && q.problem !== null && [PROBLEMS.noShipping, PROBLEMS.noCollection].some((p) => p === q.problem);
@@ -94,11 +95,11 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   const [alt] = wrongWay ? await findPrinters({ need: need!, from: dest, excludeUserId: q.userId, method: other, limit: 1 }) : [];
   const [left] = hand.length ? await db.select({ email: schema.waitlist.email }).from(schema.waitlist).where(eq(schema.waitlist.quoteId, q.id)).orderBy(desc(schema.waitlist.createdAt)).limit(1) : [];
   return {
-    id: q.id, status: q.status, basis: q.basis, title: q.title, problem: q.problem, expired: q.expiresAt < new Date(), expiresAt: q.expiresAt.toISOString(), inBag: !!q.baggedAt, orderCode: order[0]?.code ?? null,
+    id: q.id, status: q.status, basis: q.basis, title: q.title, problem: q.problem, over: gone ? "gone" : q.expiresAt < new Date() ? "expired" : null, expiresAt: q.expiresAt.toISOString(), inBag: !!q.baggedAt, orderCode: order[0]?.code ?? null,
     quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery, shippingId: q.shippingRateId, pinned: q.printerPinned,
     destination: dest && { suburb: dest.suburb, state: dest.state, postcode: dest.postcode },
     price: q.price && forCustomer(q.price), timing: q.timing,
-    part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: a.meshFileId, issues: a.issues.map(({ code, severity, message }) => ({ code, severity, message })), pieces: a.shells ?? 1, unit: q.designId || q.projectId || !hasNoUnits(a.format) || /\.(3mf|step|stp)$/i.test(file.source ?? "") ? null : ((Object.keys(UNITS) as Unit[]).find((u) => Math.abs(UNITS[u] - (file.scale ?? 1)) < 1e-6) ?? null) } : null,
+    part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: q.designId && !(a.meshFileId && (await openToAll(a.meshFileId))) ? null : a.meshFileId, issues: a.issues.map(({ code, severity, message }) => ({ code, severity, message })), pieces: a.shells ?? 1, unit: q.designId || q.projectId || !hasNoUnits(a.format) || /\.(3mf|step|stp)$/i.test(file.source ?? "") ? null : ((Object.keys(UNITS) as Unit[]).find((u) => Math.abs(UNITS[u] - (file.scale ?? 1)) < 1e-6) ?? null) } : null,
     origin: design[0] ? { kind: "design", ...design[0] } : project[0] ? { kind: "project", code: project[0].code } : { kind: "upload" },
     printer: mine, others: rest, deliveries, colours,
     materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: able.get(m.id)?.count ?? 0, why: able.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),

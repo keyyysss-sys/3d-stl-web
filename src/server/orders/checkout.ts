@@ -10,7 +10,7 @@ import type { Viewer } from "../files/service";
 import { suburbPoint } from "../geo";
 import { payments, type Line } from "../payments/driver";
 import { intoParcels } from "../quotes/parcels";
-import { getQuote, refreshQuote, type Quote } from "../quotes/service";
+import { getQuote, mustBeListed, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
 import { hashToken, move, O, orderToken, site, type Order } from "./core";
 import { add } from "./parcel";
@@ -90,6 +90,7 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
   const quotes: Quote[] = [];
   for (const q of before) {
     if (q.status === "ordered") throw new Refused(`${q.title} has already been ordered.`, 409);
+    await mustBeListed(q);
     if (q.expiresAt < new Date()) throw new Refused(`The price for ${q.title} has expired. Open it to get a new one.`, 409);
     if (q.basis === "manual") {
       // The maker worked out the postage for one suburb, so the price is only good there.

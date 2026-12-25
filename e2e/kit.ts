@@ -39,25 +39,35 @@ export function person(page: Page) {
       await page.waitForURL(several ? /\/checkout\/done/ : /\/(orders|requests)\//);
     },
     async sees(what: Name) { await expect(me.heading(what)).toBeVisible(); },
+    /** What this person's own browser shows for an address, which may be something it kept from earlier. */
+    gets: (path: string) => page.evaluate((u) => fetch(u).then((r) => r.status), path),
+    /** What the site answers them now. */
+    isSent: async (path: string) => (await page.request.get(path)).status(),
   };
   return me;
 }
 export type Person = ReturnType<typeof person>;
 
 let address = 0;
+/** Whether an address is the picture of a design that has been taken down since. Another test may do that while a page is open. */
+async function takenDown(url: string): Promise<boolean> {
+  const id = /\/api\/files\/([0-9a-f-]{36})/.exec(decodeURIComponent(url))?.[1];
+  return !!id && (await rows("select 1 from designs where image_file_id = $1 and status = 'hidden'", [id])).length > 0;
+}
+
 type Fixtures = { open: (who: string, opts?: { expect404?: boolean }) => Promise<Person> };
 
 export const test = base.extend<Fixtures>({
   /** Opens a separate browser for each person, and fails the test if any page complained in the console. */
   open: async ({ browser }, give, info) => {
-    const said: string[] = [], contexts: { close(): Promise<void> }[] = [];
+    const said: { what: string; url: string }[] = [], contexts: { close(): Promise<void> }[] = [];
     await give(async (who, opts = {}) => {
       // Everyone comes from their own address, as they would in life. The site limits sign-ins and sign-ups per address.
       const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": `10.${info.parallelIndex}.${info.workerIndex % 250}.${++address % 250}` } });
       contexts.push(context);
       const page = await context.newPage();
-      const note = (s: string) => { if (!/GPU stall|swiftshader|GroupMarkerNotSet/i.test(s) && !(opts.expect404 && /status of 404/.test(s))) said.push(`${who} at ${new URL(page.url()).pathname}: ${s.slice(0, 400)}`); };
-      page.on("console", (m) => ["error", "warning"].includes(m.type()) && note(m.text()));
+      const note = (s: string, url = "") => { if (!/GPU stall|swiftshader|GroupMarkerNotSet/i.test(s) && !(opts.expect404 && /status of 404/.test(s))) said.push({ what: `${who} at ${new URL(page.url()).pathname}: ${s.slice(0, 400)} ${url}`, url }); };
+      page.on("console", (m) => ["error", "warning"].includes(m.type()) && note(m.text(), m.location().url));
       page.on("pageerror", (e) => note(`uncaught ${String(e)}`));
       page.on("dialog", (d) => void d.accept());
       return person(page);
@@ -66,7 +76,9 @@ export const test = base.extend<Fixtures>({
       if (info.status !== info.expectedStatus) for (const p of (c as unknown as { pages(): Page[] }).pages()) await p.screenshot({ path: info.outputPath(`person-${i + 1}.png`), fullPage: true }).catch(() => {});
       await c.close();
     }
-    expect(said, "nothing complained in the browser console").toEqual([]);
+    const real = [];
+    for (const s of said) if (!(/status of 404/.test(s.what) && (await takenDown(s.url)))) real.push(s.what);
+    expect(real, "nothing complained in the browser console").toEqual([]);
   },
 });
 
@@ -105,6 +117,16 @@ export async function emailedLink(to: string, about: RegExp): Promise<string> {
 export async function wellMade(page: Page, label: string) {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect.soft(over, `${label} is wider than the screen`).toBeLessThanOrEqual(0);
+  // Every picture has to arrive, also the ones nobody has scrolled to yet.
+  const missing = await page.evaluate(async () => {
+    const shown = [...document.images].filter((i) => i.getClientRects().length);
+    for (const i of shown) i.loading = "eager";
+    await Promise.all(shown.map((i) => i.decode().catch(() => null)));
+    return shown.filter((i) => !i.naturalWidth).map((i) => i.currentSrc || i.src);
+  });
+  const lost = [];
+  for (const url of missing) if (!(await takenDown(url))) lost.push(url);
+  expect.soft(lost, `${label} has pictures that do not load`).toEqual([]);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect.soft(violations.map((v) => `${v.id}: ${v.nodes.slice(0, 4).map((n) => n.target.join(" ")).join(" , ")}`), `${label} has accessibility problems`).toEqual([]);
 }

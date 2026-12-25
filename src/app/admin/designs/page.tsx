@@ -11,7 +11,7 @@ import { Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { one } from "@/ui/searched";
 import { Act } from "../act";
-import { Actions, Find, None, pageOf, Pages, Title, viewOf, Views } from "../parts";
+import { Actions, Find, None, pageOf, Pages, stillGoing, Title, viewOf, Views } from "../parts";
 
 export const metadata: Metadata = { title: "Designs" };
 export default function Page(p: PageProps<"/admin/designs">) {
@@ -86,11 +86,12 @@ function Design({ d, view, price }: { d: DesignRow; view: DesignViewName; price?
           {d.status === "published" && <Fact k="Price">{price ? `from ${money(price.cents)}, ${count(price.makers, "maker")}` : <b>None to show. Nobody taking orders can print it as listed, or it is still being worked out.</b>}</Fact>}
           {d.printed > 0 && <Fact k="Printed">{count(d.printed, "time")}</Fact>}
         </dl>
+        {d.status === "hidden" && d.unposted > 0 && <p className="mt-2 max-w-prose"><b>{stillGoing(d.unposted)}</b> <Link className="link" href={`/admin/orders?q=${encodeURIComponent(d.title)}`}>See {d.unposted === 1 ? "it" : "them"}</Link></p>}
         {d.issues?.map((i) => <p key={i.code} className={cx("mt-2 max-w-prose", (i.severity === "blocking" || i.code === "tiny") ? "font-bold text-stop" : "text-ash")}>{i.message}</p>)}
         <Actions>
           {d.status !== "published" && (listable ? <Act action={decideDesign} send={{ id: d.id, decision: "approve" }} label={view === "hidden" ? "List it again" : "List it"} busy="Listing" /> : <span className="text-ash">{!d.sold ? "It cannot be listed under this licence." : !ready ? "It can be listed once its file has been read." : !src ? "It needs a picture first." : canResize ? "Change the size, or turn it down." : "It cannot be listed like this."}</span>)}
           {canResize && <Act action={resizeDesign} send={{ id: d.id }} label="Change its size" busy="Copying" look={wrong.length ? "plain" : "quiet"} fields={[{ kind: "number", name: "longest", label: "Longest side", unit: "mm", value: longest < 20 ? 80 : longest > 200 ? 200 : Math.round(longest), hint: "Every side changes by the same amount. 200 mm fits every printer on the site. The listing will say we changed the size." }]} yes="Change size" />}
-          {d.status !== "hidden" && <Act action={decideDesign} send={{ id: d.id, decision: "return" }} label={d.status === "published" ? "Take it down" : "Turn it down"} busy="Saving" look="quiet" fields={[{ kind: "note", name: "note", label: "Why?", hint: d.creatorId ? "The person who listed it sees this." : "Only staff see this." }]} />}
+          {d.status !== "hidden" && <Act action={decideDesign} send={{ id: d.id, decision: "return" }} label={d.status === "published" ? "Take it down" : "Turn it down"} busy="Saving" look="quiet" fields={[{ kind: "note", name: "note", label: "Why?", hint: `${d.creatorId ? "The person who listed it sees this." : "Only staff see this."}${stillGoing(d.unposted)}` }]} />}
           {d.status === "published" && <Act action={feature} send={{ id: d.id }} label={d.rank === null ? "Put it on the homepage" : "Move it"} busy="Saving" look="quiet" fields={[{ kind: "number", name: "rank", label: "Position", value: d.rank, hint: "1 is the large one." }]} yes="Save position" />}
           {d.status === "published" && d.rank !== null && <Act action={feature} send={{ id: d.id, rank: "" }} label="Take it off the homepage" busy="Saving" look="quiet" />}
         </Actions>

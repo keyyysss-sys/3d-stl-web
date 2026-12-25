@@ -24,7 +24,7 @@ async function Contents({ params, searchParams }: Props) {
       <div className="flex flex-wrap items-center gap-6">{u.reminders && <StopReminders id={id} link={key} look="go" />}{!u.paid && u.prints.length > 0 && <Link href={`/unfinished/${id}/${key}`} className="link">Carry on ordering instead</Link>}</div>
     </>
   );
-  if (u.paid || !u.prints.length) return <PageHead title="Nothing left to finish">You have ordered {u.prints.length > 1 ? "these" : "this"} already. The email about your order has a link to it.</PageHead>;
+  if (u.paid || !u.prints.length) return <PageHead title="Nothing left to finish">{u.paid ? <>You have ordered {u.prints.length > 1 ? "these" : "this"} already. The email about your order has a link to it.</> : <>What was in it has been ordered since, or is no longer listed. <Link href="/designs" className="link">Explore designs</Link></>}</PageHead>;
   return (
     <>
       <PageHead title="You did not finish ordering">You started on {when(u.startedAt)}. Nothing was charged.</PageHead>

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { askMakers, changeQuote, pay, takeHandQuote, toggleBag, type Change } from "@/app/actions/shop";
@@ -8,6 +9,7 @@ import { cx } from "@/lib/cx";
 import { count, dayLong, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
+import { pictureOf } from "@/ui/design-card";
 import { Form, FormMessage, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
 import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
@@ -89,7 +91,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
   const ready = view.status === "priced" && !!view.price;
   const goods = view.materials.filter((m) => m.makers > 0 || m.id === view.materialId);
   const missing = view.materials.filter((m) => !goods.includes(m));
-  const shown = view.origin.kind === "design" ? view.origin.shownColour : null;
+  const shown = view.origin.kind === "design" ? view.origin.shownColour : null, picture = view.origin.kind === "design" ? pictureOf(view.origin) : null;
   const name = view.title.replace(/\.(stl|3mf|obj|step|stp)$/i, "");
 
   return (
@@ -99,18 +101,23 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
           <h1 className="text-2xl break-words">{name}</h1>
           <p className="figures mt-1.5 text-sm text-ash">
             {view.part ? <>{size(...view.part.size)}{view.part.pieces > 1 && `, ${view.part.pieces} pieces`}</> : view.status === "analysing" ? "Measuring your part" : "Not measured"}
-            {view.origin.kind === "design" && <>. Design by {view.origin.creator}, <Link className="link" href={`/designs/${view.origin.slug}`}>see the listing</Link></>}
+            {view.origin.kind === "design" && <>. Design by {view.origin.creator}{view.origin.slug && <>, <Link className="link" href={`/designs/${view.origin.slug}`}>see the listing</Link></>}</>}
             {view.origin.kind === "project" && <>. From your design project <Link className="link" href={`/requests/${view.origin.code}`}>{view.origin.code}</Link></>}
           </p>
-          {(view.part || view.status === "analysing") && <Viewer className="mt-4 aspect-[4/3] rounded-picture sm:aspect-[16/10]" meshId={view.part?.meshId ?? null} size={view.part?.size ?? [1, 1, 1]} bed={view.printer?.usable ?? null} colour={hex} slicing={view.status === "slicing"} label={`3D view of ${name}. Drag or use the arrow keys to turn it.`} />}
+          {!view.part?.meshId && view.status !== "analysing" ? picture && (
+            <figure className="mt-4">
+              <div className="relative aspect-[4/3] overflow-hidden rounded-picture bg-bed sm:aspect-[16/10]"><Image src={picture} alt={name} fill priority sizes="(min-width: 66rem) 60vw, 100vw" className="object-cover" /></div>
+              <figcaption className="mt-2 text-sm text-ash">Their own picture. They let us print this design but do not share the 3D file.</figcaption>
+            </figure>
+          ) : <Viewer className="mt-4 aspect-[4/3] rounded-picture sm:aspect-[16/10]" meshId={view.part?.meshId ?? null} size={view.part?.size ?? [1, 1, 1]} bed={view.printer?.usable ?? null} colour={hex} slicing={view.status === "slicing"} label={`3D view of ${name}. Drag or use the arrow keys to turn it.`} />}
           {wanted && ready && view.printer && view.printer.makerSlug !== wanted.slug && !view.pinned && <Notice className="mt-3">{wanted.name} cannot make this one, because of its size, the material or the delivery. We chose the nearest maker who can.</Notice>}
-          {view.part?.unit && !view.expired && view.status !== "ordered" && <Units part={view.part} unit={view.part.unit} change={change} />}
-          {view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand ? "problem" : "note"}>{i.message}</Notice>)}
+          {view.part?.unit && !view.over && view.status !== "ordered" && <Units part={view.part} unit={view.part.unit} change={change} />}
+          {!view.over && view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
         <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }} /></div></div>
         <div className="min-w-0 lg:col-start-1">
-          {!view.expired && view.part && (
+          {!view.over && view.part && (
             <div className="mt-2 grid gap-10">
               {byHand && <Notice title="Priced by a person">{view.hand.length ? "The price is for exactly what is set here." : "Makers are looking at exactly what is set here."} If you change anything except the colour, they have to be asked again.</Notice>}
               <Group title="Material">
@@ -238,7 +245,9 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
   ] : [];
   return (
     <div className="sign sign-flush px-5 py-6 sm:px-6">
-      {view.expired ? (
+      {view.over === "gone" ? (
+        <div><h2 className="text-xl">No longer listed</h2><p className="mt-2 mb-5 text-sm text-ash">This design has been taken down, either by the person who made it or by us, so we cannot print it any more.</p><Link href="/designs" className="btn btn-go w-full">Explore other designs</Link></div>
+      ) : view.over ? (
         <div><h2 className="text-xl">This price has run out</h2><p className="mt-2 mb-5 text-sm text-ash">Prices are held for 14 days. Material costs and queues change after that.</p><button type="button" className="btn btn-go w-full" onClick={() => change({})}>Get today’s price</button></div>
       ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, who, emails, place, busy, change, look }} /> : (
         <>

@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { needsFilesOn, tokenMatches } from "../orders/core";
+import { openToAll } from "./listed";
 import { getFile, ownsFile, type FileRow, type Viewer } from "./service";
 
 type Reader = Viewer & { orderKeys?: Record<string, string> };
@@ -16,7 +17,7 @@ export async function readableFile(viewer: Reader, id: string): Promise<FileRow 
 }
 
 async function canRead(viewer: Reader, file: FileRow): Promise<boolean> {
-  if (file.isPublic || viewer.staff || ownsFile(file, viewer)) return true;
+  if (viewer.staff || ownsFile(file, viewer) || (await openToAll(file.id))) return true;
 
   // A normalised mesh is as private as the upload it was made from.
   const { rows: [origin] } = await db.execute<{ file_id: string }>(sql`select file_id from model_analyses where mesh_file_id = ${file.id} and file_id <> ${file.id}`);
@@ -24,9 +25,6 @@ async function canRead(viewer: Reader, file: FileRow): Promise<boolean> {
     const source = await getFile(origin.file_id);
     if (source && (await canRead(viewer, source))) return true;
   }
-
-  const { rows: [open] } = await db.execute(sql`select 1 from designs d join licences l on l.id = d.licence_id where d.model_file_id = ${file.id} and d.status = 'published' and l.id <> 'authorised'`);
-  if (open) return true;
 
   const u = viewer.userId;
   if (u) {

@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { decideRefund, payAgain, refund, refundedByHand, resendRefund } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
-import { money } from "@/lib/format";
+import { count, money } from "@/lib/format";
 import type { OrderStatus } from "@/server/orders/state";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Status, type Tone } from "@/ui/bits";
@@ -94,3 +94,6 @@ export function OwedRefund({ id, cents }: { id: string; cents: number }) {
 }
 
 export const TryNow = ({ orderId }: { orderId: string }) => <Act action={payAgain} send={{ id: orderId }} label="Try again now" busy="Trying" />;
+
+/** What to know about a design that is or will be taken down: orders that were already paid for carry on. */
+export const stillGoing = (n: number) => (n ? ` ${count(n, "paid order")} for it ${n === 1 ? "is" : "are"} still to be posted, and ${n === 1 ? "carries on unless it is" : "carry on unless they are"} refunded.` : "");

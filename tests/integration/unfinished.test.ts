@@ -130,7 +130,7 @@ describe("orders people start and do not finish", () => {
     const [id, key] = await link();
     await db.update(schema.quotes).set({ status: "ordered" }).where(eq(schema.quotes.id, q.id));
     expect((await unfinished(id, key)).prints).toHaveLength(0);
-    await expect(pickUp(visitor(), id, key, null)).rejects.toThrow(/ordered these already/);
+    await expect(pickUp(visitor(), id, key, null)).rejects.toThrow(/has been ordered since/);
   });
 });
 

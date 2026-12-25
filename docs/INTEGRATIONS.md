@@ -86,7 +86,7 @@ Emails written while Resend was off are kept as "held". Staff can send them one 
 
 `STORAGE_DRIVER=local` keeps files in a folder. It is fine for one machine, as long as the site and the worker share the folder and you back it up.
 
-`STORAGE_DRIVER=s3` works with anything that speaks S3: AWS, Cloudflare R2, Supabase Storage. People's browsers send files straight to the bucket with an address that is good for one file for an hour.
+`STORAGE_DRIVER=s3` works with anything that speaks S3: AWS, Cloudflare R2, Supabase Storage. People's browsers send files straight to the bucket with an address that is good for one file for an hour. They arrive under `incoming/`, and the site moves each one as soon as it has checked it.
 
 1. Make a **private** bucket, in Sydney if you can (`ap-southeast-2`).
 2. Make a key that can read, write and delete in that bucket only. Fill in the `S3_…` settings. The endpoint looks like one of these:
@@ -103,9 +103,10 @@ Emails written while Resend was off are kept as "held". Staff can send them one 
    [{ "AllowedOrigins": ["https://YOUR.DOMAIN"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
    ```
 
-4. Upload a file on the site. If it stops at "The upload was interrupted", the CORS rule is the usual reason.
+4. Add a lifecycle rule that deletes everything under `incoming/` after one day. The site clears up after itself, but not after somebody who closes the page halfway: those stay for 60 days otherwise.
+5. Upload a file on the site. If it stops at "The upload was interrupted", the CORS rule is the usual reason.
 
-**Not tested:** a real bucket. The signing follows the S3 standard through a small library.
+**Not tested:** a real bucket. The tests send files to a stand-in that refuses anything unsigned. The signing follows the S3 standard through a small library.
 
 ## Australia Post
 

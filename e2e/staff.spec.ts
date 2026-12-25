@@ -1,4 +1,4 @@
-import { box, codeIn, expect, rows, test } from "./kit";
+import { box, cast, codeIn, expect, rows, test, wellMade } from "./kit";
 
 const STAFF_PAGES = ["/admin", "/admin/checks", "/admin/orders", "/admin/money", "/admin/designs", "/admin/reports", "/admin/people", "/admin/system"];
 
@@ -20,8 +20,8 @@ test("M: staff pages do not exist for anyone else", async ({ open }) => {
   }
 });
 
-test("M: a listed design is checked by staff, put on the homepage, reported, and taken down", async ({ open }, info) => {
-  const title = `Desk peg, ${info.project.name}`, m = await open("creator");
+test("M: a design is checked by staff, listed, priced, reported, and taken down with everything that hangs off it", async ({ open }, info) => {
+  const title = `Desk peg, ${info.project.name}`, m = await open("creator"), { near } = cast(info.project.name);
   await m.signIn("customer@fettle.test", "/sell-designs#list");
   await m.page.locator('input[type="file"]').first().setInputFiles(box("desk peg.stl", 24 + Math.random() * 3, 18 + Math.random() * 3, 30 + Math.random() * 3));
   await expect(m.text("desk peg.stl")).toBeVisible();
@@ -33,10 +33,15 @@ test("M: a listed design is checked by staff, put on the homepage, reported, and
   await m.button("Send for checking").click();
   await m.page.waitForURL((u) => u.pathname === "/account/designs");
   await m.sees(title);
+  // Until it is listed, only the person who sent it can see its picture.
+  const own = m.page.getByRole("listitem").filter({ visible: true }).filter({ hasText: title }).locator("img");
+  await expect.poll(() => own.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  const file = (await own.getAttribute("src"))!, small = `/_next/image?url=${encodeURIComponent(file)}&w=640&q=75`;
 
-  const c = await open("customer");
+  const c = await open("customer", { expect404: true });
   await c.goto(`/designs?q=${encodeURIComponent(title)}`);
   await expect(c.page.getByRole("link", { name: title })).toHaveCount(0);
+  expect([await m.isSent(file), await c.isSent(file), await c.isSent(small)]).toEqual([200, 404, 404]);
 
   const s = await open("staff");
   await s.signIn("support@fettle.test", "/admin/designs");
@@ -48,6 +53,21 @@ test("M: a listed design is checked by staff, put on the homepage, reported, and
   await c.goto("/designs?in=desk");
   await c.link(title).click();
   await c.sees(title);
+  expect([await c.isSent(file), await c.isSent(small)]).toEqual([200, 200]);
+
+  // Somebody gets a price and keeps it for later. Its creator does not share the 3D file, so the page shows the picture.
+  const listing = c.page.url();
+  await c.button("Print this design").click();
+  await c.page.waitForURL(/\/quote\//);
+  await c.suburb(/Where is it going/, near.suburb);
+  await expect(c.button("Order this print")).toBeEnabled({ timeout: 90_000 });
+  await expect(c.text(/do not share the 3D file/)).toBeVisible();
+  await expect.poll(() => c.page.getByRole("img", { name: title }).filter({ visible: true }).evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  const price = c.page.url();
+  await c.button(/^Add to bag/).click();
+  await expect(c.text("In your bag.")).toBeVisible();
+
+  await c.goto(listing);
   await c.text("Report this design").click();
   await c.field("What is wrong with it?").fill("I drew this one and never put it here.");
   await c.button("Send report").click();
@@ -60,6 +80,17 @@ test("M: a listed design is checked by staff, put on the homepage, reported, and
   await report.getByRole("button", { name: "Take the design down" }).click();
   await expect(s.page.getByRole("listitem").filter({ visible: true }).filter({ hasText: title }).getByRole("button", { name: "Take the design down" })).toHaveCount(0);
   await expect.poll(async () => { const r = await c.page.request.get(`/designs?in=desk`); return (await r.text()).includes(title); }, { timeout: 30_000 }).toBe(false);
+
+  // Its pictures go with it, also from the resizer's own copies, and the price in the bag no longer buys anything.
+  expect([await c.isSent(file), await c.isSent(small), await m.isSent(file)]).toEqual([404, 404, 200]);
+  await c.goto("/bag");
+  await expect(c.text("This design is no longer listed, so it cannot be ordered.")).toBeVisible();
+  await expect(c.button(/^Pay/)).toHaveCount(0);
+  await wellMade(c.page, "a bag with a design that is gone");
+  await c.goto(price);
+  await c.sees("No longer listed");
+  await expect(c.button("Order this print")).toHaveCount(0);
+  await wellMade(c.page, "the price of a design that is gone");
 });
 
 test("M: support can read an order but only an administrator can refund it", async ({ open }, info) => {

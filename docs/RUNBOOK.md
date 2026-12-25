@@ -66,6 +66,7 @@ To go back, start the images from before. That works as long as the new version'
 - **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`). Each server remembers lists of designs and makers for a few minutes, so a change can show on one before another.
 - **More slicing:** add workers. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time.
 - **Database connections:** each site server and each worker uses up to ten.
+- **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
 
 None of this has been load-tested.
 
@@ -125,6 +126,15 @@ Point an uptime checker at the first. Compose does not open the worker's port to
 | Uploads stop with "interrupted" | The bucket does not allow browsers to send files | Its CORS rule, in [INTEGRATIONS.md](INTEGRATIONS.md#file-storage) |
 
 Refund from the order's staff page, never from Stripe. That way the maker's share comes back too.
+
+## Taking something down
+
+**A design.** Take it down under **Designs**, or from the report. Its files close and nobody can order it, not even with a price they already have. Two things are left for you:
+
+- **Orders that were already paid for carry on.** Before you confirm, the site says how many are still to be posted. Under **Designs → Not listed** there is a link to them. If they must not be printed, refund each one from its page.
+- **Copies.** A browser may show a picture it already has for up to an hour. If you use a CDN, clear the address there. A maker who downloaded the file to print it still has it, so write to them.
+
+**A maker or a designer.** Suspend them under **People**. Their page and pictures disappear, and jobs a maker has not answered yet go to somebody else. What they have already taken on they still finish. If they should not, settle each order from its page.
 
 ## When someone asks about their data
 

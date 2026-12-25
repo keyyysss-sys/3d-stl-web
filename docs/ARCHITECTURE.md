@@ -51,7 +51,7 @@ tests, e2e         see Testing
 
 ### A file becomes a price
 
-1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived.
+1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived and moves it to a place no address was ever given out for. The address for sending works for an hour, so without that a small part could be priced and then swapped for a big one.
 2. `model.analyse` reads the file in a **separate process** with memory and time limits, because parsers meet hostile files. It records size, volume, gaps and pieces, and saves a clean copy.
 3. The quote picks the nearest printer that `canPrint` the part, then asks for a slicer run on **that printer's** machine, process and filament profiles.
 4. `slice.run` starts OrcaSlicer with no window, no secrets in its environment and a time limit. We read print time and grams from its output. If either is missing, the run failed. Nothing is ever estimated in its place.
@@ -129,9 +129,12 @@ Each of these has tests.
 3. **Money is whole cents.** No floating point, and every rounding happens once.
 4. **A maker's street address never leaves the server** except to a customer who is collecting an accepted, paid order. Everyone else gets a point moved 300 to 700 metres in a fixed direction, and the suburb. The direction is keyed to a secret, so it cannot be undone by averaging.
 5. **A customer's name and address** reach a maker only after they accept, and only while they need it. **Their files** open with the offer and close when the job ends or moves on. They open again while a reported problem is being settled. `needsFiles` in `src/server/orders/core.ts` decides, and the privacy page promises it.
-6. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
-7. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
-8. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
+6. **A listing decides about everything that hangs off it.** The picture and 3D file of a listed design are open to everybody, and so are the pictures of designers we list. No file is marked as public: `src/server/files/listed.ts` asks the listing every time. So taking a design down closes its files, stops anybody from ordering it at a price they already have, and takes its picture off old orders.
+7. **Closed means closed for browsers too.** Private files are sent with `private, no-cache`, so a browser that still has one must ask again before it shows it. Public pictures may be kept for an hour. The image resizer cannot drop its own copies, so `src/proxy.ts` asks the same question before it answers.
+8. **An answer that hands out a visitor id says `no-store`.** The id is the key to a person's uploads and bag. A CDN that kept such a page would give everybody the same one.
+9. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
+10. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
+11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
 
 ## Things that look odd but are on purpose
 

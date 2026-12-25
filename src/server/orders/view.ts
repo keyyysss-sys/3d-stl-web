@@ -2,6 +2,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { ALIKE, apart } from "../../lib/colour";
 import { db, schema } from "../db";
+import { openToAll, whileListed } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { forCustomer } from "../quotes/view";
 import { getOrderFor, liveAssignment, O, refundsOf, type Order } from "./core";
@@ -19,7 +20,7 @@ export async function orderView(viewer: Reader, code: string) {
     liveAssignment(db, o.id),
     o.makerId ? db.select().from(schema.makers).where(eq(schema.makers.id, o.makerId)) : [],
     o.printerId ? db.select({ name: schema.printerModels.model, brand: schema.printerModels.manufacturer }).from(schema.printers).innerJoin(schema.printerModels, eq(schema.printerModels.id, schema.printers.modelId)).where(eq(schema.printers.id, o.printerId)) : [],
-    o.quoteId ? db.select({ q: schema.quotes, material: schema.materials.name, imagePath: schema.designs.imagePath, imageFileId: schema.designs.imageFileId, tint: schema.designs.tint, slug: schema.designs.slug, shown: schema.designs.shownColour }).from(schema.quotes).innerJoin(schema.materials, eq(schema.materials.id, schema.quotes.materialId)).leftJoin(schema.designs, eq(schema.designs.id, schema.quotes.designId)).where(eq(schema.quotes.id, o.quoteId)) : [],
+    o.quoteId ? db.select({ q: schema.quotes, material: schema.materials.name, imagePath: schema.designs.imagePath, imageFileId: whileListed(schema.designs.imageFileId), tint: schema.designs.tint, slug: whileListed(schema.designs.slug), shown: schema.designs.shownColour }).from(schema.quotes).innerJoin(schema.materials, eq(schema.materials.id, schema.quotes.materialId)).leftJoin(schema.designs, eq(schema.designs.id, schema.quotes.designId)).where(eq(schema.quotes.id, o.quoteId)) : [],
     db.select().from(schema.reviews).where(eq(schema.reviews.orderId, o.id)),
     refundsOf(db, o.id),
     db.select().from(schema.payments).where(eq(schema.payments.checkoutId, o.checkoutId)).orderBy(desc(schema.payments.createdAt)).limit(1),
@@ -43,7 +44,7 @@ export async function orderView(viewer: Reader, code: string) {
     printer: printer ? `${printer.brand} ${printer.name}` : null,
     asked: asked && offer ? { ...asked, respondBy: offer.respondBy } : null,
     pickup: going ? { address: `${maker.addressLine1}, ${maker.suburb} ${maker.state} ${maker.postcode}`, notes: maker.collectionNotes } : null,
-    part: q ? { quantity: q.q.quantity, material: q.material, colour: q.q.colour, quality: q.q.quality, strength: q.q.strength, image: q.imagePath ?? (q.imageFileId ? `/api/files/${q.imageFileId}` : null), tint: q.tint, slug: q.slug, /** The picture shows one colour. Say so when the order is for another. */ otherColour: !!hex && !!q.shown && apart(hex, q.shown) > ALIKE, meshId: analysis?.meshFileId ?? null, size: analysis?.x ? ([analysis.x, analysis.y!, analysis.z!] as [number, number, number]) : null } : null,
+    part: q ? { quantity: q.q.quantity, material: q.material, colour: q.q.colour, quality: q.q.quality, strength: q.q.strength, image: q.imagePath ?? (q.imageFileId ? `/api/files/${q.imageFileId}` : null), tint: q.tint, slug: q.slug, /** The picture shows one colour. Say so when the order is for another. */ otherColour: !!hex && !!q.shown && apart(hex, q.shown) > ALIKE, meshId: analysis?.meshFileId && (!q.q.designId || (await openToAll(analysis.meshFileId))) ? analysis.meshFileId : null, size: analysis?.x ? ([analysis.x, analysis.y!, analysis.z!] as [number, number, number]) : null } : null,
     events: events.map((e) => ({ id: e.id, at: e.createdAt, message: e.message, to: e.toStatus })),
     threadId: threads.find((t) => t.makerId === maker?.id)?.id ?? null,
     /** What was said with makers who had this job before. */
@@ -58,7 +59,7 @@ export async function orderView(viewer: Reader, code: string) {
       cancel: CUSTOMER_CAN_CANCEL.includes(o.status), wait: o.status === "needs_customer",
       confirm: ["ready", "dispatched", "delivered"].includes(o.status) && !openRefund && !owed,
       report: ["printing", "ready", "dispatched", "delivered", "completed"].includes(o.status) && !openRefund,
-      review: ["delivered", "completed"].includes(o.status) && !review && !!o.makerId, again: !!o.quoteId && !["awaiting_payment"].includes(o.status),
+      review: ["delivered", "completed"].includes(o.status) && !review && !!o.makerId, again: !!q && !(q.q.designId && !q.slug) && o.status !== "awaiting_payment",
     },
   };
 }

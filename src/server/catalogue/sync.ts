@@ -60,7 +60,7 @@ export async function syncSource(sourceId: string, o: { fetcher?: typeof fetch; 
         let imageFileId = existing?.imageFileId ?? null;
         if (item.imageUrl) {
           const picture = await sharp(await download(item.imageUrl, fetcher, 25 * 1024 * 1024)).resize({ width: 1400, height: 1400, fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 84 }).toBuffer();
-          imageFileId = (await storeDerived({ data: picture, filename: "picture.jpg", contentType: "image/jpeg", purpose: "photo", isPublic: true })).id;
+          imageFileId = (await storeDerived({ data: picture, filename: "picture.jpg", contentType: "image/jpeg", purpose: "photo" })).id;
         }
         await db.transaction(async (tx) => {
           await startAnalysis(tx, model, { background: true });

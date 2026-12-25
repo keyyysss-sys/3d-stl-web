@@ -265,7 +265,6 @@ export const files = pgTable(
     visitorId: text("visitor_id"),
     purpose: filePurpose("purpose").notNull(),
     status: fileStatus("status").notNull().default("pending"),
-    isPublic: boolean("is_public").notNull().default(false),
     filename: text("filename").notNull(),
     contentType: text("content_type").notNull(),
     bytes: doublePrecision("bytes").notNull(),
@@ -633,7 +632,7 @@ export const portfolioItems = pgTable(
     position: smallint("position").notNull().default(0),
     createdAt: createdAt(),
   },
-  (t) => [index("portfolio_items_designer_idx").on(t.designerId, t.position)],
+  (t) => [index("portfolio_items_designer_idx").on(t.designerId, t.position), index("portfolio_items_image_file_idx").on(t.imageFileId)],
 );
 
 /* -------------------------------------------------------------------------- */
@@ -734,6 +733,7 @@ export const designs = pgTable(
     index("designs_listing_idx").on(t.status, t.featuredRank, t.publishedAt),
     index("designs_sha_idx").on(t.contentSha),
     index("designs_model_file_idx").on(t.modelFileId),
+    index("designs_image_file_idx").on(t.imageFileId),
     index("designs_creator_idx").on(t.creatorId),
     index("designs_search_idx").using("gin", sql`to_tsvector('english', ${t.search})`),
   ],

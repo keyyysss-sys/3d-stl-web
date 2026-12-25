@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
@@ -12,6 +11,7 @@ import { add, titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
+import { Tile } from "@/ui/look";
 import { one } from "@/ui/searched";
 import { Suspended } from "@/ui/suspended";
 import { plain } from "@/ui/words";
@@ -60,10 +60,10 @@ const what = (j: MakerJob) => `${j.quantity} × ${plain(j.material)}${j.colour ?
 
 /** One question for everything that goes in one parcel. */
 function Offer({ jobs, first }: { jobs: MakerJob[]; first: boolean }) {
-  const [j] = jobs, several = jobs.length > 1, pictures = jobs.filter((x) => x.image).slice(0, 4);
+  const [j] = jobs, several = jobs.length > 1;
   return (
     <li className="sign sign-flush grid items-center gap-x-7 gap-y-4 p-4 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:p-5 lg:grid-cols-[7.5rem_minmax(0,1fr)_auto_auto]">
-      <div className={cx("hidden aspect-square gap-1 overflow-hidden rounded-picture bg-road sm:grid", pictures.length > 1 && "grid-cols-2 bg-paper")}>{pictures.map((x) => <div key={x.code} className="relative" style={{ background: x.tint ?? undefined }}><Image src={x.image!} alt="" fill sizes="8rem" className="object-cover" /></div>)}</div>
+      <div className={cx("hidden aspect-square gap-1 overflow-hidden rounded-picture sm:grid", several && "grid-cols-2")}>{jobs.slice(0, 4).map((x) => <Tile key={x.code} look={x.look} className="aspect-auto! rounded-none!" />)}</div>
       <div className="min-w-0">
         <h3 className="text-xl break-words"><Link href={`/maker/jobs/${j.code}`} className="hover:underline">{titles(jobs)}</Link></h3>
         {jobs.map((x) => <p key={x.code} className="mt-1">{several && <><b>{x.title}:</b> </>}{what(x)}, on {x.printer}{x.printSeconds ? <>, <span className="figures">{duration(x.printSeconds * x.quantity)}</span> to print</> : null}</p>)}

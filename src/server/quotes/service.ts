@@ -8,6 +8,7 @@ import { parcelFor } from "../delivery/parcel";
 import { shippingOptions, type ShippingOption } from "../delivery/shipping";
 import { env } from "../env";
 import { Refused } from "../errors";
+import { onOffer } from "../files/listed";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
 import { fits } from "../matching/eligibility";
 import { anySize, findPrinters, type Candidate } from "../matching/query";
@@ -26,6 +27,12 @@ export async function getQuote(viewer: Viewer, id: string): Promise<Quote> {
   const [q] = await db.select().from(Q).where(eq(Q.id, id));
   if (!q || !(ownsQuote(q, viewer) || viewer.staff)) throw new Refused("We could not find that quote.", 404);
   return q;
+}
+
+/** A design that was taken down cannot be ordered, whatever price somebody still has for it. */
+export async function mustBeListed(q: Pick<Quote, "designId" | "title">): Promise<void> {
+  const { rows: [r] } = await db.execute<{ ok: boolean }>(sql`select ${onOffer(sql`${q.designId}::uuid`)} as ok`);
+  if (!r.ok) throw new Refused(`${q.title} is no longer listed, so it cannot be ordered.`, 409);
 }
 
 type Start = { fileId: string } | { designId: string } | { projectId: string } | { /** An earlier print of an upload or a finished project. Whoever calls has checked that this person may have it. */ again: Quote };
@@ -92,6 +99,7 @@ const JOB = ["quantity", "materialId", "colour", "quality", "strength", "support
 export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch): Promise<Quote> {
   const q = await getQuote(viewer, id);
   if (q.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
+  await mustBeListed(q);
   const { destination: d, ...rest } = patch;
   // Colour is the one thing that can change without asking again, as long as this maker has it on the shelf.
   if (q.basis === "manual" && rest.colour && Object.keys(patch).length === 1) {

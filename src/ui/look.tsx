@@ -1,5 +1,5 @@
 import Image from "next/image";
-import type { Look } from "@/server/account";
+import type { Look } from "@/server/look";
 import { cx } from "@/lib/cx";
 
 const C = Math.cos(Math.PI / 6);
@@ -18,11 +18,14 @@ export function PartBox({ size: [x, y, z], className }: { size: [number, number,
   );
 }
 
-/** The small square that stands for a thing in a list. Decorative: the name is always next to it. */
+/**
+ * The small square that stands for a thing in a list. Decorative: the name is always next to it. Pictures only one person may
+ * open skip Next's image resizer, which fetches without saying who is asking and would get nothing.
+ */
 export function Tile({ look, className }: { look: Look; className?: string }) {
   return (
     <span aria-hidden className={cx("relative block aspect-square shrink-0 overflow-hidden rounded-picture bg-bed", className)} style={look.src && look.tint ? { background: look.tint } : undefined}>
-      {look.src ? <Image src={look.src} alt="" fill sizes="8rem" className="object-cover" /> : look.size && <PartBox size={look.size} />}
+      {look.src ? <Image src={look.src} alt="" fill sizes="8rem" unoptimized={look.own} className="object-cover" /> : look.size && <PartBox size={look.size} />}
     </span>
   );
 }

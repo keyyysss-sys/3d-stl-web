@@ -4,7 +4,8 @@ import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { count, date, day, dayMonth, dayRange, money, when } from "@/lib/format";
-import { briefsUnderWay, markSeen, news, pastOrders, printsUnderWay, unusedPrices, type BriefUnderWay, type Look, type PastOrder, type PrintUnderWay, type UnusedPrice } from "@/server/account";
+import { briefsUnderWay, markSeen, news, pastOrders, printsUnderWay, unusedPrices, type BriefUnderWay, type PastOrder, type PrintUnderWay, type UnusedPrice } from "@/server/account";
+import type { Look } from "@/server/look";
 import { requireUser } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { STATUS_LABEL } from "@/server/orders/state";
@@ -60,7 +61,7 @@ async function Home({ searchParams }: PageProps<"/account">) {
                 <ul className="mt-4 border-t-2 border-ink">
                   {drawing.map((b) => (
                     <li key={b.code} className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-x-4 border-b border-line py-3">
-                      <Tile look={{ src: b.image, tint: null, size: null }} />
+                      <Tile look={{ src: b.image, tint: null, size: null, own: true }} />
                       <div className="min-w-0"><Link href={`/requests/${b.code}`} className="link font-bold">{b.title}</Link><p className="text-sm text-ash">{b.stage === "changes_requested" ? `${b.designer} is making your changes.` : b.stage ? `${b.designer} is designing it.${b.dueOn ? ` Files by ${day(b.dueOn)}.` : ""}` : `Waiting for ${count(b.asked, "designer")} to answer.`}</p></div>
                     </li>
                   ))}
@@ -100,7 +101,7 @@ function printAsk(o: PrintUnderWay): Ask[] {
   return [];
 }
 function briefAsk(b: BriefUnderWay): Ask[] {
-  const a = { key: b.code, look: { src: b.image, tint: null, size: null }, title: b.title, href: `/requests/${b.code}` };
+  const a = { key: b.code, look: { src: b.image, tint: null, size: null, own: true }, title: b.title, href: `/requests/${b.code}` };
   if (b.stage === "delivered") return [{ ...a, say: `${b.designer} sent files for you to check.`, act: "Check the files" }];
   if (b.stage) return [];
   if (b.quotes) return [{ ...a, say: `${count(b.quotes, "quote")}${b.lowest ? `, from ${money(b.lowest)}` : ""}.`, act: b.quotes > 1 ? "Compare quotes" : "Read the quote" }];

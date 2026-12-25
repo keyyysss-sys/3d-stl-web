@@ -30,12 +30,11 @@ for (const [i, o] of ORIGINALS.entries()) {
   const [now] = await db.select().from(D).where(and(eq(D.sourceId, "originals"), eq(D.sourceRef, o.slug)));
   let modelFileId = now?.modelFileId ?? null;
   if (!modelFileId || now.contentSha !== sha) {
-    const file = await storeDerived({ data: stl, filename: `${o.slug}.stl`, contentType: "model/stl", purpose: "model", isPublic: true });
+    const file = await storeDerived({ data: stl, filename: `${o.slug}.stl`, contentType: "model/stl", purpose: "model" });
     await db.insert(A).values({ fileId: file.id, format: "stl" });
     await analyseFile(file.id);
     const [a] = await db.select().from(A).where(eq(A.fileId, file.id));
     if (a.status !== "ready" || a.issues.some((x) => x.severity === "blocking")) throw new Error(`${o.slug} did not pass its checks: ${a.error ?? a.issues.map((x) => x.message).join(" ")}`);
-    if (a.meshFileId) await db.update(schema.files).set({ isPublic: true }).where(eq(schema.files.id, a.meshFileId));
     modelFileId = file.id;
     if (now) changed++;
   }
@@ -43,12 +42,13 @@ for (const [i, o] of ORIGINALS.entries()) {
   const values = {
     title: o.title, summary: o.summary, description: o.description, creatorName: `${BRAND.name} originals`, categoryId: o.categoryId, licenceId: "original", modelFileId, contentSha: sha, tint: drawn ? await shade(`public${image}`) : o.field,
     imagePath: drawn ? image : null, imageNote: "Drawn from the slicer's own toolpath for this file. Not a photo.", shownColour: o.filament,
-    defaultMaterialId: o.materialId, defaultStrength: o.strength, needsSupports: false, featuredRank: o.featured ?? null, status: "published" as const,
+    defaultMaterialId: o.materialId, defaultStrength: o.strength, needsSupports: false,
     search: searchText({ title: o.title, summary: o.summary, description: o.description, creatorName: "" }, o.keywords),
   };
+  // Whether it is listed, and where on the homepage, is up to staff from then on. A release must not undo what they did.
   if (now) await db.update(D).set(values).where(eq(D.id, now.id));
   else {
-    await db.insert(D).values({ ...values, slug: o.slug, sourceId: "originals", sourceRef: o.slug, publishedAt: new Date(Date.now() - i * 60_000) });
+    await db.insert(D).values({ ...values, status: "published", featuredRank: o.featured ?? null, slug: o.slug, sourceId: "originals", sourceRef: o.slug, publishedAt: new Date(Date.now() - i * 60_000) });
     added++;
   }
 }

@@ -91,8 +91,10 @@ test("E, F, G: a broken part is redrawn by a designer, approved, paid for and se
 
 test("a designer can pass on a brief, and nobody else can read it", async ({ open }, info) => {
   const { designer } = cast(info.project.name), c = await open("customer"), d = await open("designer"), other = await open("another designer", { expect404: true });
-  await c.goto("/brief");
+  await c.signIn("customer@fettle.test", "/brief");
   await c.field("What do you need?").fill("Wall mount for a drill");
+  await c.page.locator('input[type="file"]').first().setInputFiles(PHOTO);
+  await c.page.locator('input[name="fileIds"]').first().waitFor({ state: "attached" });
   await c.field("Tell a designer about it").fill("A bracket that holds a cordless drill by its handle on a garage wall, with two screw holes 60 mm apart.");
   await c.field("Your name").fill("Ari Lopez");
   await c.field(/^Email/).fill(`mount-${info.project.name}@example.test`);
@@ -103,6 +105,9 @@ test("a designer can pass on a brief, and nobody else can read it", async ({ ope
   await c.field(designer.name).check();
   await c.button("Send to 1 designer").click();
   await c.sees("Waiting for quotes");
+  // Their account shows their own photo, which nobody else may open.
+  await c.goto("/account");
+  await expect.poll(() => c.page.getByRole("listitem").filter({ visible: true }).filter({ hasText: "Wall mount for a drill" }).locator("img").first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
 
   await other.signIn("designer3@fettle.test", `/designer/requests/${code}`);
   await expect(other.page.getByText("cordless drill")).toHaveCount(0);

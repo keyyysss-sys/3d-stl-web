@@ -37,7 +37,7 @@ async function Listings({ searchParams }: PageProps<"/account/designs">) {
             const s = stateOf(d);
             return (
               <li key={d.id} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-5 gap-y-2 border-b border-line py-5 sm:grid-cols-[7rem_minmax(0,1fr)_12rem]">
-                <Tile look={{ src: d.imagePath ?? (d.imageFileId ? `/api/files/${d.imageFileId}` : null), tint: d.tint, size: null }} />
+                <Tile look={{ src: d.imagePath ?? (d.imageFileId ? `/api/files/${d.imageFileId}` : null), tint: d.tint, size: null, own: d.status !== "published" }} />
                 <div className="min-w-0">
                   <h2 className="text-lg break-words">{d.status === "published" ? <Link href={`/designs/${d.slug}`} className="hover:underline">{d.title}</Link> : d.title}</h2>
                   <p className="mt-1.5"><Status tone={s.tone}>{s.say}</Status></p>

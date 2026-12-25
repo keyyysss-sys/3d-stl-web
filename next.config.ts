@@ -10,6 +10,8 @@ const nextConfig: NextConfig = {
   images: {
     localPatterns: [{ pathname: "/renders/**" }, { pathname: "/api/files/**" }],
     qualities: [75, 85],
+    // How long browsers keep a resized picture. A design that is taken down is gone from them all within the hour.
+    minimumCacheTTL: 3600,
   },
   // Page security headers, including the content policy, are set in src/proxy.ts because they depend on runtime settings.
   headers: async () => [

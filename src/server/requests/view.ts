@@ -31,7 +31,7 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
     db.select().from(Proj).where(eq(Proj.requestId, r.id)),
     db.select().from(schema.threads).where(eq(schema.threads.requestId, r.id)),
   ]);
-  const { portfolio } = await detailsOf(invited.map((i) => i.d.id));
+  const { portfolio } = await detailsOf(invited.filter((i) => i.d.status === "active").map((i) => i.d.id));
   const [order] = project ? await db.select().from(O).where(and(eq(O.projectId, project.id), eq(O.kind, "design"))).orderBy(desc(O.createdAt)).limit(1) : [];
   const live = order && order.status !== "awaiting_payment" && !(order.status === "cancelled" && !order.placedAt) ? order : null;
   const [deliveries, prints, [review], [transfer], refunds, [payment], [ended]] = await Promise.all([

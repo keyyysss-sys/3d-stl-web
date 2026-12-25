@@ -9,7 +9,7 @@ import type { Viewer } from "../files/service";
 import { anySize, findPrinters } from "../matching/query";
 import { site, userEmail } from "../orders/core";
 import { priceManual } from "./pricing";
-import { destOf, getQuote } from "./service";
+import { destOf, getQuote, mustBeListed } from "./service";
 
 const { quotes: Q, manualQuotes: MQ } = schema;
 const ASK = 3;
@@ -18,6 +18,7 @@ const ASK = 3;
 export async function requestManualQuote(viewer: Viewer, quoteId: string, i: { email: string; note: string }): Promise<number> {
   const q = await getQuote(viewer, quoteId);
   if (!["needs_manual", "manual_requested"].includes(q.status)) throw new Refused("This part already has a price.", 409);
+  await mustBeListed(q);
   if (q.delivery === "ship" && !destOf(q)) throw new Refused("Tell us the suburb it is going to first, so makers can work out the postage.");
   const printers = await findPrinters({ need: anySize(q.materialId), method: q.delivery, from: destOf(q), excludeUserId: q.userId, limit: 30 });
   const makers = [...new Map(printers.map((p) => [p.makerId, p])).values()].slice(0, ASK);
@@ -50,6 +51,7 @@ async function mine(userId: string, id: string) {
 export async function answerManualQuote(userId: string, id: string, i: { itemsCents: number; shippingCents: number; productionDays: number; note: string } | null): Promise<void> {
   const { mq, q, maker } = await mine(userId, id);
   if (mq.answeredAt || mq.declinedAt || q.status !== "manual_requested") throw new Refused("This request has already been answered or withdrawn.", 409);
+  await mustBeListed(q);
   await db.transaction(async (tx) => {
     if (!i) {
       await tx.update(MQ).set({ declinedAt: new Date() }).where(eq(MQ.id, id));
@@ -67,6 +69,7 @@ export async function chooseManualQuote(viewer: Viewer, quoteId: string, manualI
   const q = await getQuote(viewer, quoteId);
   const [row] = await db.select({ mq: MQ, maker: schema.makers }).from(MQ).innerJoin(schema.printers, eq(schema.printers.id, MQ.printerId)).innerJoin(schema.makers, eq(schema.makers.id, schema.printers.makerId)).where(and(eq(MQ.id, manualId), eq(MQ.quoteId, q.id), isNull(MQ.declinedAt)));
   if (!row?.mq.answeredAt || q.status === "ordered") throw new Refused("That price is no longer available.", 409);
+  await mustBeListed(q);
   const { mq, maker } = row;
   const plan = dispatchDay(new Date(), { state: maker.state, workdays: maker.workdays, cutoffHour: maker.cutoffHour, handlingDays: maker.handlingDays, dailyPrintHours: maker.dailyPrintHours }, { productionDays: mq.productionDays! });
   const [rate] = await db.select().from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, maker.id), eq(schema.makerShippingRates.active, true))).orderBy(sql`${schema.makerShippingRates.transitDaysMax} desc`).limit(1);

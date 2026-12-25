@@ -3,7 +3,7 @@ import { BAG_LIMIT } from "./auth/cookies";
 import { db, schema } from "./db";
 import { Refused } from "./errors";
 import type { Viewer } from "./files/service";
-import { getQuote } from "./quotes/service";
+import { getQuote, mustBeListed } from "./quotes/service";
 
 const Q = schema.quotes;
 const mine = (v: Viewer): SQL | undefined => or(v.userId ? eq(Q.userId, v.userId) : undefined, v.visitorId ? eq(Q.visitorId, v.visitorId) : undefined);
@@ -18,6 +18,7 @@ export async function bagIds(v: Viewer): Promise<string[]> {
 export async function setInBag(v: Viewer, quoteId: string, inBag: boolean): Promise<void> {
   const q = await getQuote(v, quoteId);
   if (inBag && q.status !== "priced") throw new Refused("Wait for the price before adding this to your bag.", 409);
+  if (inBag) await mustBeListed(q);
   if (inBag && (await bagIds(v)).length >= BAG_LIMIT) throw new Refused(`Your bag holds up to ${BAG_LIMIT} prints. Order these first, or remove one.`);
   await db.update(Q).set({ baggedAt: inBag ? new Date() : null }).where(eq(Q.id, q.id));
 }

@@ -52,7 +52,6 @@ export async function addPortfolioItem(userId: string, i: { title: string; descr
   if (i.imageFileId) {
     const f = await getFile(i.imageFileId);
     if (!f || f.purpose !== "portfolio" || f.status !== "stored" || !ownsFile(f, { userId, visitorId: null })) throw new Refused("That picture did not finish uploading. Please add it again.");
-    await db.update(schema.files).set({ isPublic: true }).where(eq(schema.files.id, f.id));
   }
   const externalUrl = i.externalUrl ? cleanLinks([{ label: "", url: i.externalUrl }])[0].url : null;
   await db.insert(PI).values({ ...i, externalUrl, designerId: d.id, position: sql`(select coalesce(max(position), 0) + 1 from portfolio_items where designer_id = ${d.id})` });

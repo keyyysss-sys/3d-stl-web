@@ -32,11 +32,24 @@ test("B: a dropped STL gets its price from a real slicer run, and the price foll
   await c.sees("Waiting for a maker to accept");
 
   // The maker who is offered it can open the file. A stranger cannot.
-  const code = codeIn(c.page.url(), "P"), m = await open("maker"), s = await open("stranger", { expect404: true });
+  const code = codeIn(c.page.url(), "P"), m = await open("maker", { expect404: true }), s = await open("stranger", { expect404: true });
   await m.signIn(near.login, `/maker/jobs/${code}`);
-  const href = await m.link(/^Download spacer block/).getAttribute("href");
-  expect((await m.page.request.get(href!)).status()).toBe(200);
-  expect((await s.page.request.get(href!)).status()).toBe(404);
+  await s.goto("/");
+  const href = (await m.link(/^Download spacer block/).getAttribute("href"))!;
+  expect([await m.gets(href), await s.gets(href)]).toEqual([200, 404]);
+
+  // When the job is over it closes, even in the browser that already has it.
+  await m.button("Accept this job").click();
+  await m.sees("Ready when you are");
+  await m.button("I have started printing").click();
+  await m.field("Who is delivering it?").selectOption("Australia Post");
+  await m.field("Tracking number").fill("TEST00000009");
+  await m.button("I have posted it").click();
+  await m.sees("In the post");
+  await c.page.reload();
+  await c.button("It arrived and it is fine").click();
+  await c.sees("Finished");
+  expect([await m.gets(href), await c.gets(href)]).toEqual([404, 200]);
 });
 
 test("B: a file the slicer cannot price goes to people, and one of their prices can be paid", async ({ open }, info) => {

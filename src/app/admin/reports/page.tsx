@@ -9,7 +9,7 @@ import { requireStaff } from "@/server/auth/viewer";
 import { Status } from "@/ui/bits";
 import { one } from "@/ui/searched";
 import { Act } from "../act";
-import { Actions, Find, None, pageOf, Pages, Title } from "../parts";
+import { Actions, Find, None, pageOf, Pages, stillGoing, Title } from "../parts";
 
 export const metadata: Metadata = { title: "Reviews and reports" };
 export default function Page(p: PageProps<"/admin/reports">) {
@@ -42,7 +42,7 @@ async function Reports({ searchParams }: PageProps<"/admin/reports">) {
                 ) : (
                   <>
                     {r.review?.id && <Act action={moderate} send={{ id: r.review.id, hide: "1" }} label="Hide the review" busy="Hiding" fields={[HIDE]} />}
-                    {r.design && r.design.status === "published" && <Act action={decideDesign} send={{ id: r.design.id, decision: "return" }} label="Take the design down" busy="Taking down" fields={[{ kind: "note", name: "note", label: "Why?", hint: "The person who listed it sees this." }]} />}
+                    {r.design && r.design.status === "published" && <Act action={decideDesign} send={{ id: r.design.id, decision: "return" }} label="Take the design down" busy="Taking down" fields={[{ kind: "note", name: "note", label: "Why?", hint: `The person who listed it sees this.${stillGoing(r.design.unposted)}` }]} />}
                     <Act action={closeReport} send={{ id: r.id, actioned: "0" }} label="Leave it up" busy="Closing" />
                   </>
                 )}
