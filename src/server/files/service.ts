@@ -5,7 +5,7 @@ import { db, schema, type Conn } from "../db";
 import { env } from "../env";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
-import { storage, type UploadTarget } from "../storage";
+import { storage, UPLOAD_MINUTES, type UploadTarget } from "../storage";
 import { cleanName } from "../../lib/filename";
 import { uuidv7 } from "../../lib/ids";
 import { Refused } from "../errors";
@@ -47,7 +47,7 @@ export async function startUpload(viewer: Viewer, i: { filename: string; bytes: 
   if (!viewer.userId && !viewer.visitorId) throw new Refused("Please allow cookies so we can keep your file private to you.");
   const id = uuidv7();
   const contentType = typeFor(filename);
-  const storageKey = `${i.purpose}/${id}/${contentType.split("/").pop()}`;
+  const storageKey = `incoming/${id}`;
   await db.insert(schema.files).values({ id, ownerId: viewer.userId, visitorId: viewer.visitorId, purpose: i.purpose, filename, contentType, bytes: i.bytes, storageKey });
   return { id, upload: await storage().uploadTarget(id, storageKey, contentType) };
 }
@@ -63,34 +63,46 @@ export async function completeUpload(viewer: Viewer, id: string): Promise<FileRo
   const file = await getFile(id);
   if (!file || !ownsFile(file, viewer)) throw new Refused("We could not find that upload.", 404);
   if (file.status === "stored") return file;
-  let data = await storage().get(file.storageKey).catch(() => null);
-  if (!data?.length) throw new Refused("The upload did not finish. Please try again.");
-  try {
-    checkUpload({ filename: file.filename, bytes: data.length, purpose: file.purpose });
-  } catch (e) {
+  if (file.status === "rejected") throw new Refused("We could not use that file. Please add it again.");
+  const pending = and(eq(schema.files.id, id), eq(schema.files.status, "pending"));
+  const refuse = async (why: unknown): Promise<never> => {
     await storage().remove(file.storageKey);
-    await db.update(schema.files).set({ status: "rejected" }).where(eq(schema.files.id, id));
-    throw e;
+    await db.update(schema.files).set({ status: "rejected" }).where(pending);
+    throw why;
+  };
+  const sent = await storage().size(file.storageKey);
+  if (!sent) throw new Refused("The upload did not finish. Please try again.");
+  try {
+    // Before reading it: a bucket takes whatever it is sent, however large.
+    checkUpload({ filename: file.filename, bytes: sent, purpose: file.purpose });
+  } catch (e) {
+    return refuse(e);
   }
-  let { contentType, filename } = file;
+  let data = await storage().get(file.storageKey, sent), { contentType, filename } = file;
   if (IMAGE_TYPES.includes(contentType)) {
     // Re-encoding drops the GPS position phones put in photos, and anything hidden in the file.
     const clean = await sharp(data, { limitInputPixels: 80_000_000 }).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer().catch(() => null);
-    if (!clean) {
-      await db.update(schema.files).set({ status: "rejected" }).where(eq(schema.files.id, id));
-      throw new Refused("We could not open that photo. Try saving it as a JPEG first.");
-    }
+    if (!clean) return refuse(new Refused("We could not open that photo. Try saving it as a JPEG first."));
     data = clean;
     contentType = "image/jpeg";
     filename = filename.replace(/\.\w+$/, ".jpg");
-    await storage().put(file.storageKey, data, contentType);
   }
-  const sha256 = createHash("sha256").update(data).digest("hex");
-  return db.transaction(async (tx) => {
-    const [row] = await tx.update(schema.files).set({ status: "stored", sha256, bytes: data.length, contentType, filename }).where(eq(schema.files.id, id)).returning();
+  // The upload address still works for a while, so what was checked moves to a place that no address was ever given out for.
+  // Otherwise a small part could be priced and then swapped for a big one.
+  const sha256 = createHash("sha256").update(data).digest("hex"), storageKey = `${file.purpose}/${id}/${sha256.slice(0, 16)}`;
+  await storage().put(storageKey, data, contentType);
+  const stored = await db.transaction(async (tx) => {
+    const [row] = await tx.update(schema.files).set({ status: "stored", storageKey, sha256, bytes: data.length, contentType, filename }).where(pending).returning();
+    if (!row) return null;
     if (formatFromName(filename)) await startAnalysis(tx, row);
+    // Cleared once the address has run out, along with anything sent to it in the meantime.
+    await enqueue(tx, "storage.remove", { key: file.storageKey }, { runAt: new Date(file.createdAt.getTime() + (UPLOAD_MINUTES + 5) * 60_000), maxAttempts: 10, background: true });
     return row;
   });
+  if (stored) return stored;
+  // Two "finished" messages can arrive together. The first one decides, and the other leaves nothing behind.
+  if ((await getFile(id))?.storageKey !== storageKey) await storage().remove(storageKey);
+  return completeUpload(viewer, id);
 }
 
 /** Queues geometry analysis once per file. */

@@ -6,16 +6,19 @@ import { env } from "../env";
 
 export type UploadTarget = { url: string; method: "PUT"; headers: Record<string, string> };
 
+const TOO_LARGE = "Storage read refused: the file is larger than it was a moment ago";
+
 /** Two drivers with one shape. The browser always PUTs to whatever URL it is given. */
 export interface Storage {
   put(key: string, data: Uint8Array, contentType: string): Promise<void>;
-  get(key: string): Promise<Buffer>;
+  /** With `most`, refuses to read anything larger. For things that come from outside. */
+  get(key: string, most?: number): Promise<Buffer>;
   size(key: string): Promise<number | null>;
   remove(key: string): Promise<void>;
   uploadTarget(fileId: string, key: string, contentType: string): Promise<UploadTarget>;
 }
 
-const UPLOAD_MINUTES = 60;
+export const UPLOAD_MINUTES = 60;
 
 /** Lets the browser write one named file for an hour, and nothing else. */
 export function signUpload(fileId: string, expires: number): string {
@@ -40,7 +43,10 @@ function local(): Storage {
       await mkdir(dirname(p), { recursive: true });
       await writeFile(p, data);
     },
-    get: (key) => readFile(path(key)),
+    async get(key, most = Infinity) {
+      if (most < Infinity && (await stat(path(key))).size > most) throw new Error(TOO_LARGE);
+      return readFile(path(key));
+    },
     size: (key) => stat(path(key)).then((s) => s.size, () => null),
     remove: (key) => rm(path(key), { force: true }),
     async uploadTarget(fileId, _key, contentType) {
@@ -63,8 +69,13 @@ function s3(): Storage {
     async put(key, data, contentType) {
       await ok(await client.fetch(url(key), { method: "PUT", body: Buffer.from(data), headers: { "content-type": contentType } }), "write");
     },
-    async get(key) {
-      return Buffer.from(await (await ok(await client.fetch(url(key)), "read")).arrayBuffer());
+    async get(key, most = Infinity) {
+      const r = await ok(await client.fetch(url(key)), "read");
+      if (Number(r.headers.get("content-length") ?? 0) > most) {
+        await r.body?.cancel();
+        throw new Error(TOO_LARGE);
+      }
+      return Buffer.from(await r.arrayBuffer());
     },
     async size(key) {
       const r = await client.fetch(url(key), { method: "HEAD" });
