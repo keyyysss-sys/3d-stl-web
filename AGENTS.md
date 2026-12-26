@@ -15,3 +15,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## This project
+
+- Read [STATUS](docs/STATUS.md) for what works and what does not, [ARCHITECTURE](docs/ARCHITECTURE.md) for the rules the code keeps, and [DESIGN](docs/DESIGN.md) before changing a page or its words.
+- [RUNBOOK](docs/RUNBOOK.md#tests) has the test commands. They need Postgres and OrcaSlicer on the machine. Where Postgres is installed but stopped, `pg_ctlcluster 16 main start` starts it.
+- Never put a live Stripe key in a test. `npm run e2e` pretends to pay, and [INTEGRATIONS](docs/INTEGRATIONS.md#walk-through-it-in-test-mode) says how to try Stripe's test mode.
