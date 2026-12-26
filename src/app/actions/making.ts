@@ -3,7 +3,8 @@
 import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { attempt, f, read, type State } from "@/server/action";
+import { MAT_IDS } from "@/lib/mats";
+import { attempt, f, hobbiesIn, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
@@ -35,7 +36,7 @@ const spotOf = (s: string | null) => {
 
 const profile = act(async (userId, form) => {
   const { place, spot, workdays, abn, ...i } = read(form, {
-    displayName: f.text("a name customers will see", 60, 3), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2), spot: f.maybe(40),
+    displayName: f.text("a name people can call you by", 60, 2), into: hobbiesIn(), mat: f.pick(MAT_IDS, "Pick a mat."), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2), spot: f.maybe(40),
     dailyPrintHours: f.whole("hours", 1, 24), maxOpenJobs: f.whole("a number of jobs", 1, 100), handlingDays: f.whole("how many days", 0, 14), cutoffHour: f.whole("an hour", 0, 23), workdays: z.array(z.coerce.number().int().min(0).max(6)),
     offersShipping: f.tick(), offersCollection: f.tick(), collectionNotes: f.maybe(500), abn: f.maybe(20), gstRegistered: f.tick(),
   });

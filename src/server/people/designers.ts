@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
+import { and, arrayContains, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
@@ -9,7 +9,7 @@ import { sendSchoolLink, STUDENT, STUDYING, studyColumns, type Study } from "./s
 
 const { designers: D, designerSpecialisations: DS, designerServices: SV, portfolioItems: PI } = schema;
 export type Designer = typeof D.$inferSelect;
-export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headline" | "bio" | "yearsExperience" | "software" | "hourlyRateCents" | "minimumProjectCents" | "availability" | "suburb" | "state" | "postcode" | "links"> & { specialisationIds: string[]; /** Where they study, if they do. */ study?: Study | null };
+export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headline" | "bio" | "yearsExperience" | "software" | "hourlyRateCents" | "minimumProjectCents" | "availability" | "suburb" | "state" | "postcode" | "links"> & Partial<Pick<Designer, "into" | "mat">> & { specialisationIds: string[]; /** Where they study, if they do. */ study?: Study | null };
 
 const TOO_MANY_LINKS = "You have asked for a lot of links today. Please try again tomorrow.";
 
@@ -105,9 +105,9 @@ const { course: _c, school: _s, schoolEmail: _e, schoolConfirmedAt: _a, ...OPEN 
  * Designers taking work: students first, then by how soon they can start, then by earned reviews. The page says that
  * students come first, because an order that is not explained looks like a verdict on the work.
  */
-export async function listDesigners(f: { specialisationId?: string | null; state?: State | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
+export async function listDesigners(f: { specialisationId?: string | null; state?: State | null; into?: string | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
   const rows = await db.select({ ...OPEN, student: STUDENT }).from(D).where(and(
-    eq(D.status, "active"), isNull(D.pausedAt), f.includeDemo ? undefined : eq(D.isDemo, false), f.state ? eq(D.state, f.state) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
+    eq(D.status, "active"), isNull(D.pausedAt), f.includeDemo ? undefined : eq(D.isDemo, false), f.state ? eq(D.state, f.state) : undefined, f.into ? arrayContains(D.into, [f.into]) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
     f.specialisationId ? sql`exists (select 1 from designer_specialisations ds where ds.designer_id = ${D.id} and ds.specialisation_id = ${f.specialisationId})` : undefined,
   )).orderBy(sql`${STUDYING} desc`, sql`${D.availability}`, sql`case when ${D.ratingCount} > 0 then ${D.ratingSum}::float8 / ${D.ratingCount} else 0 end desc`, D.createdAt).limit(f.limit ?? 40);
   const { specs, services, portfolio } = await detailsOf(rows.map((r) => r.id));

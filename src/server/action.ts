@@ -2,6 +2,7 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { describeError } from "../lib/describe-error";
+import { HOBBY_IDS, MOST_HOBBIES } from "../lib/hobbies";
 import { Refused } from "./errors";
 import { NotAllowed } from "./orders/state";
 
@@ -59,5 +60,8 @@ export const f = {
   list: (max = 30) => z.array(z.string().max(80)).max(max),
   json: <T extends z.ZodType>(type: T) => z.preprocess((v) => { try { return JSON.parse(String(v)); } catch { return undefined; } }, type),
 } as const;
+
+/** Which hobbies somebody ticked. Anything we do not list is refused, so it can always be shown. */
+export const hobbiesIn = () => z.array(z.enum(HOBBY_IDS, { error: "Choose from the list." })).max(MOST_HOBBIES, `Choose up to ${MOST_HOBBIES}.`);
 
 export const STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "NT", "ACT"] as const;

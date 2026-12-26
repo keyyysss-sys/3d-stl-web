@@ -442,6 +442,9 @@ export const makers = pgTable(
     slug: text("slug").notNull().unique(),
     displayName: text("display_name").notNull(),
     bio: text("bio").notNull().default(""),
+    /** What they are into, from lib/hobbies.ts, and the colour of their mat, from lib/mats.ts. Neither decides who gets work. */
+    into: text("into").array().notNull().default(sql`'{}'::text[]`),
+    mat: text("mat").notNull().default("green"),
     status: providerStatus("status").notNull().default("draft"),
     pausedAt: at("paused_at"),
     abn: text("abn"),
@@ -570,6 +573,8 @@ export const designers = pgTable(
     company: text("company"),
     headline: text("headline").notNull(),
     bio: text("bio").notNull().default(""),
+    into: text("into").array().notNull().default(sql`'{}'::text[]`),
+    mat: text("mat").notNull().default("green"),
     status: providerStatus("status").notNull().default("draft"),
     pausedAt: at("paused_at"),
     yearsExperience: smallint("years_experience").notNull().default(0),
@@ -713,6 +718,8 @@ export const designs = pgTable(
     creatorUrl: text("creator_url"),
     creatorId: uuid("creator_id").references(() => users.id, { onDelete: "set null" }),
     categoryId: text("category_id").notNull().references(() => categories.id, { onDelete: "restrict" }),
+    /** The hobbies it is for, from lib/hobbies.ts. A shelf bracket is for nobody in particular, and has none. */
+    into: text("into").array().notNull().default(sql`'{}'::text[]`),
     licenceId: text("licence_id").notNull().references(() => licences.id, { onDelete: "restrict" }),
     modelFileId: uuid("model_file_id").references(() => files.id, { onDelete: "restrict" }),
     contentSha: text("content_sha"),

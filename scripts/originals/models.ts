@@ -1,9 +1,10 @@
+import type { HobbyId } from "../../src/lib/hobbies";
 import { all, box, chamfered, circle, curve, gear, merge, numerals, poly, rod, roundRect, screw, stroke, TAU, up, wave, w, type Manifold, type P } from "./shapes";
 
 const { Manifold: M, CrossSection: C } = w;
 
 export type Original = {
-  slug: string; title: string; categoryId: string; summary: string; description: string;
+  slug: string; title: string; categoryId: string; /** The hobbies it is for. Left out when it is for anybody. */ into?: HobbyId[]; summary: string; description: string;
   materialId: "pla" | "petg" | "tpu" | "asa"; strength: "display" | "everyday" | "strong";
   /** Filament colour in the render, and the lighter field behind it. */
   filament: string; field: string; featured?: number; keywords: string;
@@ -15,7 +16,7 @@ const side = (c: Parameters<typeof up>[0], h: number) => up(c, h);
 
 export const ORIGINALS: Original[] = [
   {
-    slug: "star-knob-m8", title: "Star knob for an M8 bolt", categoryId: "workshop", materialId: "petg", strength: "strong", filament: "#ffc800", field: "#ffe27a", featured: 1,
+    slug: "star-knob-m8", title: "Star knob for an M8 bolt", categoryId: "workshop", into: ["woodwork", "bikes", "fixing"], materialId: "petg", strength: "strong", filament: "#ffc800", field: "#ffe27a", featured: 1,
     summary: "Six lobes, 54 mm across. Press in a standard M8 hex bolt and tighten by hand.",
     description: "Turns an ordinary M8 bolt into a hand screw for a jig, a saw fence, a bike rack or a clamp. The hex pocket is 13.2 mm across the flats and 5.7 mm deep, so a zinc-plated bolt head presses in with a tap and stays there.\n\nThe six lobes are wide enough to grip with gloves on. It prints flat with no supports.",
     keywords: "handle clamp jig bolt screw hand tighten knob replacement bike rack fence",
@@ -26,7 +27,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "fluted-planter", title: "Fluted planter with drip tray", categoryId: "garden", materialId: "petg", strength: "everyday", filament: "#c4552d", field: "#e9a184", featured: 2,
+    slug: "fluted-planter", title: "Fluted planter with drip tray", categoryId: "garden", into: ["gardening"], materialId: "petg", strength: "everyday", filament: "#c4552d", field: "#e9a184", featured: 2,
     summary: "A pot 119 mm across with drainage holes, and a matching tray to catch the water.",
     description: "96 mm tall, and wide enough to repot anything from a 100 mm nursery pot. Five holes in the base let water out into the tray, which has raised ridges so roots never sit in it.\n\nThe flutes are not only for looks. They stiffen a thin wall, so the pot uses less plastic than a plain one the same size.",
     keywords: "pot plant planter garden drip tray saucer drainage indoor herb succulent",
@@ -58,7 +59,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "control-knob-6mm", title: "Control knob, 6 mm D-shaft", categoryId: "parts", materialId: "petg", strength: "strong", filament: "#1f2023", field: "#a9adb3", featured: 4,
+    slug: "control-knob-6mm", title: "Control knob, 6 mm D-shaft", categoryId: "parts", into: ["music", "electronics", "fixing"], materialId: "petg", strength: "strong", filament: "#1f2023", field: "#a9adb3", featured: 4,
     summary: "A 32 mm grip on a 36 mm skirt, for heaters, amplifiers and appliances with a half-moon shaft.",
     description: "Fits the common 6 mm shaft with one flat side, 4.6 mm across the flat. The skirt is hollow so it sits close to the panel, and the groove on top points the same way as the flat.\n\nMeasure your shaft before ordering. If yours is a different size, ask a designer to change the bore. It is a quick job.",
     keywords: "knob dial oven stove heater amplifier replacement appliance shaft potentiometer",
@@ -83,7 +84,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "spur-gear-24", title: "Spur gear, 24 teeth", categoryId: "parts", materialId: "petg", strength: "strong", filament: "#d8432f", field: "#f2a497", featured: 6,
+    slug: "spur-gear-24", title: "Spur gear, 24 teeth", categoryId: "parts", into: ["fixing", "rc"], materialId: "petg", strength: "strong", filament: "#d8432f", field: "#f2a497", featured: 6,
     summary: "Module 2, 12 mm wide, 8 mm bore with a grub-screw hub. 52 mm across the tips.",
     description: "A standard module 2 gear with a 20 degree pressure angle, so it meshes with any other module 2 gear whether that one is metal or plastic. The centre distance to a mating gear is the two tooth counts added together, in millimetres.\n\nSix holes save weight and time. If your broken gear has a different tooth count or bore, send it to a designer with a photo and a ruler in shot.",
     keywords: "gear cog teeth replacement washing machine motor drive module 2 mechanical",
@@ -95,7 +96,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "twist-pen-pot", title: "Twisted pen pot", categoryId: "desk", materialId: "pla", strength: "everyday", filament: "#e8a33d", field: "#f6d6a0", featured: 7,
+    slug: "twist-pen-pot", title: "Twisted pen pot", categoryId: "desk", into: ["craft"], materialId: "pla", strength: "everyday", filament: "#e8a33d", field: "#f6d6a0", featured: 7,
     summary: "Ten facets turning through a fifth of a circle. Holds about twenty pens.",
     description: "Straight-sided on the inside, twisted on the outside. The facets catch the light as you walk past and hide layer lines better than a plain cylinder.\n\n84 mm across and 102 mm tall, with a thick base so it does not tip over when you drop scissors in.",
     keywords: "pencil pen pot holder cup desk tidy scissors brush",
@@ -118,7 +119,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "cable-comb", title: "Five-slot cable comb", categoryId: "desk", materialId: "petg", strength: "everyday", filament: "#4a4f57", field: "#b9bdc4",
+    slug: "cable-comb", title: "Five-slot cable comb", categoryId: "desk", into: ["electronics"], materialId: "petg", strength: "everyday", filament: "#4a4f57", field: "#b9bdc4",
     summary: "Screws under the edge of a desk and stops chargers falling behind it.",
     description: "Each slot has a narrow mouth and a wider seat, so a cable clicks in and stays until you pull it. Seats are 7 mm, right for phone, laptop and monitor cables.\n\nTwo countersunk holes take 4 mm screws. Double-sided tape works on glass and metal desks.",
     keywords: "cable tidy organiser charger cord desk management clip wire",
@@ -129,7 +130,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "hex-key-stand", title: "Hex key stand", categoryId: "workshop", materialId: "pla", strength: "everyday", filament: "#c9382b", field: "#eda59d",
+    slug: "hex-key-stand", title: "Hex key stand", categoryId: "workshop", into: ["bikes", "woodwork"], materialId: "pla", strength: "everyday", filament: "#c9382b", field: "#eda59d",
     summary: "Nine keys from 1.5 to 10 mm, in order, with the size next to each hole.",
     description: "Holds a full metric set the right way up, so you can see which one is missing. The top is stepped in two rows to keep the long keys behind the short ones.\n\nHoles are 0.3 mm over size. Weighs enough to stay put, and there is room underneath for a rubber foot in each corner.",
     keywords: "allen key hex wrench holder rack organiser tool garage bench",
@@ -156,7 +157,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "bag-clip", title: "Bag sealing clip", categoryId: "kitchen", materialId: "petg", strength: "everyday", filament: "#e2632b", field: "#f4b698",
+    slug: "bag-clip", title: "Bag sealing clip", categoryId: "kitchen", into: ["cooking", "camping"], materialId: "petg", strength: "everyday", filament: "#e2632b", field: "#f4b698",
     summary: "Fold the bag over the rod and press the channel on. 130 mm wide.",
     description: "Seals coffee, flour, frozen peas and pet food. Fold the top of the bag over the rod, then press the channel over both. It holds better than a peg because it grips the whole width.\n\nTwo parts, printed side by side.",
     keywords: "bag clip seal food coffee chips freezer kitchen pantry",
@@ -170,7 +171,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "parts-bin", title: "Stacking parts bin", categoryId: "workshop", materialId: "pla", strength: "everyday", filament: "#2b6cb0", field: "#a3c4e4",
+    slug: "parts-bin", title: "Stacking parts bin", categoryId: "workshop", into: ["electronics", "models", "woodwork"], materialId: "pla", strength: "everyday", filament: "#2b6cb0", field: "#a3c4e4",
     summary: "Open-fronted bin for screws and small parts. The rim locks into the next one.",
     description: "The front dips so you can see in and get your fingers to the bottom, even with three more stacked on top. A 3 mm step under each bin sits inside the rim of the one below.\n\n98 by 74 mm, 48 mm tall. Order a few and they line up on a shelf.",
     keywords: "bin box screws organiser storage drawer garage stack bolts lego",
@@ -183,7 +184,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "pipe-clip-25", title: "Pipe clip, 25 mm", categoryId: "parts", materialId: "asa", strength: "strong", filament: "#8b9099", field: "#d3d6da",
+    slug: "pipe-clip-25", title: "Pipe clip, 25 mm", categoryId: "parts", into: ["gardening", "boats"], materialId: "asa", strength: "strong", filament: "#8b9099", field: "#d3d6da",
     summary: "Snap-in saddle for 25 mm conduit, poly pipe or a pool hose. Two screws.",
     description: "Screw it down, then push the pipe in. The jaws spread and close behind it, and you can pull the pipe out again without undoing anything.\n\nMade in ASA it will sit in full sun for years. For indoor conduit, switch to PETG and it will cost a little less.",
     keywords: "pipe clamp conduit hose pool irrigation saddle bracket garden plumbing",
@@ -196,7 +197,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "chair-foot-25", title: "Chair foot for 25 mm tube", categoryId: "parts", materialId: "tpu", strength: "strong", filament: "#26282c", field: "#c5b8a4",
+    slug: "chair-foot-25", title: "Chair foot for 25 mm tube", categoryId: "parts", into: ["fixing"], materialId: "tpu", strength: "strong", filament: "#26282c", field: "#c5b8a4",
     summary: "Flexible cap that grips inside and out. Stops scratches and that scraping noise.",
     description: "Slides over the end of a round 25 mm steel tube. Eight ribs inside take up small differences in size, so it stays on when you drag the chair.\n\nPrinted in flexible TPU with a 6 mm solid base, because that is the part that wears out.",
     keywords: "chair leg cap foot rubber floor protector tube furniture stool replacement",
@@ -208,7 +209,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "marble-maze", title: "Pocket marble maze", categoryId: "play", materialId: "pla", strength: "display", filament: "#b4325f", field: "#e8b2c5",
+    slug: "marble-maze", title: "Pocket marble maze", categoryId: "play", into: ["games"], materialId: "pla", strength: "display", filament: "#b4325f", field: "#e8b2c5",
     summary: "Tilt an 8 mm ball bearing from one corner to the other. There is one way through.",
     description: "Walls are high enough to keep the ball in when you tilt it, and low enough to fish it out. The start and finish are the two round pockets.\n\n112 mm square. You need one 8 mm ball bearing, from any bike shop.",
     keywords: "game toy maze puzzle marble ball kids travel fidget",
@@ -256,7 +257,7 @@ export const ORIGINALS: Original[] = [
     },
   },
   {
-    slug: "plant-labels", title: "Garden labels, set of six", categoryId: "garden", materialId: "petg", strength: "display", filament: "#ece7da", field: "#8fb573",
+    slug: "plant-labels", title: "Garden labels, set of six", categoryId: "garden", into: ["gardening"], materialId: "petg", strength: "display", filament: "#ece7da", field: "#8fb573",
     summary: "Angled faces you can read standing up. Write on them with a paint marker.",
     description: "Push the spike into the bed and the name faces you, not the sky. The surface is slightly rough from printing, so a paint marker or pencil holds well.\n\nEach one is 110 mm long. PETG is fine for a few seasons. Choose ASA if they will sit in full sun all year.",
     keywords: "plant label marker garden seed herb vegetable stake sign",

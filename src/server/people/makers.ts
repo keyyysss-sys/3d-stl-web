@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, arrayContains, eq, inArray, ne, sql } from "drizzle-orm";
 import { km } from "../../lib/format";
 import { uuidv7 } from "../../lib/ids";
 import { db, schema, type Conn } from "../db";
@@ -20,7 +20,7 @@ export async function freeSlug(table: typeof M | typeof schema.designers | typeo
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
-export type MakerProfile = Pick<Maker, "displayName" | "bio" | "addressLine1" | "suburb" | "state" | "postcode" | "dailyPrintHours" | "maxOpenJobs" | "handlingDays" | "cutoffHour" | "workdays" | "offersShipping" | "offersCollection" | "collectionNotes" | "abn" | "gstRegistered">;
+export type MakerProfile = Pick<Maker, "displayName" | "bio" | "addressLine1" | "suburb" | "state" | "postcode" | "dailyPrintHours" | "maxOpenJobs" | "handlingDays" | "cutoffHour" | "workdays" | "offersShipping" | "offersCollection" | "collectionNotes" | "abn" | "gstRegistered"> & Partial<Pick<Maker, "into" | "mat">>;
 
 /** Standard Australian Business Number check digit. */
 export function validAbn(abn: string): boolean {
@@ -146,7 +146,7 @@ export async function setPrinterStatus(userId: string, printerId: string, status
 
 /** Columns that are safe to show anyone. The address, exact point and postcode-level precision never leave the server. */
 export const PUBLIC_MAKER = {
-  id: M.id, slug: M.slug, displayName: M.displayName, bio: M.bio, suburb: M.suburb, state: M.state, handlingDays: M.handlingDays, workdays: M.workdays, offersShipping: M.offersShipping,
+  id: M.id, slug: M.slug, displayName: M.displayName, bio: M.bio, into: M.into, mat: M.mat, suburb: M.suburb, state: M.state, handlingDays: M.handlingDays, workdays: M.workdays, offersShipping: M.offersShipping,
   offersCollection: M.offersCollection, ratingSum: M.ratingSum, ratingCount: M.ratingCount, isDemo: M.isDemo, pausedAt: M.pausedAt, createdAt: M.createdAt, publicLat: M.publicLat, publicLng: M.publicLng,
 } as const;
 
@@ -158,13 +158,13 @@ export async function printersOf(makerIds: string[], onlyLive: boolean) {
 }
 export type PrinterWithMaterials = Awaited<ReturnType<typeof printersOf>>[number];
 
-export type MakerFilter = { from?: { lat: number; lng: number } | null; materialId?: string | null; modelId?: string | null; method?: "ship" | "collect" | null; state?: State | null; includeDemo: boolean; limit?: number };
+export type MakerFilter = { from?: { lat: number; lng: number } | null; materialId?: string | null; modelId?: string | null; method?: "ship" | "collect" | null; state?: State | null; /** A hobby they share. */ into?: string | null; includeDemo: boolean; limit?: number };
 /** The public directory: live makers only, nearest first when we know where the visitor is. */
 export async function listMakers(f: MakerFilter) {
   const distance = f.from ? sql<number | null>`distance_km(${f.from.lat}, ${f.from.lng}, ${M.publicLat}, ${M.publicLng})` : sql<number | null>`null::float8`;
   const has = (extra: ReturnType<typeof sql>) => sql`exists (select 1 from printers p left join printer_materials pm on pm.printer_id = p.id and pm.in_stock where p.maker_id = ${M.id} and p.status = 'active' and p.verification = 'verified' ${extra})`;
   const rows = await db.select({ ...PUBLIC_MAKER, distanceKm: distance }).from(M).where(and(
-    eq(M.status, "active"), sql`${M.pausedAt} is null`, f.includeDemo ? undefined : eq(M.isDemo, false), f.method === "ship" ? eq(M.offersShipping, true) : f.method === "collect" ? eq(M.offersCollection, true) : undefined, f.state ? eq(M.state, f.state) : undefined,
+    eq(M.status, "active"), sql`${M.pausedAt} is null`, f.includeDemo ? undefined : eq(M.isDemo, false), f.method === "ship" ? eq(M.offersShipping, true) : f.method === "collect" ? eq(M.offersCollection, true) : undefined, f.state ? eq(M.state, f.state) : undefined, f.into ? arrayContains(M.into, [f.into]) : undefined,
     has(sql`${f.materialId ? sql`and pm.material_id = ${f.materialId}` : sql``} ${f.modelId ? sql`and p.model_id = ${f.modelId}` : sql``}`),
   )).orderBy(f.from ? distance : M.createdAt).limit(f.limit ?? 40);
   const printers = await printersOf(rows.map((r) => r.id), true);

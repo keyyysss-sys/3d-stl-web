@@ -18,6 +18,9 @@ export type Candidate = {
   makerUserId: string;
   makerSlug: string;
   makerName: string;
+  /** What they are into and the colour of their mat. Shown beside their price, and never a reason to choose them. */
+  into: string[];
+  mat: string;
   suburb: string;
   state: State;
   postcode: string;
@@ -69,7 +72,7 @@ const rule = (r: Row): MaterialRule => ({ needsEnclosure: r.needs_enclosure as b
 const toCandidate = (r: Row): Candidate => ({
   printerId: r.printer_id as string, printerName: r.nickname as string, modelId: r.model_id as string, modelName: `${r.manufacturer} ${r.model}`,
   usable: facts(r).usable as [number, number, number], limitations: r.limitations as string,
-  makerId: r.maker_id as string, makerUserId: r.user_id as string, makerSlug: r.slug as string, makerName: r.display_name as string,
+  makerId: r.maker_id as string, makerUserId: r.user_id as string, makerSlug: r.slug as string, makerName: r.display_name as string, into: r.into as string[], mat: r.mat as string,
   suburb: r.suburb as string, state: r.state as State, postcode: r.postcode as string,
   distanceKm: r.distance === null || r.distance === undefined ? null : Number(r.distance), ratingSum: Number(r.rating_sum), ratingCount: Number(r.rating_count),
   openJobs: Number(r.open_jobs), maxOpenJobs: Number(r.max_open_jobs), queueHours: Number(r.queue_hours),
@@ -99,7 +102,7 @@ export async function findPrinters(q: Search, conn: Conn = db): Promise<Candidat
   const { rows } = await conn.execute<Row>(sql`
     select p.id as printer_id, p.nickname, p.model_id, p.limitations, p.nozzle_hardened, p.has_enclosure, p.has_filtration,
       p.hourly_rate_cents, p.setup_fee_cents, p.minimum_job_cents, md.manufacturer, md.model, md.usable_x, md.usable_y, md.usable_z,
-      m.id as maker_id, m.user_id, m.slug, m.display_name, m.suburb, m.state, m.postcode, m.rating_sum, m.rating_count, m.max_open_jobs, m.gst_registered,
+      m.id as maker_id, m.user_id, m.slug, m.display_name, m.into, m.mat, m.suburb, m.state, m.postcode, m.rating_sum, m.rating_count, m.max_open_jobs, m.gst_registered,
       m.workdays, m.cutoff_hour, m.handling_days, m.daily_print_hours, m.offers_shipping, m.offers_collection, m.is_demo,
       pm.price_per_kg_cents, pm.colours, pm.in_stock, mm.support, mm.requirement, mt.needs_enclosure, mt.needs_filtration, mt.needs_hardened_nozzle,
       coalesce(w.open_jobs, 0) as open_jobs, coalesce(qh.hours, 0) as queue_hours, ${distance} as distance

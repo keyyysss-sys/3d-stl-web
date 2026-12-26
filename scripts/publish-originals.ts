@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { and, eq } from "drizzle-orm";
 import sharp from "sharp";
 import { BRAND } from "../src/config";
+import { intoText } from "../src/lib/hobbies";
 import { searchText } from "../src/server/catalogue/service";
 import { sliceAhead } from "../src/server/catalogue/prices";
 import { closeDb, db, schema } from "../src/server/db";
@@ -40,10 +41,10 @@ for (const [i, o] of ORIGINALS.entries()) {
   }
   const image = `/renders/${o.slug}.webp`, drawn = existsSync(`public${image}`);
   const values = {
-    title: o.title, summary: o.summary, description: o.description, creatorName: `${BRAND.name} originals`, categoryId: o.categoryId, licenceId: "original", modelFileId, contentSha: sha, tint: drawn ? await shade(`public${image}`) : o.field,
+    title: o.title, summary: o.summary, description: o.description, creatorName: `${BRAND.name} originals`, categoryId: o.categoryId, into: o.into ?? [], licenceId: "original", modelFileId, contentSha: sha, tint: drawn ? await shade(`public${image}`) : o.field,
     imagePath: drawn ? image : null, imageNote: "Drawn from the slicer's own toolpath for this file. Not a photo.", shownColour: o.filament,
     defaultMaterialId: o.materialId, defaultStrength: o.strength, needsSupports: false,
-    search: searchText({ title: o.title, summary: o.summary, description: o.description, creatorName: "" }, o.keywords),
+    search: searchText({ title: o.title, summary: o.summary, description: o.description, creatorName: "" }, `${o.keywords} ${intoText(o.into ?? [])}`),
   };
   // Whether it is listed, and where on the homepage, is up to staff from then on. A release must not undo what they did.
   if (now) await db.update(D).set(values).where(eq(D.id, now.id));

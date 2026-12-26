@@ -61,9 +61,9 @@ describe("maker privacy and rules", () => {
     const [pub] = await listMakers({ includeDemo: false });
     const text = JSON.stringify(pub);
     expect(text).not.toMatch(/Private Street/);
-    expect(text).not.toContain(String(row.lat));
-    expect(text).not.toContain(String(row.lng));
-    expect([pub.publicLat, pub.publicLng]).not.toEqual([row.lat, row.lng]);
+    expect(text).not.toMatch(/"(lat|lng|precision|postcode|addressLine1)":/);
+    // By distance, because a shift due east or west leaves the latitude almost as it was.
+    expect(distanceKm({ lat: row.lat!, lng: row.lng! }, { lat: pub.publicLat!, lng: pub.publicLng! })).toBeGreaterThan(0.29);
     const [c] = await findPrinters({ need: { size: [10, 10, 10], materialId: "pla", autoOrient: true }, method: "ship", from: null, limit: 1 });
     expect(JSON.stringify(c)).not.toMatch(/Private Street/);
   });

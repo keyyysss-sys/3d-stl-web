@@ -9,7 +9,7 @@ import { ableNow, destOf, getQuote, heldUntil, offerFrom, PROBLEMS, ratesFor, si
 
 export type PrinterCard = {
   printerId: string; model: string; nickname: string; usable: [number, number, number];
-  makerName: string; makerSlug: string; suburb: string; state: string; distanceKm: number | null; ratingSum: number; ratingCount: number; isDemo: boolean;
+  makerName: string; makerSlug: string; /** Shown, and never part of who is chosen. */ into: string[]; mat: string; suburb: string; state: string; distanceKm: number | null; ratingSum: number; ratingCount: number; isDemo: boolean;
   offersShipping: boolean; offersCollection: boolean; queueHours: number; limitations: string;
   /** Null while the slicer is still working out this printer's price. */
   offer: { itemsCents: number; shippingCents: number; totalCents: number; shippingLabel: string; dispatchBy: string; arriveFrom: string | null; arriveTo: string | null; printSeconds: number } | null;
@@ -31,7 +31,7 @@ export type QuoteView = {
   colours: { name: string; hex: string }[];
   slicer: { version: string; machine: string; process: string; filament: string; layers: number } | null;
   /** Prices makers worked out themselves, for parts the slicer could not price. Only those that can still be had. */
-  hand: { id: string; maker: string; slug: string; isDemo: boolean; suburb: string; state: string; itemsCents: number; shippingCents: number; productionDays: number; note: string; until: string; chosen: boolean }[];
+  hand: { id: string; maker: string; slug: string; into: string[]; mat: string; isDemo: boolean; suburb: string; state: string; itemsCents: number; shippingCents: number; productionDays: number; note: string; until: string; chosen: boolean }[];
   /** While makers are being asked: how many have it in front of them now, and how many have been asked in all. */
   asking: { looking: number; asked: number } | null;
   /** The maker whose price they picked, once that maker cannot do it any more. */
@@ -43,7 +43,7 @@ export type QuoteView = {
 };
 
 const card = (c: Candidate, offer: PrinterCard["offer"]): PrinterCard => ({
-  printerId: c.printerId, model: c.modelName, nickname: c.printerName, usable: c.usable, makerName: c.makerName, makerSlug: c.makerSlug, suburb: c.suburb, state: c.state, distanceKm: c.distanceKm,
+  printerId: c.printerId, model: c.modelName, nickname: c.printerName, usable: c.usable, makerName: c.makerName, makerSlug: c.makerSlug, into: c.into, mat: c.mat, suburb: c.suburb, state: c.state, distanceKm: c.distanceKm,
   ratingSum: c.ratingSum, ratingCount: c.ratingCount, isDemo: c.isDemo, offersShipping: c.offersShipping, offersCollection: c.offersCollection, queueHours: Math.round(c.queueHours * 10) / 10, limitations: c.limitations, offer,
 });
 
@@ -60,7 +60,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     q.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, q.projectId)) : [],
     db.select().from(schema.materials).orderBy(schema.materials.position),
     q.sliceId ? slicerFacts(q.sliceId) : null,
-    db.select({ id: schema.manualQuotes.id, itemsCents: schema.manualQuotes.itemsCents, shippingCents: schema.manualQuotes.shippingCents, productionDays: schema.manualQuotes.productionDays, note: schema.manualQuotes.note, answeredAt: schema.manualQuotes.answeredAt, declinedAt: schema.manualQuotes.declinedAt, maker: schema.makers.displayName, slug: schema.makers.slug, isDemo: schema.makers.isDemo, printerId: schema.manualQuotes.printerId, suburb: schema.makers.suburb, state: schema.makers.state })
+    db.select({ id: schema.manualQuotes.id, itemsCents: schema.manualQuotes.itemsCents, shippingCents: schema.manualQuotes.shippingCents, productionDays: schema.manualQuotes.productionDays, note: schema.manualQuotes.note, answeredAt: schema.manualQuotes.answeredAt, declinedAt: schema.manualQuotes.declinedAt, maker: schema.makers.displayName, slug: schema.makers.slug, into: schema.makers.into, mat: schema.makers.mat, isDemo: schema.makers.isDemo, printerId: schema.manualQuotes.printerId, suburb: schema.makers.suburb, state: schema.makers.state })
       .from(schema.manualQuotes).innerJoin(schema.printers, eq(schema.printers.id, schema.manualQuotes.printerId)).innerJoin(schema.makers, eq(schema.makers.id, schema.printers.makerId)).where(eq(schema.manualQuotes.quoteId, q.id)),
     q.status === "ordered" ? db.select({ code: schema.orders.code }).from(schema.orders).where(eq(schema.orders.quoteId, q.id)).orderBy(desc(schema.orders.createdAt)).limit(1) : [],
   ]);
@@ -109,7 +109,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     printer: mine, others: rest, deliveries, colours,
     materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: stock.get(m.id)?.count ?? 0, why: stock.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
     slicer, asking: q.status === "manual_requested" ? { looking: current.filter((h) => !h.answeredAt).length, asked: hand.length } : null,
-    hand: prices.map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note, until: heldUntil(h.answeredAt!).toISOString() })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
+    hand: prices.map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, into: h.into, mat: h.mat, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note, until: heldUntil(h.answeredAt!).toISOString() })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
     lost: manual && open && !mine ? (hand.find((h) => h.printerId === q.printerId)?.maker ?? "This maker") : null,
     askedWith: { email: q.askEmail, note: q.askNote },
     otherWay: alt ? { method: other, suburb: alt.suburb, state: alt.state, distanceKm: alt.distanceKm } : null,

@@ -30,7 +30,7 @@ export async function orderView(viewer: Reader, code: string) {
     o.parcelId ? db.select({ code: O.code, title: O.title, status: O.status }).from(O).where(and(eq(O.parcelId, o.parcelId), ne(O.id, o.id))).orderBy(O.id) : [],
     jobOf(db, o),
   ]);
-  const [asked] = offer?.status === "offered" ? await db.select({ name: schema.makers.displayName, suburb: schema.makers.suburb, state: schema.makers.state, isDemo: schema.makers.isDemo }).from(schema.makers).where(eq(schema.makers.id, offer.makerId)) : [];
+  const [asked] = offer?.status === "offered" ? await db.select({ name: schema.makers.displayName, slug: schema.makers.slug, into: schema.makers.into, mat: schema.makers.mat, suburb: schema.makers.suburb, state: schema.makers.state, isDemo: schema.makers.isDemo }).from(schema.makers).where(eq(schema.makers.id, offer.makerId)) : [];
   const threads = await db.select({ id: schema.threads.id, makerId: schema.threads.makerId, name: schema.makers.displayName, last: schema.threads.lastMessageAt, read: schema.threads.customerReadAt }).from(schema.threads).innerJoin(schema.makers, eq(schema.makers.id, schema.threads.makerId)).where(eq(schema.threads.orderId, o.id)).orderBy(desc(schema.threads.createdAt));
   const [analysis] = q ? await db.select({ meshFileId: schema.modelAnalyses.meshFileId, x: schema.modelAnalyses.sizeX, y: schema.modelAnalyses.sizeY, z: schema.modelAnalyses.sizeZ }).from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.q.modelFileId)) : [];
   const [stock] = q?.shown && q.q.colour && (o.printerId ?? q.q.printerId) ? await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, (o.printerId ?? q.q.printerId)!), eq(schema.printerMaterials.materialId, q.q.materialId))) : [];
@@ -43,7 +43,7 @@ export async function orderView(viewer: Reader, code: string) {
     price: forCustomer(o.price), requestCode: request?.code ?? null,
     /** Other prints that travel, or travelled, in the same parcel. */
     parcel, /** What comes back if they cancel this one now. Less than they paid when others in the parcel still need the postage. */ cancelCents: comesBack(o, job),
-    maker: maker ? { name: maker.displayName, slug: maker.status === "active" ? maker.slug : null, suburb: maker.suburb, state: maker.state, isDemo: maker.isDemo } : null,
+    maker: maker ? { name: maker.displayName, slug: maker.status === "active" ? maker.slug : null, into: maker.into, mat: maker.mat, suburb: maker.suburb, state: maker.state, isDemo: maker.isDemo } : null,
     printer: printer ? `${printer.brand} ${printer.name}` : null,
     asked: asked && offer ? { ...asked, respondBy: offer.respondBy } : null,
     pickup: going ? { address: `${maker.addressLine1}, ${maker.suburb} ${maker.state} ${maker.postcode}`, notes: maker.collectionNotes } : null,

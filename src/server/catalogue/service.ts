@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, arrayContains, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { intoText } from "../../lib/hobbies";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
@@ -9,7 +10,7 @@ const { designs: D, licences: L, categories: C, designSources: S } = schema;
 
 export const LISTING = {
   id: D.id, slug: D.slug, title: D.title, summary: D.summary, description: D.description, creatorName: D.creatorName, creatorUrl: D.creatorUrl, imagePath: D.imagePath, imageFileId: D.imageFileId, imageNote: D.imageNote, tint: D.tint,
-  sourceUrl: D.sourceUrl, modelFileId: D.modelFileId, defaultMaterialId: D.defaultMaterialId, publishedAt: D.publishedAt, categoryId: C.id, categoryName: C.name,
+  sourceUrl: D.sourceUrl, modelFileId: D.modelFileId, defaultMaterialId: D.defaultMaterialId, publishedAt: D.publishedAt, into: D.into, categoryId: C.id, categoryName: C.name,
   licenceId: L.id, licenceName: L.name, licenceUrl: L.url, licenceSummary: L.summary, allowsPaidPrinting: L.allowsPaidPrinting, requiresAttribution: L.requiresAttribution, sourceId: S.id, sourceName: S.name,
 } as const;
 
@@ -22,10 +23,10 @@ export function tsQuery(words: string): SQL | null {
   return terms.length ? sql`to_tsquery('english', ${terms.map((t) => `${t}:*`).join(" | ")})` : null;
 }
 
-export async function listDesigns(f: { q?: string | null; categoryId?: string | null; featured?: boolean; sourceId?: string | null; limit?: number; offset?: number }): Promise<{ items: Listing[]; total: number }> {
+export async function listDesigns(f: { q?: string | null; categoryId?: string | null; /** A hobby it is for. */ into?: string | null; featured?: boolean; sourceId?: string | null; limit?: number; offset?: number }): Promise<{ items: Listing[]; total: number }> {
   const query = f.q ? tsQuery(f.q) : null;
   const vector = sql`to_tsvector('english', ${D.search})`;
-  const where = and(eq(D.status, "published"), f.categoryId ? eq(D.categoryId, f.categoryId) : undefined, f.sourceId ? eq(D.sourceId, f.sourceId) : undefined, f.featured ? sql`${D.featuredRank} is not null` : undefined, query ? sql`${vector} @@ ${query}` : undefined);
+  const where = and(eq(D.status, "published"), f.categoryId ? eq(D.categoryId, f.categoryId) : undefined, f.into ? arrayContains(D.into, [f.into]) : undefined, f.sourceId ? eq(D.sourceId, f.sourceId) : undefined, f.featured ? sql`${D.featuredRank} is not null` : undefined, query ? sql`${vector} @@ ${query}` : undefined);
   const [items, [n]] = await Promise.all([
     base().where(where).orderBy(query ? sql`ts_rank(${vector}, ${query}) desc` : sql`${D.featuredRank} asc nulls last`, desc(D.publishedAt), D.id).limit(f.limit ?? 24).offset(f.offset ?? 0),
     db.select({ n: sql<number>`count(*)` }).from(D).where(where),
@@ -50,7 +51,7 @@ export async function findDuplicate(sha: string, exceptId?: string) {
   return (await db.select({ id: D.id, slug: D.slug, title: D.title, sourceId: D.sourceId }).from(D).where(and(eq(D.contentSha, sha), sql`${D.status} <> 'hidden'`, exceptId ? sql`${D.id} <> ${exceptId}` : undefined)))[0];
 }
 
-export type Submission = { title: string; summary: string; description: string; categoryId: string; licenceId: string; modelFileId: string; imageFileId: string; sourceUrl: string | null; creatorName: string; confirmsRights: boolean };
+export type Submission = { title: string; summary: string; description: string; categoryId: string; licenceId: string; modelFileId: string; imageFileId: string; sourceUrl: string | null; creatorName: string; into?: string[]; confirmsRights: boolean };
 
 /** A creator lists their own design. Nothing is public until a person has checked it. */
 export async function submitDesign(user: { id: string }, viewer: Viewer, i: Submission): Promise<string> {
@@ -67,7 +68,7 @@ export async function submitDesign(user: { id: string }, viewer: Viewer, i: Subm
     const slug = await freeSlug(D, i.title, tx);
     await startAnalysis(tx, model);
     const { confirmsRights: _c, ...rest } = i;
-    const [d] = await tx.insert(D).values({ ...rest, slug, sourceId: "creators", sourceRef: model.id, creatorId: user.id, contentSha: model.sha256, status: "pending_review", needsSupports: true, imageNote: "Picture supplied by the creator", search: searchText(i) }).returning();
+    const [d] = await tx.insert(D).values({ ...rest, slug, sourceId: "creators", sourceRef: model.id, creatorId: user.id, contentSha: model.sha256, status: "pending_review", needsSupports: true, imageNote: "Picture supplied by the creator", search: searchText(i, intoText(i.into ?? [])) }).returning();
     return d.id;
   });
 }
