@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookieOptions, VISITOR_COOKIE } from "./server/auth/cookies";
-import { openToAll } from "./server/files/listed";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -21,15 +20,29 @@ function policy(): string {
 /** Our own pictures, and uploaded ones by their id. Nothing else goes through the image resizer. */
 const PICTURE = /^\/renders\/[\w-]+\.webp$|^\/api\/files\/([0-9a-f-]{36})$/;
 
+/**
+ * Whether anybody may open this file. Some hosts, Netlify among them, run this file away from the server, where the database driver
+ * does not load. So nothing here may import the database: `/api/files/[id]/open` looks it up. Only a plain yes counts.
+ */
+async function openToAll(req: NextRequest, id: string): Promise<boolean> {
+  // Next sets PORT where it runs its own server, and that server is right here. Elsewhere the site's own address is the way in, and a
+  // site that is closed to the public also wants the visitor's cookies.
+  const port = process.env.PORT;
+  const res = await fetch(new URL(`/api/files/${id}/open`, port ? `http://127.0.0.1:${port}` : req.nextUrl.origin), {
+    headers: port ? {} : { cookie: req.headers.get("cookie") ?? "" }, cache: "no-store", redirect: "manual",
+  });
+  return res.status === 204;
+}
+
 /** The resizer keeps its copies and has no way to drop one, so the question whether anybody may see a picture is asked here, every time. */
-async function resizable(url: string): Promise<boolean> {
-  const found = PICTURE.exec(url);
-  return !!found && (!found[1] || (UUID.test(found[1]) && (await openToAll(found[1]))));
+async function resizable(req: NextRequest): Promise<boolean> {
+  const found = PICTURE.exec(req.nextUrl.searchParams.get("url") ?? "");
+  return !!found && (!found[1] || (UUID.test(found[1]) && (await openToAll(req, found[1]))));
 }
 
 /** Gives each browser a private id, so uploads, quotes and the bag work without an account. */
 export async function proxy(req: NextRequest) {
-  if (req.nextUrl.pathname.startsWith("/_next/image")) return (await resizable(req.nextUrl.searchParams.get("url") ?? "")) ? NextResponse.next() : new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  if (req.nextUrl.pathname.startsWith("/_next/image")) return (await resizable(req)) ? NextResponse.next() : new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   const known = UUID.test(req.cookies.get(VISITOR_COOKIE)?.value ?? "");
   const id = known ? "" : crypto.randomUUID();
   if (!known) req.cookies.set(VISITOR_COOKIE, id);
