@@ -25,6 +25,9 @@ export function DemoTag() {
   return <span title="Made up for trying the site. Not a real person." className="inline-flex min-h-5 items-center rounded-picture border border-ash px-1.5 text-xs font-bold leading-none text-ash">Demo</span>;
 }
 
+/** An empty list under a heading. The line runs as wide as the tables around it, the words stop where they are easy to read. */
+export const Nothing = ({ children }: { children: ReactNode }) => <div className="mt-3 border-t-2 border-ink pt-4"><p className="max-w-prose text-ash">{children}</p></div>;
+
 export function Notice({ tone = "note", title, children, className }: { tone?: "note" | "problem"; title?: string; children?: ReactNode; className?: string }) {
   return (
     <div role={tone === "problem" ? "alert" : undefined} className={cx("border-l-[6px] py-3 pr-4 pl-4", tone === "problem" ? "border-stop bg-stop-pale" : "border-ink bg-road", className)}>

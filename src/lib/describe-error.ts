@@ -10,5 +10,9 @@ export function describeError(e: unknown, withStack = false): string {
     const where = withStack ? (e.stack?.split("\n").filter((l) => /^\s+at .*\/(src|worker|dist)\//.test(l)).slice(0, 4).join("\n") ?? "") : "";
     return `Database error${table ? ` on ${table}` : ""}: ${cause}${where ? `\n${where}` : ""}`.slice(0, 1500);
   }
-  return ((withStack && e.stack) || e.message).slice(0, 1500);
+  // Node only says "fetch failed" and keeps the reason, an address it could not find or a refused connection, underneath.
+  const why = e.message === "fetch failed" && e.cause instanceof Error ? e.cause.message || String((e.cause as NodeJS.ErrnoException).code ?? "") : "";
+  const message = why ? `Could not connect: ${why}` : e.message;
+  if (!withStack || !e.stack) return message.slice(0, 1500);
+  return (why ? [message, ...e.stack.split("\n").filter((l) => /^\s+at /.test(l))].join("\n") : e.stack).slice(0, 1500);
 }

@@ -241,10 +241,13 @@ function Join() {
   return (
     <section className="grid border-t-2 border-ink md:grid-cols-2" aria-label="Work with us">
       {[["/sell", "Own a printer?", "Put it to work for somebody nearby. Set your own rates, take the jobs you want and pause whenever you like.", "Sell printing services"], ["/offer-design", "Learning to design?", "Draw something a stranger really needs, and be paid when they approve it. Students are listed first. Hobbyists and professionals are welcome too.", "Offer design services"]].map(([href, title, body, cta], i) => (
-        <div key={href} className={`px-[clamp(1rem,4vw,3rem)] py-14 md:py-20 ${i ? "border-t-2 border-ink md:border-t-0 md:border-l-2" : ""}`}>
-          <h2 className="text-3xl">{title}</h2>
-          <p className="prose mt-4 max-w-md">{body}</p>
-          <Link href={href} className="btn btn-plain mt-7">{cta}</Link>
+        <div key={href} className={i ? "border-t-2 border-ink md:border-t-0 md:border-l-2" : ""}>
+          {/* Half of the page width each, so both halves line up with everything above on a wide screen. */}
+          <div className={`max-w-[42.5rem] px-[clamp(1rem,4vw,3rem)] py-14 md:py-20 ${i ? "" : "md:ml-auto"}`}>
+            <h2 className="text-3xl">{title}</h2>
+            <p className="prose mt-4 max-w-md">{body}</p>
+            <Link href={href} className="btn btn-plain mt-7">{cta}</Link>
+          </div>
         </div>
       ))}
     </section>

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count, day, duration, km, money, when } from "@/lib/format";
 import { requireUser } from "@/server/auth/viewer";
@@ -9,7 +9,7 @@ import { makerForUser } from "@/server/orders/core";
 import { makerJobs, setupOf, type MakerJob } from "@/server/orders/maker-view";
 import { add, titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
-import { Notice, Status } from "@/ui/bits";
+import { Nothing, Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Tile } from "@/ui/look";
 import { one } from "@/ui/searched";
@@ -55,7 +55,6 @@ async function Jobs({ searchParams }: PageProps<"/maker">) {
   );
 }
 
-const Nothing = ({ children }: { children: ReactNode }) => <p className="mt-3 max-w-prose border-t-2 border-ink pt-4 text-ash">{children}</p>;
 const what = (j: MakerJob) => `${j.quantity} × ${plain(j.material)}${j.colour ? `, ${j.colour.toLowerCase()}` : ""}`;
 
 /** One question for everything that goes in one parcel. */

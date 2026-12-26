@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count, day, money, moneyShort, when } from "@/lib/format";
 import { requireUser } from "@/server/auth/viewer";
 import { studentOf } from "@/server/people/students";
 import { designerWork, studioSetup, type AskedBrief, type DesignJob } from "@/server/requests/designer-view";
 import { designerForUser } from "@/server/requests/service";
-import { Notice, Status } from "@/ui/bits";
+import { Nothing, Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { SchoolNote } from "@/ui/school-note";
 import { Suspended } from "@/ui/suspended";
@@ -61,7 +61,6 @@ async function Work() {
   );
 }
 
-const Nothing = ({ children }: { children: ReactNode }) => <p className="mt-3 max-w-prose border-t-2 border-ink pt-4 text-ash">{children}</p>;
 
 /** A brief is mostly its photo, so the photo gets the room. */
 function Asked({ b, first }: { b: AskedBrief; first: boolean }) {

@@ -63,7 +63,7 @@ async function Listing({ params }: { params: Props["params"] }) {
             <Suspense><Saved id={d.id} /></Suspense>
           </div>
         </div>
-        {d.imageNote && <p className="px-[clamp(1rem,4vw,3rem)] pb-3 text-xs text-ink/75">{d.imageNote}</p>}
+        {d.imageNote && <p className="wrap pb-3 text-xs text-ink/75">{d.imageNote}</p>}
       </section>
       <div className="wrap grid gap-x-16 gap-y-12 py-14 md:py-20 lg:grid-cols-[7fr_5fr]">
         <div>
