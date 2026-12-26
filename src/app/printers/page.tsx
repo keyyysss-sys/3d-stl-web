@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { asTitle, HOBBIES, hobby } from "@/lib/hobbies";
 import { getPlace } from "@/server/place";
-import { makers, materials, near, printerModels } from "@/server/public";
+import { anybody, makers, materials, near, printerModels } from "@/server/public";
 import { BuildSpace } from "@/ui/build-space";
 import { Filter, FilterForm } from "@/ui/filter-form";
 import { MakerMap, pinsOf } from "@/ui/map";
@@ -24,7 +24,7 @@ const PAGE = 30;
 
 async function Directory({ params }: { params: PageProps<"/printers">["searchParams"] }) {
   const p = await params, q = one(p.q), place = await getPlace(), from = near(place);
-  const [mats, models, everyone] = await Promise.all([materials(), printerModels(), makers({ from, limit: 500 })]);
+  const [mats, models, everyone, there] = await Promise.all([materials(), printerModels(), makers({ from, limit: 500 }), anybody()]);
   const material = mats.find((m) => m.id === one(p.material)) ?? null, model = models.find((m) => m.id === one(p.model)) ?? null, into = hobby(one(p.into));
   const method = (["ship", "collect"] as const).find((m) => m === one(p.by)) ?? null, n = Math.min(500, Math.max(PAGE, Number(one(p.show)) || 0));
   const list = material || model || method || into ? await makers({ from, materialId: material?.id, modelId: model?.id, method, into: into?.id, limit: 500 }) : everyone;
@@ -39,13 +39,20 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
       <MatBand aria-labelledby="find" className="grid items-center gap-x-[calc(var(--cm)*2)] gap-y-8 pt-[calc(var(--cm)*0.8)] lg:grid-cols-[calc(var(--cm)*21)_minmax(0,1fr)]">
         <div className="pt-12 lg:pb-16">
           <h1 id="find" className="max-w-[12ch] text-4xl">{place ? `Who prints near ${place.suburb}?` : "Find a printer near you"}</h1>
-          <p className="mt-5 w-fit max-w-md bg-mat text-lg">{everyone.length ? `${count(everyone.length, "person", "people")} with a printer ${everyone.length === 1 ? "is" : "are"} taking work. When you price something, the nearest one who can make it is chosen for you, and you can switch.` : "Nobody is taking work yet."}</p>
+          <p className="mt-5 w-fit max-w-md bg-mat text-lg">{everyone.length ? `${count(everyone.length, "person", "people")} with a printer ${everyone.length === 1 ? "is" : "are"} taking work. When you price something, the nearest one who can make it is chosen for you, and you can switch.` : there === "empty" ? "Nobody is taking work yet." : "Nobody is taking work right now."}</p>
           <div className="lying mt-7 max-w-md rounded-picture bg-paper p-5 text-ink"><PlaceForm place={place} label={place ? "Change suburb" : "Your suburb or postcode"} /></div>
         </div>
         <MakerMap dark className="mb-8 w-full max-w-2xl justify-self-center lg:my-8" pins={pinsOf(list, place)} you={place && { ...place, label: place.suburb }} />
       </MatBand>
       <div className="wrap pb-24">
-        <section className="pt-12 md:pt-16" aria-labelledby="list">
+        {!everyone.length && (
+          <section className="pt-12 md:pt-16" aria-labelledby="list">
+            <h2 id="list" className="text-3xl">{there === "empty" ? "The first name here could be yours" : "Everybody is having a break"}</h2>
+            <p className="prose mt-4">Got a printer at home? You set your own prices, and you say yes or no to every job.</p>
+            <p className="mt-6"><Link href="/sell" className="btn btn-plain">Sell printing services</Link></p>
+          </section>
+        )}
+        {everyone.length > 0 && <section className="pt-12 md:pt-16" aria-labelledby="list">
           <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5">
             <h2 id="list" className="scroll-mt-6 text-3xl">{list.length === everyone.length ? "Everyone taking work" : count(list.length, "match", "matches")}</h2>
             <FilterForm action="/printers" className="grid w-full grid-cols-2 items-end gap-3 md:flex md:w-auto [&_label]:md:w-44">
@@ -63,9 +70,9 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
               {list.length > n && <p><Link scroll={false} href={to({ show: String(n + PAGE) })} className="btn btn-plain">Show more people</Link></p>}
             </>
           ) : (
-            <div className="mt-7 border-y-2 border-ink py-10"><h3 className="text-xl">Nobody matches all of that</h3><p className="mt-2 max-w-prose text-ash">Clear a filter, or upload your file anyway. If nobody can price it straight away, we ask makers to look at it by hand.</p><div className="mt-6 flex flex-wrap gap-3"><Link href="/printers" className="btn btn-plain">Clear filters</Link><Link href="/upload" className="btn btn-plain">Upload a file</Link></div></div>
+            <div className="mt-7 border-t-2 border-ink pt-8"><h3 className="text-xl">Nobody matches all of that</h3><p className="mt-2 max-w-prose text-ash">Clear a filter, or upload your file anyway. If nobody can price it straight away, we ask makers to look at it by hand.</p><div className="mt-6 flex flex-wrap gap-3"><Link href="/printers" className="btn btn-plain">Clear filters</Link><Link href="/upload" className="btn btn-plain">Upload a file</Link></div></div>
           )}
-        </section>
+        </section>}
         <section className="mt-14 border-t-2 border-ink pt-10" aria-labelledby="machines">
           <h2 id="machines" className="text-3xl">How big can it be?</h2>
           <p className="prose mt-3">The largest single piece each printer can make, all drawn to the same scale. The cube inside is 10 cm each way. Bigger things are printed in parts and joined.</p>
@@ -86,7 +93,7 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
           </ul>
           <p className="mt-8 max-w-prose text-sm text-ash">Sizes come from each manufacturer’s own documents. Where the slicer allows a little less, we use the smaller figure. <Link href="/how-it-works#printers" className="link">See the sources</Link></p>
         </section>
-        <section className="mt-20 flex flex-wrap items-center justify-between gap-6 border-t-2 border-ink pt-8"><h2 className="text-xl">Own a printer that sits idle most of the week?</h2><Link href="/sell" className="btn btn-plain">Sell printing services</Link></section>
+        {everyone.length > 0 && <section className="mt-20 flex flex-wrap items-center justify-between gap-6 border-t-2 border-ink pt-8"><h2 className="text-xl">Own a printer that sits idle most of the week?</h2><Link href="/sell" className="btn btn-plain">Sell printing services</Link></section>}
       </div>
     </>
   );

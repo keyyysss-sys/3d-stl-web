@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { asTitle, hobby, type Hobby } from "@/lib/hobbies";
 import { getPlace } from "@/server/place";
-import { designers, designs, hobbies, makers, near } from "@/server/public";
+import { anybody, designers, designs, hobbies, makers, near } from "@/server/public";
 import { DesignCard, PricesNote } from "@/ui/design-card";
 import { UploadButton, UploadTile } from "@/ui/drop";
 import { MatBand, Thing, topOf, type Top } from "@/ui/mat";
@@ -36,7 +36,7 @@ async function Into({ params }: { params: Props["params"] }) {
   if (!h) notFound();
   await io();
   const place = await getPlace();
-  const [{ items, total }, print, draw, all] = await Promise.all([designs({ into: h.id, limit: SHOWN }), makers({ from: near(place), into: h.id, limit: 60 }), designers({ into: h.id, limit: 60 }), hobbies()]);
+  const [{ items, total }, print, draw, all, there] = await Promise.all([designs({ into: h.id, limit: SHOWN }), makers({ from: near(place), into: h.id, limit: 60 }), designers({ into: h.id, limit: 60 }), hobbies(), anybody()]);
   const nobody = !print.length && !draw.length;
   const parts = items.filter((d) => topOf(d.slug)).slice(0, 4);
   const tags = [print[0] && { href: `/printers/${print[0].slug}`, tag: makerTag(print[0]) }, draw[0] && { href: `/designers/${draw[0].slug}`, tag: designerTag(draw[0]) }, print[1] && { href: `/printers/${print[1].slug}`, tag: makerTag(print[1]) }].filter((x) => !!x);
@@ -75,8 +75,10 @@ async function Into({ params }: { params: Props["params"] }) {
       <section className="wrap pt-20 md:pt-24" aria-labelledby="who">
         {nobody ? (
           <>
-            <h2 id="who" className="text-3xl">Nobody here has said they are into {h.name}</h2>
-            <p className="prose mt-4">That makes no difference to getting it made. We go by distance, and by whose printer can do the job. <Link href="/printers" className="link">See everyone who prints</Link>, or <Link href="/sell" className="link">join in</Link> and be the first.</p>
+            <h2 id="who" className="text-3xl">Nobody here has said they are into {h.name}{there !== "open" && " yet"}</h2>
+            <p className="prose mt-4">{there === "open"
+              ? <>That makes no difference to getting it made. We go by distance, and by whose printer can do the job. <Link href="/printers" className="link">See everyone who prints</Link>, or <Link href="/sell" className="link">join in</Link> and be the first.</>
+              : <><Link href="/sell" className="link">Join in</Link> and be the first.</>}</p>
           </>
         ) : (
           <>

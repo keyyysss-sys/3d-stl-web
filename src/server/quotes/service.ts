@@ -159,6 +159,12 @@ export const askSoon = (conn: Conn, quoteId: string) => enqueue(conn, "quote.ask
 export const ableNow = (q: Quote, printerIds: string[], conn: Conn = db): Promise<Candidate[]> =>
   findPrinters({ need: anySize(q.materialId), method: q.delivery, from: destOf(q), excludeUserId: q.userId, printerIds, ignoreCapacity: true, limit: printerIds.length }, conn);
 
+/** Makers who could work out a price for this part by hand, nearest first, each with one printer. The page counts them before it promises anything. */
+export async function couldPrice(q: Quote, notAgain: string[] = [], conn: Conn = db): Promise<Candidate[]> {
+  const found = await findPrinters({ need: anySize(q.materialId), method: q.delivery, from: destOf(q), excludeUserId: q.userId, excludeMakers: notAgain, limit: 30 }, conn);
+  return found.filter((c, n) => found.findIndex((x) => x.makerId === c.makerId) === n);
+}
+
 /** The slice for this part on this printer model. If the slicer's own orientation fails, tries the part as uploaded. */
 export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candidate, "modelId" | "usable">): Promise<Slice | null> {
   const config = { meshFileId: a.meshFileId!, modelId: c.modelId, materialId: q.materialId, quality: q.quality, strength: q.strength, supports: q.supports };

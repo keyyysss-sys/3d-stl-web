@@ -9,7 +9,7 @@ import type { State } from "./delivery/calendar";
 import { demoVisible } from "./matching/query";
 import { modelChoices } from "./orders/maker-view";
 import { listDesigners } from "./people/designers";
-import { listMakers, PUBLIC_MAKER, printersOf } from "./people/makers";
+import { listMakers, PUBLIC_MAKER, printersOf, whoPrints } from "./people/makers";
 import { reviewsFor } from "./reviews/service";
 
 /** Pages everyone sees the same are read from here and kept for a minute, so a busy day does not reach the database. */
@@ -112,6 +112,13 @@ export async function makers(f: { from: { lat: number; lng: number } | null; mat
   cacheLife("minutes");
   cacheTag("makers");
   return listMakers({ ...f, includeDemo: demoVisible() });
+}
+/** A new site has nobody who prints yet, and says so instead of talking as if it had. */
+export async function anybody() {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("makers");
+  return whoPrints(demoVisible());
 }
 export const near = (p: { lat: number; lng: number } | null) => p && { lat: Math.round(p.lat * 100) / 100, lng: Math.round(p.lng * 100) / 100 };
 

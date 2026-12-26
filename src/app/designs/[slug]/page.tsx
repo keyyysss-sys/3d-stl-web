@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { BRAND } from "@/config";
 import { date, moneyShort, size } from "@/lib/format";
 import { getViewer } from "@/server/auth/viewer";
-import { design, designs } from "@/server/public";
+import { anybody, design, designs } from "@/server/public";
 import { isSaved } from "@/server/saved";
 import { Prose, Specs } from "@/ui/bits";
 import { deliveryNote, DesignCard, fitOf, pictureOf } from "@/ui/design-card";
@@ -33,7 +33,7 @@ export default function Page({ params }: Props) {
 async function Listing({ params }: { params: Props["params"] }) {
   const d = await design((await params).slug);
   if (!d) notFound();
-  const src = pictureOf(d), printable = d.allowsPaidPrinting && !!d.modelFileId;
+  const src = pictureOf(d), printable = d.allowsPaidPrinting && !!d.modelFileId, open = !!d.from || (await anybody()) === "open";
   return (
     <>
       <Track event="design_view" journey="design" />
@@ -50,8 +50,8 @@ async function Listing({ params }: { params: Props["params"] }) {
             <div className="sheet sheet-flush mt-7 max-w-md p-6 sm:p-7">
               {printable ? (
                 <>
-                  {d.from ? <p className="figures flex items-baseline justify-between gap-4"><span>From</span><span className="text-3xl font-extrabold tracking-tight">{moneyShort(d.from.cents)}</span></p> : <p className="text-lg font-bold">Priced on the next page</p>}
-                  <p className="mt-1.5 mb-5 text-sm text-ash">{d.from ? `The cheapest maker’s price for one. ${deliveryNote([d.from])} Next you choose the maker and see the full price.` : "Next you see the maker, the material and the full price with delivery."}</p>
+                  {d.from ? <p className="figures flex items-baseline justify-between gap-4"><span>From</span><span className="text-3xl font-extrabold tracking-tight">{moneyShort(d.from.cents)}</span></p> : <p className="text-lg font-bold">{open ? "Priced on the next page" : "Nobody can print this yet"}</p>}
+                  <p className="mt-1.5 mb-5 text-sm text-ash">{d.from ? `The cheapest maker’s price for one. ${deliveryNote([d.from])} Next you choose the maker and see the full price.` : open ? "Next you see the maker, the material and the full price with delivery." : "Nobody is taking print orders right now. Go on if you like, and we keep looking for somebody who can."}</p>
                   <PrintButton designId={d.id} />
                 </>
               ) : (

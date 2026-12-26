@@ -382,7 +382,7 @@ const Repair = ({ children }: { children: ReactNode }) => <p className="mt-4 tex
 /** When the slicer cannot price a part, people can. */
 function ByHand({ view, link, emails, place, busy, change, look }: { view: QuoteView; link: string | null; emails: boolean; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
   const mails = !link && emails && !!view.askedWith.email, back = link && <WayBack className="mt-5" what="price" action={tellMePrice} send={{ quoteId: view.id }} onDone={look} link={link} email={view.askedWith.email} live={emails} />;
-  const a = view.asking, until = dayMonth(view.expiresAt), alt = view.otherWay, speck = speckOf(view.part);
+  const a = view.asking, until = dayMonth(view.expiresAt), alt = view.otherWay, speck = speckOf(view.part), elsewhere = view.materials.some((m) => m.makers > 0 && m.id !== view.materialId);
   const other = alt && <button type="button" className="btn btn-go mt-5 w-full" disabled={busy} onClick={() => change({ delivery: alt.method, shippingRateId: null })}>{alt.method === "collect" ? `Collect it in ${alt.suburb}` : "Have it posted instead"}</button>;
   if (view.hand.length) return (
     <div>
@@ -414,29 +414,31 @@ function ByHand({ view, link, emails, place, busy, change, look }: { view: Quote
       <p className="mt-2">{a.asked ? `We asked ${count(a.asked, "maker")} and ${a.asked === 1 ? "they cannot do it" : "none of them can do it"}.` : "No maker who could do this is taking orders right now."} We keep looking until {until}. When somebody can, we ask them, and their price shows here{mails && ". We will email you too"}.</p>
       {other}
       {back}
-      <p className="mt-4 text-sm">Another material may be easier to place. You can change it on this page.</p>
-      <Repair>Or make the part itself easier to print.</Repair>
+      {elsewhere && <p className="mt-4 text-sm">Another material may be easier to place. You can change it on this page.</p>}
+      {a.asked > 0 && <Repair>{elsewhere ? "Or make" : "You can also make"} the part itself easier to print.</Repair>}
     </div>
   );
+  const n = view.couldAsk, nobody = !n;
   const ask = (
     <Form action={askMakers} onDone={look} className="mt-5 grid gap-4">
       <input type="hidden" name="quoteId" value={view.id} />
       <TextArea label="Anything they should know" name="note" optional rows={3} maxLength={1000} defaultValue={view.askedWith.note} placeholder="What it is for, and which sizes matter most" />
-      <Submit look={alt || speck ? "plain" : "go"} busy="Asking">Ask makers for a price</Submit>
+      <Submit look={alt || speck ? "plain" : "go"} busy={nobody ? "One moment" : "Asking"}>{nobody ? "Keep looking for me" : "Ask makers for a price"}</Submit>
     </Form>
   );
-  const terms = <p className="mt-2 text-sm text-ash">The {["", "nearest maker", "two nearest makers", "three nearest makers"][POLICY.asksAtOnce] ?? "nearest makers"} who could do it look at the part and give you a price by hand. It costs nothing to ask.</p>;
+  const terms = <p className="mt-2 text-sm text-ash">{nobody ? "We can keep looking. When somebody can do it, their price shows here. It costs nothing, and you do not have to buy it."
+    : `The ${n === 1 ? "nearest maker who could do it looks at the part and gives" : `${["", "", "two ", "three "][n] ?? ""}nearest makers who could do it look at the part and give`} you a price by hand. It costs nothing to ask.`}</p>;
   return (
     <div>
       <Where {...{ view, place, change }} />
-      <h2 className="mt-5 border-t-2 border-ink pt-5 text-xl">{alt ? (alt.method === "collect" ? "This one has to be collected" : "This one has to be posted") : speck ? "Check the size first" : "This one needs a person"}</h2>
+      <h2 className="mt-5 border-t-2 border-ink pt-5 text-xl">{alt ? (alt.method === "collect" ? "This one has to be collected" : "This one has to be posted") : speck ? "Check the size first" : nobody ? "Nobody can print this yet" : "This one needs a person"}</h2>
       <p className="mt-2">{speck ? `We read this file as ${speck} mm long, which is too small to price. If it was drawn in another unit, pick the right one under the picture and the price follows.` : view.problem}{alt?.method === "collect" && alt.distanceKm !== null && ` The nearest is ${km(alt.distanceKm).toLowerCase()} away.`}</p>
       {speck ? (
         <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">It really is that small</summary>{terms}{ask}</details>
       ) : alt ? (
         <>
           {other}
-          <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">Or ask makers for a price by hand</summary>{terms}{ask}</details>
+          <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">{!nobody ? "Or ask makers for a price by hand" : alt.method === "collect" ? "Or wait for somebody who can post it" : "Or wait for somebody you can collect it from"}</summary>{terms}{ask}</details>
         </>
       ) : <>{terms}{ask}</>}
       {!speck && <Repair>Problem with the file itself?</Repair>}

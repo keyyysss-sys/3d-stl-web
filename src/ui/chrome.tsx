@@ -9,6 +9,7 @@ import { getViewer } from "@/server/auth/viewer";
 import { bagIds } from "@/server/bag";
 import { emailLive } from "@/server/email/outbox";
 import { env } from "@/server/env";
+import { anybody } from "@/server/public";
 import { LINKS, Menu, NavLinks, WORK } from "./nav";
 
 /** The name, on an offcut of the mat. */
@@ -45,13 +46,17 @@ async function MenuFoot() {
   );
 }
 
-/** Says plainly when the people, the payments or the emails promised on screen are not real. */
+/** Says plainly when the people, the payments or the emails promised on screen are not real, and when there is nobody to print anything. */
 async function Strip() {
   await io();
-  const e = env();
+  const e = env(), there = await anybody();
   const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", e.PAYMENTS === "off" && "nothing can be ordered yet", !emailLive() && "no email is sent"].filter((x) => x !== false);
-  if (!says.length) return null;
-  return <p className="bg-ink px-4 py-2 text-center text-xs text-paper">Test site: {new Intl.ListFormat("en-AU").format(says)}.</p>;
+  return (
+    <>
+      {says.length > 0 && <p className="bg-ink px-4 py-2 text-center text-xs text-paper">Test site: {new Intl.ListFormat("en-AU").format(says)}.</p>}
+      {there !== "open" && <p className="border-b-2 border-ink px-4 py-2.5 text-center text-sm">{there === "empty" ? "We are just getting started, and nobody is taking print orders yet." : "Nobody is taking print orders right now."} Got a printer? <Link href="/sell" className="link font-bold">{there === "empty" ? "Be the first" : "Join in"}</Link>.</p>}
+    </>
+  );
 }
 
 export function Header() {

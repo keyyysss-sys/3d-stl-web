@@ -13,7 +13,7 @@ import { askMakerAgain, cancelOrder, keepWaiting } from "@/server/orders/custome
 import { acceptOrder, declineOrder, giveUpOrder } from "@/server/orders/maker";
 import { handQuotes } from "@/server/orders/maker-view";
 import { orderView } from "@/server/orders/view";
-import { setMakerPaused } from "@/server/people/makers";
+import { setMakerPaused, whoPrints } from "@/server/people/makers";
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
 import { briefsUnderWay } from "@/server/account";
@@ -339,8 +339,22 @@ describe("a part a person has to price", () => {
     expect(await buy(v, id, 28500)).toMatchObject({ url: expect.any(String) });
   });
 
+  it("promises no more people than there are", async () => {
+    const { v, id } = await stuckPart(), says = async () => (await quoteView(v, id)).couldAsk;
+    expect([await says(), await whoPrints(true)]).toEqual([0, "empty"]);
+    const a = await maker("Coburg Prints", "coburg vic");
+    expect([await says(), await whoPrints(true)]).toEqual([1, "open"]);
+    await setMakerPaused(a.user.id, true);
+    expect([await says(), await whoPrints(true)]).toEqual([0, "resting"]);
+    await setMakerPaused(a.user.id, false);
+    for (const [name, where] of [["Preston Prints", "preston vic"], ["Geelong Prints", "geelong vic"], ["Ballarat Prints", "ballarat vic"]]) await maker(name, where);
+    expect(await says()).toBe(POLICY.asksAtOnce);
+    expect(await ask(v, id)).toBe(POLICY.asksAtOnce);
+  });
+
   it("keeps its word when there was nobody to ask", async () => {
     const { v, id } = await stuckPart();
+    expect(await quoteView(v, id)).toMatchObject({ status: "needs_manual", couldAsk: 0 });
     expect(await ask(v, id)).toBe(0);
     expect(await quoteView(v, id)).toMatchObject({ status: "manual_requested", asking: { looking: 0, asked: 0 } });
     await hourly(2);

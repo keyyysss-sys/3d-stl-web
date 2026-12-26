@@ -1,11 +1,12 @@
 import { and, desc, eq, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { POLICY } from "../../config";
 import { db, schema } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
 import { openToAll, whileListed } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { findPrinters, materialAvailability, type Candidate } from "../matching/query";
 import { hasNoUnits, UNITS, type Unit } from "../mesh/resize";
-import { ableNow, destOf, getQuote, heldUntil, offerFrom, PROBLEMS, ratesFor, sizeOf, sliceFor, type Quote } from "./service";
+import { ableNow, couldPrice, destOf, getQuote, heldUntil, offerFrom, PROBLEMS, ratesFor, sizeOf, sliceFor, type Quote } from "./service";
 
 export type PrinterCard = {
   printerId: string; model: string; nickname: string; usable: [number, number, number];
@@ -32,6 +33,8 @@ export type QuoteView = {
   slicer: { version: string; machine: string; process: string; filament: string; layers: number } | null;
   /** Prices makers worked out themselves, for parts the slicer could not price. Only those that can still be had. */
   hand: { id: string; maker: string; slug: string; into: string[]; mat: string; isDemo: boolean; suburb: string; state: string; itemsCents: number; shippingCents: number; productionDays: number; note: string; until: string; chosen: boolean }[];
+  /** Before anybody is asked for a price by hand: how many would be. None when nobody here can do it, and then the page promises nobody. */
+  couldAsk: number;
   /** While makers are being asked: how many have it in front of them now, and how many have been asked in all. */
   asking: { looking: number; asked: number } | null;
   /** The maker whose price they picked, once that maker cannot do it any more. */
@@ -60,7 +63,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     q.projectId ? db.select({ code: schema.designRequests.code }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, q.projectId)) : [],
     db.select().from(schema.materials).orderBy(schema.materials.position),
     q.sliceId ? slicerFacts(q.sliceId) : null,
-    db.select({ id: schema.manualQuotes.id, itemsCents: schema.manualQuotes.itemsCents, shippingCents: schema.manualQuotes.shippingCents, productionDays: schema.manualQuotes.productionDays, note: schema.manualQuotes.note, answeredAt: schema.manualQuotes.answeredAt, declinedAt: schema.manualQuotes.declinedAt, maker: schema.makers.displayName, slug: schema.makers.slug, into: schema.makers.into, mat: schema.makers.mat, isDemo: schema.makers.isDemo, printerId: schema.manualQuotes.printerId, suburb: schema.makers.suburb, state: schema.makers.state })
+    db.select({ id: schema.manualQuotes.id, itemsCents: schema.manualQuotes.itemsCents, shippingCents: schema.manualQuotes.shippingCents, productionDays: schema.manualQuotes.productionDays, note: schema.manualQuotes.note, answeredAt: schema.manualQuotes.answeredAt, declinedAt: schema.manualQuotes.declinedAt, makerId: schema.makers.id, maker: schema.makers.displayName, slug: schema.makers.slug, into: schema.makers.into, mat: schema.makers.mat, isDemo: schema.makers.isDemo, printerId: schema.manualQuotes.printerId, suburb: schema.makers.suburb, state: schema.makers.state })
       .from(schema.manualQuotes).innerJoin(schema.printers, eq(schema.printers.id, schema.manualQuotes.printerId)).innerJoin(schema.makers, eq(schema.makers.id, schema.printers.makerId)).where(eq(schema.manualQuotes.quoteId, q.id)),
     q.status === "ordered" ? db.select({ code: schema.orders.code }).from(schema.orders).where(eq(schema.orders.quoteId, q.id)).orderBy(desc(schema.orders.createdAt)).limit(1) : [],
   ]);
@@ -98,6 +101,8 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     rest = priced.filter((p) => !!p && p.c.printerId !== q.printerId).map((p) => p!.card);
   }
   const other = q.delivery === "ship" ? "collect" : "ship";
+  // Also when the file itself could not be read, because a person may still manage.
+  const could = !gone && q.status === "needs_manual" ? await couldPrice(q, hand.filter((h) => h.declinedAt).map((h) => h.makerId)) : [];
   const [alt] = wrongWay ? await findPrinters({ need: need!, from: dest, excludeUserId: q.userId, method: other, limit: 1 }) : [];
   return {
     id: q.id, status: q.status, basis: q.basis, title: q.title, problem: q.problem, over: gone ? "gone" : q.expiresAt < new Date() ? "expired" : null, expiresAt: q.expiresAt.toISOString(), inBag: !!q.baggedAt, orderCode: order[0]?.code ?? null,
@@ -108,7 +113,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     origin: design[0] ? { kind: "design", ...design[0] } : project[0] ? { kind: "project", code: project[0].code } : { kind: "upload" },
     printer: mine, others: rest, deliveries, colours,
     materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: stock.get(m.id)?.count ?? 0, why: stock.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
-    slicer, asking: q.status === "manual_requested" ? { looking: current.filter((h) => !h.answeredAt).length, asked: hand.length } : null,
+    slicer, couldAsk: Math.min(POLICY.asksAtOnce, could.length), asking: q.status === "manual_requested" ? { looking: current.filter((h) => !h.answeredAt).length, asked: hand.length } : null,
     hand: prices.map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, into: h.into, mat: h.mat, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note, until: heldUntil(h.answeredAt!).toISOString() })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
     lost: manual && open && !mine ? (hand.find((h) => h.printerId === q.printerId)?.maker ?? "This maker") : null,
     askedWith: { email: q.askEmail, note: q.askNote },

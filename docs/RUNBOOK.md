@@ -65,6 +65,7 @@ What we tried: the build on Netlify, and on one machine the site with its databa
 
 ## Before real customers
 
+- [ ] At least one maker is approved and taking work. Until then every page says that nobody is taking print orders yet, and a customer can only ask you to keep looking. The first maker who can do such a job is asked by itself, or the price appears by itself
 - [ ] The walk-through in [INTEGRATIONS.md](INTEGRATIONS.md#stripe) passes in Stripe's test mode
 - [ ] Your own payouts are set to **manual** in Stripe's live mode. The staff **Money** page shows no warning
 - [ ] A real email arrives, and is not in spam

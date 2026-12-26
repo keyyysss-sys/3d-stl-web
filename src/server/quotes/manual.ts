@@ -9,11 +9,11 @@ import { Refused } from "../errors";
 import { onOffer } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { enqueue } from "../jobs/queue";
-import { anySize, findPrinters, type Candidate } from "../matching/query";
+import type { Candidate } from "../matching/query";
 import { site, userEmail } from "../orders/core";
 import { journeyOf, track } from "../track";
 import { priceManual } from "./pricing";
-import { ableNow, askSoon, destOf, evaluate, getQuote, heldUntil, mustBeListed, quoteLink, type Quote } from "./service";
+import { ableNow, askSoon, couldPrice, destOf, evaluate, getQuote, heldUntil, mustBeListed, quoteLink, type Quote } from "./service";
 
 const { quotes: Q, manualQuotes: MQ, printers: P, makers: M } = schema;
 const hoursAgo = (n: number) => new Date(Date.now() - n * 3600_000);
@@ -73,9 +73,7 @@ export async function keepAsking(quoteId: string): Promise<number> {
     const [q] = await tx.select().from(Q).where(and(eq(Q.id, quoteId), wanted)).for("update");
     if (!q) return 0;
     const { rows, inPlay } = await standing(tx, q), room = Math.min(POLICY.asksAtOnce - inPlay, POLICY.maxAsks - rows.length);
-    const found = room > 0 ? await findPrinters({ need: anySize(q.materialId), method: q.delivery, from: destOf(q), excludeUserId: q.userId, excludeMakers: rows.map((r) => r.makerId), limit: 30 }, tx) : [];
-    // One question for each maker, about their nearest printer.
-    const next = found.filter((c, n) => found.findIndex((x) => x.makerId === c.makerId) === n).slice(0, Math.max(0, room));
+    const next = room > 0 ? (await couldPrice(q, rows.map((r) => r.makerId), tx)).slice(0, room) : [];
     for (const c of next) await askMaker(tx, q, c);
     if (!next.length && !inPlay && rows.length) await nobodyYet(tx, q, rows.length);
     return next.length;

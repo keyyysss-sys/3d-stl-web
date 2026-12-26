@@ -158,6 +158,13 @@ export async function printersOf(makerIds: string[], onlyLive: boolean) {
 }
 export type PrinterWithMaterials = Awaited<ReturnType<typeof printersOf>>[number];
 
+/** Whether anybody prints here: taking work, only resting, or nobody at all yet. */
+export async function whoPrints(includeDemo: boolean): Promise<"open" | "resting" | "empty"> {
+  if ((await listMakers({ includeDemo, limit: 1 })).length) return "open";
+  const [m] = await db.select({ id: M.id }).from(M).where(and(eq(M.status, "active"), includeDemo ? undefined : eq(M.isDemo, false))).limit(1);
+  return m ? "resting" : "empty";
+}
+
 export type MakerFilter = { from?: { lat: number; lng: number } | null; materialId?: string | null; modelId?: string | null; method?: "ship" | "collect" | null; state?: State | null; /** A hobby they share. */ into?: string | null; includeDemo: boolean; limit?: number };
 /** The public directory: live makers only, nearest first when we know where the visitor is. */
 export async function listMakers(f: MakerFilter) {
