@@ -1,0 +1,1 @@
+ALTER TABLE "checkouts" ADD COLUMN "remind" boolean DEFAULT false NOT NULL;

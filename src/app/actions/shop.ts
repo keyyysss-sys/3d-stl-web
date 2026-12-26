@@ -1,0 +1,155 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { attempt, explain, f, read, type State } from "@/server/action";
+import { clientIp, getViewer, requireUser } from "@/server/auth/viewer";
+import { setInBag } from "@/server/bag";
+import { Refused } from "@/server/errors";
+import { searchPlaces } from "@/server/geo";
+import { limit } from "@/server/limits";
+import { checkoutQuotes } from "@/server/orders/checkout";
+import { getPlace, setPlace } from "@/server/place";
+import { chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
+import { createQuote, getQuote, setUnits, updateQuote, type QuotePatch } from "@/server/quotes/service";
+import { quoteView, type QuoteView } from "@/server/quotes/view";
+import { toggleSaved } from "@/server/saved";
+import { journeyOf, track } from "@/server/track";
+
+async function placeFrom(text: string) {
+  const [p] = await searchPlaces(text, 1);
+  if (!p) throw new Refused("We could not find that suburb. Choose one from the list as you type.");
+  return p;
+}
+
+export async function choosePlace(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { place } = read(form, { place: f.text("a suburb or postcode", 80, 2) });
+    await setPlace(await placeFrom(place));
+    refresh();
+  });
+}
+
+/** Journey A. One press from a listing to a priced page. */
+export async function printDesign(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { designId } = read(form, { designId: f.id() });
+    const v = await getViewer();
+    await limit(`quote:${await clientIp()}`, 120, 3600);
+    const id = await createQuote(v, { designId }, await getPlace());
+    await track(v.visitorId, "print_design", "design", id);
+    redirect(`/quote/${id}`);
+  });
+}
+
+/** Journey B. Called as soon as an upload finishes. */
+export async function quoteUpload(fileId: string, wanted?: { printerId: string; slug: string }): Promise<{ url: string } | { error: string }> {
+  try {
+    const v = await getViewer();
+    await limit(`quote:${await clientIp()}`, 120, 3600);
+    const id = await createQuote(v, { fileId: z.uuid().parse(fileId) }, await getPlace(), wanted && z.uuid().parse(wanted.printerId));
+    return { url: `/quote/${id}${wanted ? `?with=${encodeURIComponent(z.string().max(80).parse(wanted.slug))}` : ""}` };
+  } catch (e) {
+    return { error: explain(e).error! };
+  }
+}
+
+/** Journey C. A finished design goes to a printer with nothing re-uploaded. */
+export async function printProject(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { projectId } = read(form, { projectId: f.id() });
+    redirect(`/quote/${await createQuote(await getViewer(), { projectId }, await getPlace())}`);
+  });
+}
+
+const Patch = z.object({
+  quantity: z.number().int().min(1).max(500), materialId: z.string().max(20), colour: z.string().max(40).nullable(), quality: z.enum(["fast", "standard", "fine"]), strength: z.enum(["display", "everyday", "strong"]),
+  supports: z.boolean(), printerId: z.uuid().nullable(), delivery: z.enum(["ship", "collect"]), shippingRateId: z.string().max(80).nullable(), place: z.string().max(80),
+  units: z.enum(["mm", "cm", "in", "m"]),
+}).partial();
+export type Change = z.infer<typeof Patch>;
+
+export async function changeQuote(id: string, change: Change): Promise<{ view: QuoteView } | { error: string }> {
+  try {
+    const { place, units, ...rest } = Patch.parse(change);
+    const patch: QuotePatch = { ...rest };
+    // A different material comes in different colours.
+    if (rest.materialId) patch.colour = null;
+    if (place) {
+      const p = await placeFrom(place);
+      await setPlace(p);
+      patch.destination = { ...p, precision: "locality" };
+    }
+    const v = await getViewer();
+    await limit(`change:${v.visitorId ?? v.userId}`, 400, 3600);
+    if (units) {
+      await limit(`units:${v.visitorId ?? v.userId}`, 30, 3600);
+      await setUnits(v, z.uuid().parse(id), units);
+    } else await updateQuote(v, z.uuid().parse(id), patch);
+    return { view: await quoteView(v, id) };
+  } catch (e) {
+    return { error: explain(e).error! };
+  }
+}
+
+export async function toggleBag(id: string, inBag: boolean): Promise<State> {
+  return attempt(async () => {
+    const v = await getViewer();
+    await setInBag(v, z.uuid().parse(id), inBag);
+    if (inBag) await track(v.visitorId, "bag_add", journeyOf(await getQuote(v, id)), id);
+    refresh();
+  });
+}
+
+export async function askMakers(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = read(form, { quoteId: f.id(), email: f.email(), note: f.maybe(1000) });
+    const v = await getViewer();
+    await limit(`ask:${v.visitorId}`, 10, 86_400);
+    await requestManualQuote(v, i.quoteId, { email: i.email, note: i.note ?? "" });
+    await track(v.visitorId, "quote_manual", journeyOf(await getQuote(v, i.quoteId)), i.quoteId);
+    refresh();
+  });
+}
+
+export async function takeHandQuote(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = read(form, { quoteId: f.id(), manualId: f.id() });
+    await chooseManualQuote(await getViewer(), i.quoteId, i.manualId);
+    refresh();
+  });
+}
+
+/** Opens the payment page for exactly the total shown. If the total has moved, it says so and charges nothing. */
+export async function pay(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const ships = form.get("ships") === "1";
+    const i = read(form, {
+      quoteIds: f.ids(), name: f.text("your name", 80, 2), email: f.email(), remind: f.tick(), agreed: z.coerce.number().int().positive(),
+      ...(ships && { line1: f.text("your street address", 120, 4), line2: f.maybe(120), place: f.text("your suburb", 80, 2) }),
+    }) as { quoteIds: string[]; name: string; email: string; remind: boolean; agreed: number; line1?: string; line2?: string | null; place?: string };
+    const v = await getViewer();
+    await limit(`pay:${v.visitorId ?? v.userId}`, 40, 3600);
+    let shipTo = null;
+    if (ships) {
+      const p = await placeFrom(i.place!);
+      await setPlace(p);
+      shipTo = { name: i.name, line1: i.line1!, line2: i.line2 ?? null, suburb: p.suburb, state: p.state, postcode: p.postcode };
+    }
+    const { url } = await checkoutQuotes(v, { quoteIds: i.quoteIds, contact: { name: i.name, email: i.email, remind: i.remind }, shipTo, agreedTotalCents: i.agreed });
+    const q = await getQuote(v, i.quoteIds[0]);
+    await track(v.visitorId, "checkout_start", journeyOf(q), q.id);
+    redirect(url);
+  });
+}
+
+export async function toggleSave(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = read(form, { kind: f.pick(["design", "designer", "printer"]), id: f.id(), back: f.text("page", 300) });
+    const { userId } = await requireUser(/^\/(?![/\\])/.test(i.back) ? i.back : "/account");
+    const saved = await toggleSaved(userId, { kind: i.kind, id: i.id });
+    refresh();
+    return saved ? "Saved" : "Removed";
+  });
+}

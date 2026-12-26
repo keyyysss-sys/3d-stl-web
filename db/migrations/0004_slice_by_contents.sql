@@ -1,0 +1,1 @@
+CREATE INDEX "slices_sha_idx" ON "slices" USING btree ("mesh_sha256");

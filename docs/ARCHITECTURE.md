@@ -1,0 +1,174 @@
+# Architecture
+
+## In one picture
+
+```
+ browser ──► site (Next.js) ──► Postgres ◄── worker (Node + OrcaSlicer)
+    │            │                 ▲             │
+    │            └── file store ───┼─────────────┘
+    └── Stripe's payment page      │
+ Stripe, Resend ── webhooks ──► site ── queue row ──► worker
+```
+
+- **The site** answers people. It never runs the slicer and never makes a slow outside call while someone waits, apart from opening a Stripe page or reading a live postage price.
+- **The worker** does everything slow or repeatable: measuring files, slicing, offering jobs to makers, sending email, moving money, importing designs. Run as many as you like.
+- **Postgres** is the only thing they share, besides files. It is also the queue, so a job exists exactly when the change that needed it was saved.
+
+There is no Redis, no separate queue service and no microservices. One database transaction covers an order, its history, its email and its next job, which is what makes the rest simple. If slicing outgrows one machine, start more workers with `WORKER_KINDS=slice.run,model.analyse`; nothing else changes.
+
+## Stack
+
+Next.js 16 (App Router, React 19), TypeScript, Tailwind 4 with our own tokens, PostgreSQL 16 through Drizzle, Better Auth for accounts, Stripe, Resend, OrcaSlicer 2.5.4, three.js for the 3D view.
+
+The brief suggested Supabase "where suitable". The app needs only standard Postgres and S3-style storage, both of which Supabase provides, so it runs there or anywhere else. It does not use Supabase Auth or row-level security: every read and write goes through our server, where the rules are tested. No key of any kind reaches the browser.
+
+## Where things are
+
+```
+src/app            pages, and server actions in src/app/actions
+src/ui             shared components
+src/server         everything that touches data. Pages call this; it never imports from pages
+  orders/          the life of an order: checkout, offering, making, finishing
+  matching/        which printer can make a part, and how far away it is
+  quotes/          prices, by slicer and by hand
+  slicing/         OrcaSlicer, its profiles and reading its answer
+  mesh/            reading and measuring files
+  payments/        Stripe, refunds, transfers, disputes and the money split
+  delivery/        postage, parcels, working days
+  people/          makers and designers
+  requests/        design briefs, quotes and projects
+  catalogue/       designs and the sources they come from
+  jobs/            the queue, what each job does, and the every-minute housekeeping
+  admin/           what staff see and do
+worker             the process that runs jobs
+db/migrations      the schema, in order
+db/reference       facts: printers, materials, licences, suburbs. Every printer fact has a source and a date
+scripts            set-up, release and demo data
+tests, e2e         see Testing
+```
+
+## The main flows
+
+### A file becomes a price
+
+1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived and moves it to a place no address was ever given out for. The address for sending works for an hour, so without that a small part could be priced and then swapped for a big one.
+2. `model.analyse` reads the file in a **separate process** with memory and time limits, because parsers meet hostile files. It records size, volume, gaps and pieces, and saves a clean copy.
+3. The quote picks the nearest printer that `canPrint` the part, then asks for a slicer run on **that printer's** machine, process and filament profiles.
+4. `slice.run` starts OrcaSlicer with no window, no secrets in its environment and a time limit. We read print time and grams from its output. If either is missing, the run failed. Nothing is ever estimated in its place.
+5. The price is grams × the maker's price per kilogram, plus hours × their hourly rate, plus their set-up fee, up to their minimum. Postage is its own line.
+
+A run is stored under the contents of the mesh and the exact profiles and settings, so the same part on the same printer is sliced once. Each profile is stored by content hash and never changed, and each price keeps its slicer run, so any price can be traced to the settings that made it.
+
+If a file cannot be sliced, makers nearby are asked for a price by hand: three, and three more each day until somebody gives one or nine have been asked. A price holds only for the suburb and the choices it was given for, only while its maker can still take the job, and never past its date. The customer is told when there is a price, and when nobody is left to ask.
+
+### Paying
+
+One payment can cover several prints from different makers, each its own order. Prints that one maker will post together share a parcel, and its postage is charged once. The server works the total out again and refuses if it is not what the customer saw. An order is **only** marked paid by a signed Stripe webhook, or by asking Stripe directly when the customer comes back first. Every webhook is stored once by its Stripe id, then processed by a job, so repeats and late arrivals do no harm.
+
+Money follows Stripe's *separate charges and transfers*: the customer pays us, and we transfer the maker's share when the order finishes. This fits one payment for several makers, and a job that changes maker. The cost is that refunds, disputes and Stripe's fee fall on the platform first. It is **not** escrow, and the site never says it is.
+
+`payments/split.ts` is the only place that divides an order's money.
+
+Money moves in background jobs, never while someone waits and never inside a database transaction. A payment, a refund and a maker's debt are each one row that stays until it is settled, however often it takes:
+
+- **Before sending, look.** Each transfer and refund carries our own id in Stripe. A job looks for it first, so an answer that got lost is found and not paid twice.
+- **A refusal and a silence are different.** The request's key changes only after Stripe clearly said no, because it repeats its first answer to an old key. When nothing came back, the same request goes out again.
+- **A failed refund is still owed.** The same row goes back to waiting when the customer's bank returns it, and the maker is not paid until it is settled.
+- **What was sent and what is due are separate numbers.** When a refund makes them differ, a job takes the difference back.
+- **`payments/balance.ts`** works out how much of our Stripe balance belongs to other people.
+
+### One parcel, one job
+
+Prints from the same payment that the same maker will post share a `parcel_id`. Until it is posted, a parcel is **one job**: it is offered, accepted, handed to someone else and posted as a whole, so a maker takes all of it or none. The postage sits on the first print in it. If that print is cancelled, the postage moves to the next, because something still has to be posted. After posting, each print is checked, refunded and reviewed by itself. The rules are in `orders/parcel.ts`.
+
+### Finding a maker
+
+```
+paid ─► offered to the chosen or nearest maker ─► accepted ─► printing ─► ready or posted ─► delivered ─► finished
+              │ says no, or 12 hours pass
+              ▼
+        next nearest who can print it, sliced again on their printer
+              │ costs more than was paid, or nobody is left
+              ▼
+        the customer decides: wait, or a full refund
+```
+
+Offers go out one at a time, up to six. Someone who already said no is not asked again in the same search. A new maker is paid at least what they would have charged; if that is more than the first maker's share, the gap comes out of our commission and never out of the customer's pocket. Every step is written to the order's history, and the customer sees it happen. If nobody can do it, the customer waits or is refunded. While they wait, the search runs again every hour and as soon as a maker joins, comes back or changes a printer. There is no hidden fallback. The housekeeping also looks every minute for paid orders that have gone quiet, so an order cannot be lost because one message was.
+
+### A design project
+
+Brief ─► the customer sees designers who suit it and asks some ─► they quote ─► customer picks and pays ─► files delivered ─► approved, or changes asked for ─► designer paid ─► "Print this" opens a price with the approved file already in it.
+
+A customer can ask five designers at a time. `requests/asked.ts` works out where each one is up to: they quoted, are looking, went quiet for four days, passed, or may no longer work here. Only the first two take up a place. When nobody is left, the customer is told once, and can ask others with the same brief.
+
+Students are listed before other designers. `src/server/people/students.ts` decides who is one: somebody who confirmed an address ending in `.edu.au` within the last year. It is worked out each time from the date, so nothing has to run when it lapses. The address leaves the database only for its owner and for staff.
+
+Designers who are not picked lose access to the files, and the one who is picked loses it when the project ends. Seven quiet days after a delivery count as approval, and the customer is told so beforehand.
+
+### The queue
+
+`jobs` is a table, and a worker takes the next row that is due. Two rules decide which one:
+
+- **Work somebody is waiting for goes first.** Pricing the catalogue ahead of time, importing designs and the daily tidy-up are marked `background` and wait behind everything else. If a customer asks for a price that is already queued in the background, it moves to the front.
+- **Slow work cannot block quick work.** A worker reads and slices `WORKER_CONCURRENCY` files at once, and has one more lane for the rest: payments, offers, emails. One of the slow lanes leaves background work alone, so a customer's file starts at once.
+
+With 114 catalogue prices waiting, an upload had its price 1.3 seconds after the file arrived. Before these rules it took 65 seconds with half as many. (One small part, on four processor cores.)
+
+A job that fails is tried again after 5 seconds, then 20, 80 and so on. After its last try it is on the staff pages with its error and a button to run it again. If a worker dies in the middle of one, it goes back in the queue after 15 minutes. `jobs/lanes.ts` holds the lanes, and `jobs/schedule.ts` what happens every minute.
+
+### When somebody leaves halfway
+
+- **Uploads, prices and the bag** live in the database, under a random id in a cookie or under the account. They are still there when the browser is closed and opened again.
+- **An unfinished payment** has a private link that puts the same prints back in front of them on any device. We email it only to people who ticked the box, once, 3 to 24 hours later, with a link that stops it.
+- **Ordering again** makes a new price from the same file and choices. Nothing is ever charged at an old price.
+- **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`). The privacy page says exactly this, so change both together.
+- **Closing an account** is a command for staff (`scripts/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest.
+
+## Rules that must not break
+
+Each of these has tests.
+
+1. **`canPrint` is the only rule for "can this printer make this part".** Quotes, listings and reassignment all use it. Size, material, stock, nozzle, enclosure and filtration all have to pass.
+2. **Orders move only along `orders/state.ts`.** Each move names who may make it. The database refuses impossible rows too: `0001_rules.sql` holds the constraints.
+3. **Money is whole cents.** No floating point, and every rounding happens once.
+4. **A maker's street address never leaves the server** except to a customer who is collecting an accepted, paid order. Everyone else gets a point moved 300 to 700 metres in a fixed direction, and the suburb. The direction is keyed to a secret, so it cannot be undone by averaging.
+5. **A customer's name and address** reach a maker only after they accept, and only while they need it. **Their files** open with the offer and close when the job ends or moves on. They open again while a reported problem is being settled. `needsFiles` in `src/server/orders/core.ts` decides, and the privacy page promises it.
+6. **A listing decides about everything that hangs off it.** The picture and 3D file of a listed design are open to everybody, and so are the pictures of designers we list. No file is marked as public: `src/server/files/listed.ts` asks the listing every time. So taking a design down closes its files, stops anybody from ordering it at a price they already have, and takes its picture off old orders.
+7. **Closed means closed for browsers too.** Private files are sent with `private, no-cache`, so a browser that still has one must ask again before it shows it. Public pictures may be kept for an hour. The image resizer cannot drop its own copies, so `src/proxy.ts` asks the same question before it answers.
+8. **An answer that hands out a visitor id says `no-store`.** The id is the key to a person's uploads and bag. A CDN that kept such a page would give everybody the same one.
+9. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
+10. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
+11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
+12. **Nobody gets new work or new money after we suspend them,** and no customer is left waiting for somebody who is out. Who is still in is worked out each time from what happened and never stored. Money that arrives a moment too late goes back by itself.
+
+## Things that look odd but are on purpose
+
+- **Pages are built ahead of time and filled in as people ask.** `src/server/public.ts` holds the cached reads. Anything about a person is read inside `<Suspense>`. Building needs no database, and `await io()` marks where a page has to wait for a real request.
+- **Each site process has its own cache.** After staff publish a design, the process that handled it shows it at once and any others within a minute or two.
+- **The slicer is told the bed is a textured PEI sheet.** Its default is a cold plate that refuses PETG, ABS and nylon.
+- **The Anycubic Kobra 3 profile is changed in one place**, because the shipped one makes the command line refuse every part. The reason is in `slicing/manifest.ts`, and the change is part of the hash.
+- **OrcaSlicer sometimes crashes on a mesh.** The worker tries its other support method once, then sends the part to people.
+- **Scripts are allowed inline** in the content policy, because pages built ahead cannot carry a fresh nonce. Everything typed by people is escaped by React and never inserted as HTML.
+- **Dates are `YYYY-MM-DD` strings** wherever a day is meant, so no time zone can move them. Working days follow the maker's state for making and the customer's state for delivery.
+
+## Choices and what they cost
+
+| Choice | Why | What it costs |
+| --- | --- | --- |
+| Postgres as the queue | Jobs are saved with the change that needs them, and there is one thing fewer to run | Not load-tested. If the jobs table itself ever becomes the slow part, a real queue |
+| Separate charges and transfers | One payment, many makers, and makers can change | We carry refunds and disputes, and our own payouts must be manual. See [INTEGRATIONS.md](INTEGRATIONS.md#stripe) |
+| Makers pay for their own postage from what the customer paid | No carrier account needed to start | Makers must set sensible prices |
+| Slicing on real profiles | Prices can be defended | Seconds instead of instant, and a worker with the slicer on it |
+| Guest checkout with private links in emails | No account before buying | Whoever has the email has the order. Links open that order and nothing else |
+| No phone numbers | Less to lose | Makers and customers talk through the site |
+
+## Testing
+
+| Command | What it covers | Needs |
+| --- | --- | --- |
+| `npm test` | Matching, money, dates, measuring files, wording | Nothing |
+| `npm run test:integration` | Orders, reassignment, refunds, disputes, webhooks, access rules, projects, the real slicer. Stripe, Resend, Australia Post and the file storage are local stand-ins that check what we send | Postgres and OrcaSlicer |
+| `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop and a phone. Plus accessibility on every page | Both, and Chromium |
+| `npm run originals:check` | That each of our own designs is watertight and fits the smallest printer we support | Nothing |
+
+The integration and browser tests make databases named `fettle_test*` and `fettle_e2e*` on the local server, and never delete them. The browser tests say when old ones are piling up; `dropdb NAME` removes one.

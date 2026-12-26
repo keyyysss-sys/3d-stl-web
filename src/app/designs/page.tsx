@@ -1,0 +1,89 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Suspense } from "react";
+import { cx } from "@/lib/cx";
+import { count } from "@/lib/format";
+import { categories, designs } from "@/server/public";
+import { PageHead } from "@/ui/bits";
+import { DesignCard, PricesNote } from "@/ui/design-card";
+import { UploadButton } from "@/ui/drop";
+import { one, Searched } from "@/ui/searched";
+
+export const metadata: Metadata = { title: "Designs to print", description: "Ready-made designs with a price on every one. Pick one and a maker near you prints it." };
+const PER_PAGE = 24;
+
+export default function Page({ searchParams }: PageProps<"/designs">) {
+  return <Suspense fallback={<div className="wrap py-14"><div className="hold h-[70vh]" /></div>}><Catalogue params={searchParams} /></Suspense>;
+}
+
+async function Catalogue({ params }: { params: PageProps<"/designs">["searchParams"] }) {
+  const p = await params;
+  const asked = one(p.q), words = one(p.words) ?? asked, page = Math.max(1, Number(one(p.page)) || 1);
+  const cats = await categories();
+  const cat = cats.find((c) => c.id === one(p.in));
+  const { items, total } = await designs({ q: words, categoryId: cat?.id, limit: PER_PAGE, offset: (page - 1) * PER_PAGE });
+  const to = (x: Record<string, string | null>) => {
+    const s = new URLSearchParams(Object.entries({ q: asked, words: words === asked ? null : words, in: cat?.id ?? null, page: null, ...x }).filter((e): e is [string, string] => !!e[1]));
+    return s.size ? `/designs?${s}` : "/designs";
+  };
+  const all = cats.reduce((n, c) => n + c.n, 0);
+  return (
+    <>
+      {asked && <Searched q={asked} here="designs" />}
+      <div className="wrap">
+        <PageHead title={cat?.name ?? (words ? "What we found" : "Designs to print")} aside={
+          <form action="/designs" role="search" className="flex w-full gap-2 sm:w-auto">
+            {cat && <input type="hidden" name="in" value={cat.id} />}
+            <label htmlFor="find" className="sr-only">Search designs</label>
+            <input id="find" name="q" defaultValue={words ?? ""} placeholder="Search designs" className="input min-w-0 sm:w-72" />
+            <button className="btn btn-plain">Search</button>
+          </form>
+        }>{cat?.blurb ?? "Choose one, see the full price, and a maker near you prints it."}</PageHead>
+        <div className="grid gap-x-10 gap-y-8 lg:grid-cols-[13rem_1fr]">
+          <nav aria-label="Categories" className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:overflow-visible lg:px-0">
+            <ul className="flex gap-5 border-t-2 border-ink pt-3 whitespace-nowrap lg:block lg:pt-0 lg:whitespace-normal">
+              {[{ id: null, name: "Everything", n: all }, ...cats.filter((c) => c.n > 0)].map((c) => {
+                const on = (cat?.id ?? null) === c.id;
+                return <li key={c.name} className="lg:border-b lg:border-line"><Link href={to({ in: c.id })} aria-current={on ? "true" : undefined} className={cx("flex items-baseline justify-between gap-2 py-2.5 max-lg:border-b-[3px] max-lg:py-1.5 lg:hover:underline", on ? "font-extrabold max-lg:border-ink" : "max-lg:border-transparent")}><span>{c.name}</span><span className="figures text-sm text-ash">{c.n}</span></Link></li>;
+              })}
+            </ul>
+          </nav>
+          <div>
+            <PricesNote items={items} className="mb-5" />
+            {items.length ? (
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6">{items.map((d, i) => <li key={d.id} className="flex"><DesignCard d={d} className="w-full" priority={i < 3} sizes="(min-width: 66rem) 24vw, (min-width: 52rem) 33vw, 50vw" /></li>)}</ul>
+            ) : (
+              <div className="border-y-2 border-ink py-10">
+                <h2 className="text-xl">{words ? `Nothing here matches “${words}” yet` : "Nothing in this category yet"}</h2>
+                <p className="mt-2 max-w-prose text-ash">Tell a designer what you need and they will draw it for you, or upload a file you found somewhere else.</p>
+                <div className="mt-6 flex flex-wrap gap-3"><Link href={`/brief${words ? `?q=${encodeURIComponent(words)}` : ""}`} className="btn btn-go">Have it designed</Link><Link href="/upload" className="btn btn-plain">Upload a file</Link></div>
+              </div>
+            )}
+            {total > PER_PAGE && (
+              <nav aria-label="Pages" className="mt-12 flex items-center justify-between border-t-2 border-ink pt-5">
+                {page > 1 ? <Link className="link font-bold" href={to({ page: String(page - 1) })}>Previous page</Link> : <span />}
+                <span className="figures text-sm text-ash">Page {page} of {Math.ceil(total / PER_PAGE)}</span>
+                {page * PER_PAGE < total ? <Link className="link font-bold" href={to({ page: String(page + 1) })}>Next page</Link> : <span />}
+              </nav>
+            )}
+            <p className="figures mt-10 text-sm text-ash">{count(total, "design")}</p>
+          </div>
+        </div>
+        <Elsewhere />
+      </div>
+    </>
+  );
+}
+
+/** Some libraries do not allow other sites to list their designs. We say so and make the next step easy. */
+function Elsewhere() {
+  return (
+    <section className="mt-20 mb-20 grid gap-x-14 gap-y-6 border-t-2 border-ink pt-10 md:grid-cols-[5fr_6fr]" aria-labelledby="elsewhere">
+      <h2 id="elsewhere" className="text-2xl">Found a design on another site?</h2>
+      <div>
+        <p className="prose"><a className="link" href="https://makerworld.com/">MakerWorld</a>, <a className="link" href="https://www.printables.com/">Printables</a> and <a className="link" href="https://www.thingiverse.com/">Thingiverse</a> hold millions of designs. We do not copy them here, because their rules do not allow it. If the design’s own licence lets you have it printed, download the file and upload it to get a price.</p>
+        <div className="mt-6"><UploadButton className="btn btn-plain" idleOnly={<p className="mt-3 text-sm text-ash">STL, 3MF, OBJ or STEP. <Link href="/licences" className="link">What the licences mean</Link></p>}>Upload a 3D file</UploadButton></div>
+      </div>
+    </section>
+  );
+}

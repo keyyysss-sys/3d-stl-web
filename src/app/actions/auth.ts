@@ -1,0 +1,146 @@
+"use server";
+
+import { APIError } from "better-auth/api";
+import { refresh } from "next/cache";
+import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { attempt, f, read, type State } from "@/server/action";
+import { auth } from "@/server/auth";
+import { KEYS_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
+import { clientIp, getViewer, requireUser } from "@/server/auth/viewer";
+import { db, schema } from "@/server/db";
+import { emailLive } from "@/server/email/outbox";
+import { Refused } from "@/server/errors";
+import { claimVisitorWork } from "@/server/files/service";
+import { limit } from "@/server/limits";
+import { eq } from "drizzle-orm";
+
+const MIN = 10;
+const password = (what = "a password") => z.preprocess((v) => v ?? "", z.string().min(MIN, `Use ${what} of at least ${MIN} characters.`).max(128, "That password is too long."));
+/** Only ever sends people to a page of ours. */
+const safe = (next: unknown, fallback = "/account") => (typeof next === "string" && /^\/(?![/\\])/.test(next) ? next : fallback);
+
+/** What this browser did before signing in now belongs to the account. */
+async function keepWork(userId: string) {
+  const visitor = (await cookies()).get(VISITOR_COOKIE)?.value;
+  if (visitor) await claimVisitorWork(db, visitor, userId);
+}
+
+export async function signUp(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = read(form, { name: f.text("your name", 80), email: f.email(), password: password() });
+    await limit(`signup:${await clientIp()}`, 10, 3600);
+    try {
+      const r = await auth().api.signUpEmail({ body: i, headers: await headers() });
+      await keepWork(r.user.id);
+    } catch (e) {
+      if (e instanceof APIError && e.status === "UNPROCESSABLE_ENTITY") throw new Refused("There is already an account with that email. Sign in instead, or reset your password if you have forgotten it.");
+      throw e;
+    }
+    redirect(safe(form.get("next")));
+  });
+}
+
+export async function signIn(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = read(form, { email: f.email(), password: z.preprocess((v) => v ?? "", z.string().min(1, "Enter your password.").max(128)) });
+    await limit(`signin:${await clientIp()}`, 30, 900);
+    await limit(`signin:${i.email}`, 10, 900);
+    try {
+      const r = await auth().api.signInEmail({ body: i, headers: await headers() });
+      await keepWork(r.user.id);
+    } catch (e) {
+      if (e instanceof APIError) throw new Refused("That email and password do not match an account.");
+      throw e;
+    }
+    redirect(safe(form.get("next")));
+  });
+}
+
+export async function signOut(): Promise<void> {
+  await auth().api.signOut({ headers: await headers() }).catch(() => {});
+  // The next person at this computer should not inherit the bag or the private order links.
+  const jar = await cookies();
+  jar.delete(VISITOR_COOKIE);
+  jar.delete(KEYS_COOKIE);
+  redirect("/");
+}
+
+export async function askReset(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { email } = read(form, { email: f.email() });
+    await limit(`forgot:${await clientIp()}`, 10, 3600);
+    await limit(`forgot:${email}`, 4, 3600);
+    await auth().api.requestPasswordReset({ body: { email } });
+    return emailLive() ? "If there is an account with that email, a link to choose a new password is on its way. It works for one hour." : "If there is an account with that email, we have written it a link. This test site does not send email, so ask someone with staff access to open it for you.";
+  });
+}
+
+export async function resetPassword(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = read(form, { token: f.text("the link from your email", 200), password: password("a new password") });
+    await limit(`reset:${await clientIp()}`, 10, 3600);
+    try {
+      await auth().api.resetPassword({ body: { newPassword: i.password, token: i.token } });
+    } catch (e) {
+      if (e instanceof APIError) throw new Refused("This link has expired or was already used. Ask for a new one.");
+      throw e;
+    }
+    redirect("/sign-in?reset=1");
+  });
+}
+
+export async function resendConfirmation(): Promise<State> {
+  return attempt(async () => {
+    const { user } = await requireUser("/account");
+    if (user.emailVerified) return "Your email is already confirmed.";
+    await limit(`verify:${user.id}`, 4, 3600);
+    await auth().api.sendVerificationEmail({ body: { email: user.email } });
+    return emailLive() ? "A new confirmation email is on its way." : "Written, but this test site does not send email. Someone with staff access can open it for you.";
+  });
+}
+
+export async function confirmEmail(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { token } = read(form, { token: f.text("the link from your email", 2000) });
+    await limit(`confirm:${await clientIp()}`, 30, 3600);
+    try {
+      await auth().api.verifyEmail({ query: { token } });
+    } catch (e) {
+      if (e instanceof APIError) throw new Refused("This link has expired. Sign in and ask for a new one from your account.");
+      throw e;
+    }
+    redirect("/account?confirmed=1");
+  });
+}
+
+export async function changePassword(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { user } = await requireUser("/account/settings");
+    const i = read(form, { current: f.text("your current password", 128), password: password("a new password") });
+    await limit(`password:${user.id}`, 6, 3600);
+    try {
+      await auth().api.changePassword({ body: { currentPassword: i.current, newPassword: i.password, revokeOtherSessions: true }, headers: await headers() });
+    } catch (e) {
+      if (e instanceof APIError) throw new Refused("Your current password is not right.");
+      throw e;
+    }
+    return "Password changed. Other devices have been signed out.";
+  });
+}
+
+export async function saveName(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { user } = await requireUser("/account/settings");
+    const { name } = read(form, { name: f.text("your name", 80) });
+    await db.update(schema.users).set({ name }).where(eq(schema.users.id, user.id));
+    refresh();
+    return "Saved.";
+  });
+}
+
+export async function whoAmI() {
+  const v = await getViewer();
+  return v.user && { name: v.user.name, email: v.user.email };
+}

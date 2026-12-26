@@ -1,0 +1,282 @@
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { POLICY } from "../../config";
+import { closest } from "../../lib/colour";
+import { db, schema, type Conn } from "../db";
+import type { PriceBreakdown, Timing } from "../db/schema";
+import { arrivalWindow, readyDay, type State } from "../delivery/calendar";
+import { parcelFor } from "../delivery/parcel";
+import { shippingOptions, type ShippingOption } from "../delivery/shipping";
+import { env } from "../env";
+import { Refused } from "../errors";
+import { onOffer } from "../files/listed";
+import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
+import { enqueue } from "../jobs/queue";
+import { keyFits, keyFor } from "../keys";
+import { fits } from "../matching/eligibility";
+import { anySize, findPrinters, type Candidate } from "../matching/query";
+import { originalOf, resizedCopy, UNITS, type Unit } from "../mesh/resize";
+import { ensureSlice, type Slice } from "../slicing/service";
+import { journeyOf, track } from "../track";
+import { priceSliced } from "./pricing";
+
+export type Quote = typeof schema.quotes.$inferSelect;
+export type Destination = { suburb: string; state: State; postcode: string; lat: number; lng: number; precision: "address" | "device" | "locality" };
+const Q = schema.quotes;
+
+/** The link in an email about a price. It opens on any device, because people upload on a laptop and read their email on a phone. */
+export const quoteLink = (id: string) => `${env().APP_URL}/q/${id}/${keyFor("quote", id)}`;
+/** The prices this browser may open because somebody followed such a link. */
+export const linkedQuotes = (v: Viewer) => Object.entries(v.orderKeys ?? {}).filter(([id, key]) => id.length === 36 && keyFits("quote", id, key)).map(([id]) => id);
+export const ownsQuote = (q: Pick<Quote, "id" | "userId" | "visitorId">, v: Viewer) => (!!v.userId && q.userId === v.userId) || (!!v.visitorId && q.visitorId === v.visitorId) || (!!v.orderKeys?.[q.id] && keyFits("quote", q.id, v.orderKeys[q.id]));
+
+/** Until when a price given at this moment is good. */
+export const heldUntil = (from = new Date()) => new Date(from.getTime() + POLICY.quoteDays * 86_400_000);
+
+export async function getQuote(viewer: Viewer, id: string): Promise<Quote> {
+  const [q] = await db.select().from(Q).where(eq(Q.id, id));
+  if (!q || !(ownsQuote(q, viewer) || viewer.staff)) throw new Refused("We could not find that quote.", 404);
+  return q;
+}
+
+/** A design that was taken down cannot be ordered, whatever price somebody still has for it. */
+export async function mustBeListed(q: Pick<Quote, "designId" | "title">): Promise<void> {
+  const { rows: [r] } = await db.execute<{ ok: boolean }>(sql`select ${onOffer(sql`${q.designId}::uuid`)} as ok`);
+  if (!r.ok) throw new Refused(`${q.title} is no longer listed, so it cannot be ordered.`, 409);
+}
+
+type Start = { fileId: string } | { designId: string } | { projectId: string } | { /** An earlier print of an upload or a finished project. Whoever calls has checked that this person may have it. */ again: Quote };
+
+/**
+ * Starts a quote from an uploaded file, a library design or a finished design project. No account needed.
+ * Starting from a maker's page asks for their printer first; if it cannot do the job, the nearest one is used.
+ */
+export async function createQuote(viewer: Viewer, from: Start, dest: Destination | null, printerId?: string): Promise<string> {
+  if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your quote.");
+  let base: Pick<typeof Q.$inferInsert, "title" | "modelFileId" | "materialId" | "strength" | "supports" | "autoOrient" | "designId" | "projectId">;
+  if ("fileId" in from) {
+    const f = await getFile(from.fileId);
+    if (!f || f.status !== "stored" || !ownsFile(f, viewer)) throw new Refused("We could not find that upload.", 404);
+    // Strangers' files arrive lying any way up, so the slicer picks the side and adds supports if needed.
+    base = { title: f.filename.replace(/\.\w+$/, ""), modelFileId: f.id, materialId: "pla", strength: "everyday", supports: true, autoOrient: true };
+  } else if ("designId" in from) {
+    const [d] = await db.select({ d: schema.designs, pays: schema.licences.allowsPaidPrinting }).from(schema.designs)
+      .innerJoin(schema.licences, eq(schema.licences.id, schema.designs.licenceId)).where(and(eq(schema.designs.id, from.designId), eq(schema.designs.status, "published")));
+    if (!d) throw new Refused("That design is no longer listed.", 404);
+    if (!d.pays) throw new Refused("This design's licence does not allow paid printing.", 403);
+    if (!d.d.modelFileId) throw new Refused("This listing has no file we can print from.", 409);
+    base = { title: d.d.title, designId: d.d.id, modelFileId: d.d.modelFileId, materialId: d.d.defaultMaterialId ?? "pla", strength: d.d.defaultStrength, supports: d.d.needsSupports, autoOrient: false };
+  } else if ("again" in from) {
+    const { title, projectId, modelFileId, materialId, strength, supports, autoOrient } = from.again;
+    base = { title, projectId, modelFileId, materialId, strength, supports, autoOrient };
+  } else {
+    const [p] = await db.select({ p: schema.projects, r: schema.designRequests }).from(schema.projects).innerJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.projects.id, from.projectId));
+    if (!p || !((viewer.userId && p.r.userId === viewer.userId) || p.r.visitorId === viewer.visitorId)) throw new Refused("We could not find that project.", 404);
+    if (!p.p.approvedFileId) throw new Refused("Approve the finished design first, then it can be printed.", 409);
+    base = { title: p.r.title, projectId: p.p.id, modelFileId: p.p.approvedFileId, materialId: "pla", strength: "everyday", supports: true, autoOrient: true };
+  }
+  const [q] = await db.transaction(async (tx) => {
+    const file = await getFile(base.modelFileId, tx);
+    await startAnalysis(tx, file!);
+    return tx.insert(Q).values({
+      ...base, visitorId: viewer.visitorId!, userId: viewer.userId, ...(printerId && { printerId, printerPinned: true }), expiresAt: heldUntil(),
+      ...(dest && { destSuburb: dest.suburb, destState: dest.state, destPostcode: dest.postcode, destLat: dest.lat, destLng: dest.lng, destPrecision: dest.precision }),
+    }).returning({ id: Q.id });
+  });
+  await refreshQuote(q.id);
+  return q.id;
+}
+
+/**
+ * The same print with the same settings at today's price, for somebody who may open the order it came from.
+ * If they are still on the price they left, that is where they go. A listed design has to be listed still.
+ */
+export async function repeatQuote(viewer: Viewer, q: Quote, here: Destination | null): Promise<string> {
+  if (ownsQuote(q, viewer) && !["ordered", "expired"].includes(q.status) && q.expiresAt > new Date()) return q.id;
+  const id = await createQuote(viewer, q.designId ? { designId: q.designId } : { again: q }, here);
+  await updateQuote(viewer, id, {
+    quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery,
+    ...(q.destLat !== null && q.destLng !== null && { destination: { suburb: q.destSuburb!, state: q.destState!, postcode: q.destPostcode!, lat: q.destLat, lng: q.destLng, precision: q.destPrecision ?? "locality" } }),
+  });
+  return id;
+}
+
+export type QuotePatch = Partial<Pick<Quote, "quantity" | "materialId" | "colour" | "quality" | "strength" | "supports" | "printerId" | "delivery" | "shippingRateId">> & { destination?: Destination };
+
+const JOB = ["quantity", "materialId", "colour", "quality", "strength", "supports", "delivery"] as const;
+
+/** Applies one change and reprices. Choosing a printer pins it until it can no longer do the job. */
+export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch): Promise<Quote> {
+  const q = await getQuote(viewer, id);
+  if (q.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
+  await mustBeListed(q);
+  const { destination: d, ...rest } = patch;
+  // Colour is the one thing that can change without asking again, as long as this maker has it on the shelf.
+  if (q.basis === "manual" && rest.colour && Object.keys(patch).length === 1) {
+    const [c] = await findPrinters({ need: anySize(q.materialId), printerId: q.printerId!, ignoreCapacity: true, limit: 1 });
+    if (!c?.colours.some((x) => x.name === rest.colour)) throw new Refused("This maker does not have that colour.", 409);
+    return (await db.update(Q).set({ colour: rest.colour }).where(and(eq(Q.id, id), ne(Q.status, "ordered"))).returning())[0] ?? q;
+  }
+  // Back to the other prices. The job is the same, so whoever has not answered yet still can.
+  if (q.basis === "manual" && rest.printerId === null && Object.keys(patch).length === 1) {
+    const [back] = await db.update(Q).set({ status: "manual_requested", basis: null, price: null, timing: null, printerId: null, printerPinned: false, expiresAt: heldUntil() }).where(and(eq(Q.id, id), ne(Q.status, "ordered"))).returning();
+    if (back) await askSoon(db, id);
+    return back ?? q;
+  }
+  // A price a maker worked out by hand was for the job as it stood. Change the job and they have to be asked again.
+  if (d || JOB.some((k) => rest[k] !== undefined && rest[k] !== q[k])) await db.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id));
+  await db.update(Q).set({
+    ...rest,
+    ...(rest.printerId !== undefined && { printerPinned: rest.printerId !== null }),
+    ...(rest.delivery && rest.shippingRateId === undefined && { shippingRateId: null }),
+    // A new address means the nearest printer may have changed.
+    ...(d && { destSuburb: d.suburb, destState: d.state, destPostcode: d.postcode, destLat: d.lat, destLng: d.lng, destPrecision: d.precision, shippingRateId: null }),
+    basis: null, price: null, timing: null, sliceId: null, status: "slicing", problem: null, expiresAt: heldUntil(),
+  }).where(eq(Q.id, id));
+  return refreshQuote(id);
+}
+
+/** Reads an uploaded file in another unit, then prices it again. Listed designs and finished projects already have a known size. */
+export async function setUnits(viewer: Viewer, id: string, unit: Unit): Promise<Quote> {
+  const q = await getQuote(viewer, id);
+  if (q.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
+  if (q.designId || q.projectId) throw new Refused("This part already has a size.", 409);
+  const original = await originalOf(db, (await getFile(q.modelFileId))!);
+  const file = await resizedCopy(db, original, UNITS[unit], `${{ mm: "millimetres", cm: "centimetres", in: "inches", m: "metres" }[unit]}`);
+  // The hand quotes were for the old size.
+  await db.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id));
+  await db.update(Q).set({ modelFileId: file.id }).where(eq(Q.id, id));
+  return updateQuote(viewer, id, {});
+}
+
+export type Analysis = typeof schema.modelAnalyses.$inferSelect;
+export const sizeOf = (a: Analysis) => [a.sizeX!, a.sizeY!, a.sizeZ!] as [number, number, number];
+export const destOf = (q: Quote) => (q.destLat !== null && q.destLng !== null ? { lat: q.destLat, lng: q.destLng, state: q.destState!, postcode: q.destPostcode!, suburb: q.destSuburb! } : null);
+
+/** Books a look at who is working out a price for this part by hand. */
+export const askSoon = (conn: Conn, quoteId: string) => enqueue(conn, "quote.ask", { quoteId }, { dedupeKey: `quote-ask:${quoteId}` });
+
+/** A maker can go away, run out of a plastic or be suspended after naming a price. These are the ones who could still do the job. */
+export const ableNow = (q: Quote, printerIds: string[], conn: Conn = db): Promise<Candidate[]> =>
+  findPrinters({ need: anySize(q.materialId), method: q.delivery, from: destOf(q), excludeUserId: q.userId, printerIds, ignoreCapacity: true, limit: printerIds.length }, conn);
+
+/** The slice for this part on this printer model. If the slicer's own orientation fails, tries the part as uploaded. */
+export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candidate, "modelId" | "usable">): Promise<Slice | null> {
+  const config = { meshFileId: a.meshFileId!, modelId: c.modelId, materialId: q.materialId, quality: q.quality, strength: q.strength, supports: q.supports };
+  const slice = await ensureSlice(conn, { ...config, autoOrient: q.autoOrient });
+  return slice?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? ensureSlice(conn, { ...config, autoOrient: false }) : slice;
+}
+
+export async function ratesFor(makerIds: string[], conn: Conn = db) {
+  if (!makerIds.length) return new Map<string, Rate[]>();
+  const rows = await conn.select().from(schema.makerShippingRates).where(inArray(schema.makerShippingRates.makerId, makerIds));
+  return Map.groupBy(rows, (r) => r.makerId);
+}
+
+type Rate = typeof schema.makerShippingRates.$inferSelect;
+export type Part = { candidate: Candidate; slice: Slice; size: [number, number, number]; quantity: number };
+type Sending = { method: "ship" | "collect"; dest: { state: State; postcode: string } | null; rates: Rate[]; now?: Date };
+
+/**
+ * What one maker would charge to make these and send them in one parcel, and when. The first print carries the postage.
+ * `choose` picks from the ways to send it, cheapest first.
+ */
+export async function offerTogether(i: Sending & { parts: Part[]; choose?: (cheapestFirst: ShippingOption[]) => ShippingOption | undefined }): Promise<{ prices: PriceBreakdown[]; timing: Timing; shipping: ShippingOption; options: ShippingOption[] } | null> {
+  const from = i.parts[0].candidate, now = i.now ?? new Date();
+  const options = await shippingOptions(i.rates, from, parcelFor(i.parts.map((p) => ({ size: p.size, grams: p.slice.filamentGrams!, copies: p.quantity }))), i.dest);
+  const mine = options.filter((o) => o.method === i.method), shipping = i.choose ? i.choose(mine) : mine[0];
+  if (!shipping) return null;
+  const prices = i.parts.map((p, n) => priceSliced({
+    grams: p.slice.filamentGrams!, printSeconds: p.slice.printSeconds!, quantity: p.quantity, rates: p.candidate.rates, gstRegistered: from.gstRegistered, feeBps: env().PLATFORM_FEE_BPS,
+    shipping: { priceCents: n ? 0 : shipping.priceCents, label: shipping.label, source: shipping.source },
+  }));
+  const ready = readyDay(now, from.hours, i.parts.map((p, n) => ({ printerId: p.candidate.printerId, queueHours: p.candidate.queueHours, printSeconds: prices[n].printSeconds })));
+  const arrival = shipping.transit && i.dest ? arrivalWindow(ready.day, shipping.transit, i.dest.state) : null, collect = shipping.method === "collect" ? ready.day : null;
+  const timing: Timing = {
+    dispatchBy: ready.day, arriveFrom: arrival?.from ?? collect, arriveTo: arrival?.to ?? collect,
+    transitSource: collect ? "collect" : shipping.transit ? (shipping.source as "maker" | "auspost") : null, productionDays: ready.productionDays, queueHours: Math.round(ready.queueHours * 10) / 10,
+  };
+  return { prices, timing, shipping, options };
+}
+
+/** Price, postage and dates for one print on one printer, from a finished slice. */
+export async function offerFrom(i: Sending & Part & { shippingId?: string | null }): Promise<{ price: PriceBreakdown; timing: Timing; shipping: ShippingOption; options: ShippingOption[] } | null> {
+  const t = await offerTogether({ ...i, parts: [i], choose: (mine) => mine.find((o) => o.id === i.shippingId) ?? mine[0] });
+  return t && { price: t.prices[0], timing: t.timing, shipping: t.shipping, options: t.options };
+}
+
+export const PROBLEMS = {
+  unreadable: "We could not read this file.",
+  blocked: "This model needs a person to look at it before anyone can price it.",
+  noPrinter: "No available printer can make this part in that material right now.",
+  noCollection: "None of the makers who can print this offer collection right now.",
+  noShipping: "None of the makers who can print this can post it to you right now.",
+  notSliced: "The slicer could not prepare this part on that printer.",
+} as const;
+
+type Outcome = Partial<Quote> & { status: Quote["status"] };
+
+/**
+ * Works out where a quote stands and moves it forward one step. Safe to call at any time from the
+ * web server or a worker. If the customer changed something meanwhile, the stale answer is dropped.
+ */
+export async function refreshQuote(id: string): Promise<Quote> {
+  for (let attempt = 0; ; attempt++) {
+    const [q] = await db.select().from(Q).where(eq(Q.id, id));
+    if (!q) throw new Refused("We could not find that quote.", 404);
+    if (["ordered", "expired", "manual_requested"].includes(q.status) || q.basis === "manual") return q;
+    const next = await evaluate(q);
+    const [saved] = await db.update(Q).set(next).where(and(eq(Q.id, id), ne(Q.status, "ordered"), sql`date_trunc('milliseconds', ${Q.updatedAt}) = ${q.updatedAt.toISOString()}::timestamptz`)).returning();
+    if (saved) {
+      if (saved.status === "priced" && q.status !== "priced") await track(saved.visitorId, "quote_priced", journeyOf(saved), saved.id);
+      return saved;
+    }
+    if (attempt >= 4) throw new Error(`Quote ${id} kept changing while it was being priced`);
+  }
+}
+
+/** What the slicer and the makers' own rates make of it right now. Saves nothing. */
+export async function evaluate(q: Quote): Promise<Outcome> {
+  const [a] = await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId));
+  if (!a || a.status === "queued" || a.status === "running") return { status: "analysing" };
+  if (a.status === "failed") return { status: "needs_manual", problem: a.error ?? PROBLEMS.unreadable };
+  const blocking = a.issues.find((i) => i.severity === "blocking");
+  if (blocking) return { status: "needs_manual", problem: blocking.message };
+
+  const size = sizeOf(a);
+  const dest = destOf(q);
+  const search = { need: { size, materialId: q.materialId, autoOrient: q.autoOrient }, method: q.delivery, from: dest, excludeUserId: q.userId };
+  const chosen = q.printerPinned && q.printerId ? (await findPrinters({ ...search, printerId: q.printerId, limit: 1 }))[0] : undefined;
+  const nearest = chosen ? [chosen] : await findPrinters({ ...search, limit: 5 });
+  if (!nearest.length) {
+    const [other] = await findPrinters({ ...search, method: q.delivery === "ship" ? "collect" : "ship", limit: 1 });
+    return { status: "needs_manual", problem: !other ? PROBLEMS.noPrinter : q.delivery === "ship" ? PROBLEMS.noShipping : PROBLEMS.noCollection, printerId: null, printerPinned: false };
+  }
+
+  const rates = await ratesFor(nearest.map((c) => c.makerId));
+  const [design] = q.designId && !q.colour ? await db.select({ shown: schema.designs.shownColour }).from(schema.designs).where(eq(schema.designs.id, q.designId)) : [];
+  // Keep what the customer picked. Otherwise start with the colour in the picture, if this maker has it.
+  const colourFrom = (c: Candidate) => c.colours.find((x) => x.name === q.colour) ?? (design?.shown ? closest(c.colours, design.shown) : null) ?? c.colours[0];
+  let problem: string = PROBLEMS.notSliced;
+  for (const c of nearest) {
+    const slice = await sliceFor(db, q, a, c);
+    const printer = { printerId: c.printerId, printerPinned: !!chosen, colour: colourFrom(c)?.name ?? null };
+    if (slice && (slice.status === "queued" || slice.status === "running")) return { status: "slicing", ...printer, problem: null };
+    if (!slice || slice.status === "failed") continue;
+    const offer = await offerFrom({ candidate: c, slice, size, quantity: q.quantity, method: q.delivery, shippingId: q.shippingRateId, dest, rates: rates.get(c.makerId) ?? [] });
+    if (!offer) {
+      problem = PROBLEMS.noShipping;
+      continue;
+    }
+    return { status: "priced", basis: "sliced", ...printer, sliceId: slice.id, price: offer.price, timing: offer.timing, shippingRateId: offer.shipping.id, problem: null };
+  }
+  return { status: "needs_manual", problem, printerId: null, printerPinned: false };
+}
+
+/** After a slice or an analysis finishes, every quote waiting on it moves on. Two people with the same file share one slicer run, so that is matched by contents. */
+export async function refreshWaitingQuotes(where: { fileId: string } | { meshSha256: string }): Promise<void> {
+  const rows = "fileId" in where
+    ? await db.select({ id: Q.id }).from(Q).where(and(eq(Q.modelFileId, where.fileId), inArray(Q.status, ["analysing", "slicing"])))
+    : await db.select({ id: Q.id }).from(Q).innerJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, Q.modelFileId)).innerJoin(schema.files, eq(schema.files.id, schema.modelAnalyses.meshFileId))
+        .where(and(eq(schema.files.sha256, where.meshSha256), eq(Q.status, "slicing"))).orderBy(desc(Q.updatedAt)).limit(200);
+  for (const r of rows) await refreshQuote(r.id);
+}

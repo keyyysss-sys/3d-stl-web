@@ -1,0 +1,139 @@
+import { createHash } from "node:crypto";
+import { and, eq, isNull } from "drizzle-orm";
+import sharp from "sharp";
+import { db, schema, type Conn } from "../db";
+import { env } from "../env";
+import { enqueue } from "../jobs/queue";
+import { formatFromName } from "../mesh/types";
+import { storage, UPLOAD_MINUTES, type UploadTarget } from "../storage";
+import { cleanName } from "../../lib/filename";
+import { uuidv7 } from "../../lib/ids";
+import { Refused } from "../errors";
+
+export type FileRow = typeof schema.files.$inferSelect;
+export type Purpose = FileRow["purpose"];
+/** Who is asking: a signed-in person, an anonymous browser, or both. */
+export type Viewer = { userId: string | null; visitorId: string | null; staff?: boolean; /** Keys from private links this browser has followed, by order or brief code, or by the id of a price. */ orderKeys?: Record<string, string> };
+
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"];
+const IMAGE_LIMIT_MB = 25;
+const mb = (n: number) => n * 1024 * 1024;
+
+/** Checks a proposed upload before any bytes move, with messages a customer can act on. */
+export function checkUpload(i: { filename: string; bytes: number; purpose: Purpose }): void {
+  const ext = i.filename.toLowerCase().split(".").pop() ?? "";
+  const model = formatFromName(i.filename);
+  const image = ["jpg", "jpeg", "png", "webp", "heic", "heif", "avif"].includes(ext);
+  if (!(i.bytes > 0)) throw new Refused("That file is empty.");
+  if (i.purpose === "model" && !model) {
+    throw new Refused(ext === "f3d" || ext === "sldprt" || ext === "ipt" ? "That is a CAD project file. Export it as STEP or STL and upload that." : "We can read STL, 3MF, OBJ and STEP files.");
+  }
+  if ((i.purpose === "photo" || i.purpose === "portfolio") && !image) throw new Refused("Please choose a photo: JPEG, PNG, WebP or HEIC.");
+  if (["attachment", "delivery"].includes(i.purpose) && !model && !image && !["pdf", "zip", "dxf", "svg"].includes(ext)) throw new Refused("You can attach photos, PDFs, drawings, ZIP files and 3D models.");
+  const limit = image ? IMAGE_LIMIT_MB : env().MAX_UPLOAD_MB;
+  if (i.bytes > mb(limit)) throw new Refused(`That file is ${Math.ceil(i.bytes / mb(1))} MB. The limit is ${limit} MB.`);
+}
+
+function typeFor(filename: string): string {
+  const ext = filename.toLowerCase().split(".").pop() ?? "";
+  return ({ stl: "model/stl", "3mf": "model/3mf", obj: "model/obj", step: "model/step", stp: "model/step", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif", avif: "image/avif", pdf: "application/pdf", zip: "application/zip", svg: "image/svg+xml", dxf: "image/vnd.dxf" } as Record<string, string>)[ext] ?? "application/octet-stream";
+}
+
+/** Step one of an upload: reserve a row and hand back somewhere to send the bytes. */
+export async function startUpload(viewer: Viewer, i: { filename: string; bytes: number; purpose: Purpose }): Promise<{ id: string; upload: UploadTarget }> {
+  const filename = cleanName(i.filename);
+  checkUpload({ ...i, filename });
+  // A file nobody owns could never be opened or cleaned up.
+  if (!viewer.userId && !viewer.visitorId) throw new Refused("Please allow cookies so we can keep your file private to you.");
+  const id = uuidv7();
+  const contentType = typeFor(filename);
+  const storageKey = `incoming/${id}`;
+  await db.insert(schema.files).values({ id, ownerId: viewer.userId, visitorId: viewer.visitorId, purpose: i.purpose, filename, contentType, bytes: i.bytes, storageKey });
+  return { id, upload: await storage().uploadTarget(id, storageKey, contentType) };
+}
+
+export async function getFile(id: string, conn: Conn = db): Promise<FileRow | undefined> {
+  return (await conn.select().from(schema.files).where(eq(schema.files.id, id)))[0];
+}
+
+export const ownsFile = (f: Pick<FileRow, "ownerId" | "visitorId">, v: Viewer) => (!!v.userId && f.ownerId === v.userId) || (!!v.visitorId && f.visitorId === v.visitorId);
+
+/** Step two: check what actually arrived, clean photos, and start analysing models. */
+export async function completeUpload(viewer: Viewer, id: string): Promise<FileRow> {
+  const file = await getFile(id);
+  if (!file || !ownsFile(file, viewer)) throw new Refused("We could not find that upload.", 404);
+  if (file.status === "stored") return file;
+  if (file.status === "rejected") throw new Refused("We could not use that file. Please add it again.");
+  const pending = and(eq(schema.files.id, id), eq(schema.files.status, "pending"));
+  const refuse = async (why: unknown): Promise<never> => {
+    await storage().remove(file.storageKey);
+    await db.update(schema.files).set({ status: "rejected" }).where(pending);
+    throw why;
+  };
+  const sent = await storage().size(file.storageKey);
+  if (!sent) throw new Refused("The upload did not finish. Please try again.");
+  try {
+    // Before reading it: a bucket takes whatever it is sent, however large.
+    checkUpload({ filename: file.filename, bytes: sent, purpose: file.purpose });
+  } catch (e) {
+    return refuse(e);
+  }
+  let data = await storage().get(file.storageKey, sent), { contentType, filename } = file;
+  if (IMAGE_TYPES.includes(contentType)) {
+    // Re-encoding drops the GPS position phones put in photos, and anything hidden in the file.
+    const clean = await sharp(data, { limitInputPixels: 80_000_000 }).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer().catch(() => null);
+    if (!clean) return refuse(new Refused("We could not open that photo. Try saving it as a JPEG first."));
+    data = clean;
+    contentType = "image/jpeg";
+    filename = filename.replace(/\.\w+$/, ".jpg");
+  }
+  // The upload address still works for a while, so what was checked moves to a place that no address was ever given out for.
+  // Otherwise a small part could be priced and then swapped for a big one.
+  const sha256 = createHash("sha256").update(data).digest("hex"), storageKey = `${file.purpose}/${id}/${sha256.slice(0, 16)}`;
+  await storage().put(storageKey, data, contentType);
+  const stored = await db.transaction(async (tx) => {
+    const [row] = await tx.update(schema.files).set({ status: "stored", storageKey, sha256, bytes: data.length, contentType, filename }).where(pending).returning();
+    if (!row) return null;
+    if (formatFromName(filename)) await startAnalysis(tx, row);
+    // Cleared once the address has run out, along with anything sent to it in the meantime.
+    await enqueue(tx, "storage.remove", { key: file.storageKey }, { runAt: new Date(file.createdAt.getTime() + (UPLOAD_MINUTES + 5) * 60_000), maxAttempts: 10, background: true });
+    return row;
+  });
+  if (stored) return stored;
+  // Two "finished" messages can arrive together. The first one decides, and the other leaves nothing behind.
+  if ((await getFile(id))?.storageKey !== storageKey) await storage().remove(storageKey);
+  return completeUpload(viewer, id);
+}
+
+/** Queues geometry analysis once per file. */
+export async function startAnalysis(conn: Conn, file: FileRow, o: { background?: boolean } = {}): Promise<void> {
+  const format = formatFromName(file.filename);
+  if (!format) return;
+  const [known] = await conn.select({ status: schema.modelAnalyses.status }).from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, file.id));
+  if (known?.status === "ready") return;
+  await conn.insert(schema.modelAnalyses).values({ fileId: file.id, format }).onConflictDoNothing();
+  await enqueue(conn, "model.analyse", { fileId: file.id }, { dedupeKey: `analyse:${file.id}`, maxAttempts: 2, background: o.background });
+}
+
+/** Saves bytes the server produced itself, such as a normalised mesh or a slicer project. */
+export async function storeDerived(i: { data: Uint8Array; filename: string; contentType: string; purpose?: Purpose; ownerId?: string | null; visitorId?: string | null; resizedFrom?: string; scale?: number }): Promise<FileRow> {
+  const id = uuidv7();
+  const storageKey = `${i.purpose ?? "derived"}/${id}/${i.filename.replace(/[^\w.-]/g, "_")}`;
+  await storage().put(storageKey, i.data, i.contentType);
+  const [row] = await db.insert(schema.files).values({
+    id, storageKey, ownerId: i.ownerId ?? null, visitorId: i.visitorId ?? null, resizedFrom: i.resizedFrom, scale: i.scale, purpose: i.purpose ?? "derived", status: "stored", filename: i.filename,
+    contentType: i.contentType, bytes: i.data.length, sha256: createHash("sha256").update(i.data).digest("hex"),
+  }).returning();
+  return row;
+}
+
+/** When someone signs in, what they did anonymously in this browser becomes theirs. */
+export async function claimVisitorWork(conn: Conn, visitorId: string, userId: string): Promise<void> {
+  const { files, quotes, orders, checkouts, designRequests } = schema;
+  await conn.update(files).set({ ownerId: userId }).where(and(eq(files.visitorId, visitorId), isNull(files.ownerId)));
+  await conn.update(quotes).set({ userId }).where(and(eq(quotes.visitorId, visitorId), isNull(quotes.userId)));
+  await conn.update(checkouts).set({ userId }).where(and(eq(checkouts.visitorId, visitorId), isNull(checkouts.userId)));
+  await conn.update(orders).set({ userId }).where(and(eq(orders.visitorId, visitorId), isNull(orders.userId)));
+  await conn.update(designRequests).set({ userId }).where(and(eq(designRequests.visitorId, visitorId), isNull(designRequests.userId)));
+}
+

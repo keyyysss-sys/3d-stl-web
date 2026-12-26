@@ -1,0 +1,1 @@
+ALTER TABLE "designs" ADD COLUMN "shown_colour" text;

@@ -1,0 +1,98 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join, resolve, sep } from "node:path";
+import { AwsClient } from "aws4fetch";
+import { env } from "../env";
+
+export type UploadTarget = { url: string; method: "PUT"; headers: Record<string, string> };
+
+const TOO_LARGE = "Storage read refused: the file is larger than it was a moment ago";
+
+/** Two drivers with one shape. The browser always PUTs to whatever URL it is given. */
+export interface Storage {
+  put(key: string, data: Uint8Array, contentType: string): Promise<void>;
+  /** With `most`, refuses to read anything larger. For things that come from outside. */
+  get(key: string, most?: number): Promise<Buffer>;
+  size(key: string): Promise<number | null>;
+  remove(key: string): Promise<void>;
+  uploadTarget(fileId: string, key: string, contentType: string): Promise<UploadTarget>;
+}
+
+export const UPLOAD_MINUTES = 60;
+
+/** Lets the browser write one named file for an hour, and nothing else. */
+export function signUpload(fileId: string, expires: number): string {
+  return createHmac("sha256", env().AUTH_SECRET).update(`upload:${fileId}:${expires}`).digest("base64url");
+}
+export function uploadAllowed(fileId: string, expires: number, sig: string): boolean {
+  if (!(expires > Date.now())) return false;
+  const a = Buffer.from(signUpload(fileId, expires)), b = Buffer.from(sig);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function local(): Storage {
+  const root = resolve(env().STORAGE_LOCAL_DIR);
+  const path = (key: string) => {
+    const p = resolve(join(root, key));
+    if (!p.startsWith(root + sep)) throw new Error("Bad storage key");
+    return p;
+  };
+  return {
+    async put(key, data) {
+      const p = path(key);
+      await mkdir(dirname(p), { recursive: true });
+      await writeFile(p, data);
+    },
+    async get(key, most = Infinity) {
+      if (most < Infinity && (await stat(path(key))).size > most) throw new Error(TOO_LARGE);
+      return readFile(path(key));
+    },
+    size: (key) => stat(path(key)).then((s) => s.size, () => null),
+    remove: (key) => rm(path(key), { force: true }),
+    async uploadTarget(fileId, _key, contentType) {
+      const expires = Date.now() + UPLOAD_MINUTES * 60_000;
+      return { url: `/api/files/${fileId}/content?expires=${expires}&sig=${signUpload(fileId, expires)}`, method: "PUT", headers: { "content-type": contentType } };
+    },
+  };
+}
+
+/** Works with AWS, Cloudflare R2 and Supabase Storage, which all speak S3. */
+function s3(): Storage {
+  const e = env();
+  const client = new AwsClient({ accessKeyId: e.S3_ACCESS_KEY_ID!, secretAccessKey: e.S3_SECRET_ACCESS_KEY!, region: e.S3_REGION, service: "s3" });
+  const url = (key: string) => `${e.S3_ENDPOINT!.replace(/\/$/, "")}/${e.S3_BUCKET}/${key.split("/").map(encodeURIComponent).join("/")}`;
+  const ok = async (r: Response, what: string) => {
+    if (!r.ok) throw new Error(`Storage ${what} failed with ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    return r;
+  };
+  return {
+    async put(key, data, contentType) {
+      await ok(await client.fetch(url(key), { method: "PUT", body: Buffer.from(data), headers: { "content-type": contentType } }), "write");
+    },
+    async get(key, most = Infinity) {
+      const r = await ok(await client.fetch(url(key)), "read");
+      if (Number(r.headers.get("content-length") ?? 0) > most) {
+        await r.body?.cancel();
+        throw new Error(TOO_LARGE);
+      }
+      return Buffer.from(await r.arrayBuffer());
+    },
+    async size(key) {
+      const r = await client.fetch(url(key), { method: "HEAD" });
+      return r.ok ? Number(r.headers.get("content-length")) : null;
+    },
+    async remove(key) {
+      await ok(await client.fetch(url(key), { method: "DELETE" }), "delete");
+    },
+    async uploadTarget(_id, key, contentType) {
+      const signed = await client.sign(`${url(key)}?X-Amz-Expires=${UPLOAD_MINUTES * 60}`, { method: "PUT", headers: { "content-type": contentType }, aws: { signQuery: true, allHeaders: true } });
+      return { url: signed.url, method: "PUT", headers: { "content-type": contentType } };
+    },
+  };
+}
+
+let driver: Storage | undefined;
+export const storage = (): Storage => (driver ??= env().STORAGE_DRIVER === "s3" ? s3() : local());
+export function resetStorageForTests() {
+  driver = undefined;
+}
