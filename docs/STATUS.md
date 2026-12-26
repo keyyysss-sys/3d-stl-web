@@ -58,6 +58,8 @@ These have a sensible value so that everything works. None of them is a recommen
 | Creators whose designs are printed | They are credited, and get no royalty | Needs new code if you want it |
 | Who is listed first among designers | Students who confirmed a school email in the last year, then whoever can start soonest, then the best reviewed. The pages say so | `src/server/people/students.ts` and `designers.ts` |
 | Who may earn here | People of 18 or older, by their own word | The terms |
+| When an email is asked for | When somebody pays. Until then they can ask to be told by email, and most will not, so some will never see their quote | `src/ui/way-back.tsx` |
+| A brief nobody was hired for | Deleted with its photos once it has been quiet for 60 days | `POLICY.keepUnusedDays` in `src/config.ts` |
 | Who gets an order | The nearest who can make it, then the least busy. Ratings play no part | `src/server/matching/query.ts` |
 
 ### What is left on a small order

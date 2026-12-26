@@ -156,6 +156,8 @@ docker compose exec worker node dist/close-account.js person@example.com
 
 Add `--yes` to do it. There is no way back. It refuses while an order, refund or payment to them is open. It also works for guests. Amounts, dates and order codes stay, because tax records have to be kept for five years, and so do the business name and ABN of someone you paid. Tell the person that.
 
+**I never gave you an email.** Then there is nothing to find them by. Somebody who only asked for a price or sent a brief is known by a cookie in their browser. They can take back a brief on its own page, and clear the list under **Your things**. What is left is deleted once it has been quiet for 60 days.
+
 If they paid for something in the last few months, think before you wipe their address: a bank can still ask you to prove it was delivered.
 
 A backup taken before still has their details until it is deleted.
