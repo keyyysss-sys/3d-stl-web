@@ -21,6 +21,7 @@ async function Fields({ params }: { params: PageProps<"/sign-in">["searchParams"
   return (
     <>
       {one(p.reset) && <Notice className="mt-5">Your new password is set. Sign in with it now.</Notice>}
+      {one(p.moved) && <Notice className="mt-5">Your email has changed. Sign in with the new one from now on.</Notice>}
       <Form action={signIn} className="mt-6 grid gap-4">
         <input type="hidden" name="next" value={next} />
         <TextField label="Email" name="email" type="email" autoComplete="email" />

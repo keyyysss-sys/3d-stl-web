@@ -6,7 +6,7 @@ import { env } from "../env";
 import { enqueue } from "../jobs/queue";
 
 export type EmailKind =
-  | "verify-email" | "welcome" | "reset-password"
+  | "verify-email" | "welcome" | "reset-password" | "move-email" | "email-moved"
   | "order-paid" | "maker-new-order" | "order-accepted" | "order-reassigned" | "order-waitlisted" | "order-needs-decision"
   | "order-printing" | "order-dispatched" | "order-ready" | "order-delivered" | "order-cancelled" | "maker-order-withdrawn"
   | "refund-requested" | "refund-decided" | "refund-paid" | "provider-refunded" | "review-invite" | "payout-sent" | "payout-blocked" | "payout-failed"
@@ -15,7 +15,7 @@ export type EmailKind =
   | "refund-bounced" | "staff-dispute" | "staff-refund" | "staff-payment" | "staff-balance";
 
 /** Emails whose link is as good as a password. */
-export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email", "school-email"]);
+export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email", "move-email", "school-email"]);
 
 export type EmailContent = {
   kind: EmailKind;

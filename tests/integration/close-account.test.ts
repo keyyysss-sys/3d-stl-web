@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { uuidv7 } from "@/lib/ids";
+import { askToMove, moveAccount } from "@/server/auth/move";
 import { closeAccount } from "@/server/close-account";
 import { db, schema } from "@/server/db";
 import { confirmReceived } from "@/server/orders/customer";
@@ -70,6 +71,28 @@ describe("closing an account", () => {
     // The browser that placed it can no longer open it.
     expect(await orderView(v, was.code).catch(() => null)).toBeNull();
     expect((await closeAccount(sam.email, true)).did).toEqual([]);
+  });
+
+  it("forgets every address they ever signed in with, and one they were about to move to", async () => {
+    const sam = await user("Sam Nguyen"), link = async () => decodeURIComponent(/token=(\S+)/.exec((await db.select().from(schema.emails).where(eq(schema.emails.kind, "move-email"))).slice(-1)[0].textBody)![1]);
+    await askToMove(sam.id, "second@example.test");
+    await moveAccount(await link());
+    await askToMove(sam.id, "third@example.test");
+    expect((await closeAccount("second@example.test", true)).stops).toEqual([]);
+    expect(holding(await everything(), sam.email, "second@example", "third@example")).toEqual([]);
+  });
+
+  it("takes a former member of staff out of the staff log, which nobody can change in any other way", async () => {
+    const L = schema.auditLog, ada = await user("Ada Former");
+    await db.insert(L).values({ actorUserId: ada.id, action: "user.role", target: ada.email, detail: "member, from the command line" });
+    const refused = { cause: expect.objectContaining({ message: "audit_log is append-only" }) };
+    await expect(db.update(L).set({ detail: "nothing happened" })).rejects.toMatchObject(refused);
+    await expect(db.update(L).set({ target: "Closed account", action: "design.featured" })).rejects.toMatchObject(refused);
+    await expect(db.update(L).set({ target: "somebody.else@example.test" })).rejects.toMatchObject(refused);
+    await expect(db.delete(L)).rejects.toMatchObject(refused);
+    expect((await closeAccount(ada.email, true)).stops).toEqual([]);
+    expect(holding(await everything(), ada.email)).toEqual([]);
+    expect((await db.select().from(L).orderBy(L.createdAt))[0]).toMatchObject({ action: "user.role", target: "Closed account", detail: "member, from the command line", actorUserId: null });
   });
 
   it("forgets a maker's address but keeps who was paid", async () => {

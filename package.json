@@ -9,6 +9,7 @@
     "lint": "eslint",
     "setup": "npm run db:migrate && npm run db:seed && npm run profiles && npm run originals:publish",
     "staff": "tsx --env-file-if-exists=.env.local scripts/grant-role.ts",
+    "move-account": "tsx --env-file-if-exists=.env.local scripts/move-account.ts",
     "close-account": "tsx --env-file-if-exists=.env.local scripts/close-account.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",

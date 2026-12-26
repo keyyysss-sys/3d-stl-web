@@ -56,6 +56,53 @@ test("a guest order moves into an account only once its email address is confirm
   await expect(e.link("Star knob for an M8 bolt")).toBeVisible();
 });
 
+test("an account moves to another email only when somebody opens the link sent there", async ({ open }, info) => {
+  const c = await open("customer"), from = `typo-${info.project.name}@example.test`, to = `right-${info.project.name}@example.test`, password = "four words work well";
+  await c.goto("/sign-up");
+  await c.field("Your name").fill("Mika Lund");
+  await c.field("Email").fill(from);
+  await c.field("Password").fill(password);
+  await c.button("Create account").click();
+  await c.page.waitForURL(/\/account/);
+
+  const ask = async (password: string) => {
+    await c.goto("/account/settings");
+    await c.page.getByText("Use another email").filter({ visible: true }).click();
+    await c.field("New email").fill(to);
+    await c.field("Your password").fill(password);
+    await c.button("Send the link").click();
+  };
+  await ask("not my password");
+  await expect(c.text("That password is not right.")).toBeVisible();
+  await ask(password);
+  await expect(c.text("Written, but this test site does not send email")).toBeVisible();
+  await c.goto("/account/settings");
+  await expect(c.text(/is written but not sent/)).toBeVisible();
+  await expect(c.text(from)).toBeVisible();
+  await wellMade(c.page, "settings while an email change is waiting");
+
+  // They read the message on another device, where nobody is signed in.
+  const phone = await open("their phone"), link = await emailedLink(to, /Confirm your new email/);
+  await phone.goto(link);
+  await expect(phone.text(to)).toBeVisible();
+  await wellMade(phone.page, "the page behind the link");
+  await phone.button("Use this email").click();
+  await phone.page.waitForURL(/\/sign-in\?moved/);
+  await expect(phone.text("Your email has changed")).toBeVisible();
+  await phone.field("Email").fill(from);
+  await phone.field("Password").fill(password);
+  await phone.button("Sign in", true).click();
+  await expect(phone.text("do not match an account")).toBeVisible();
+  await phone.field("Email").fill(to);
+  await phone.field("Password").fill(password);
+  await phone.button("Sign in", true).click();
+  await phone.page.waitForURL(/\/account/);
+  await c.goto("/account/settings");
+  await expect(c.text(to)).toBeVisible();
+  await phone.goto(link);
+  await expect(phone.text("This link no longer works")).toBeVisible();
+});
+
 test("the search box sends each kind of request to the right place", async ({ open }) => {
   const c = await open("customer");
   for (const [words, url] of [

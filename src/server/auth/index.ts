@@ -5,7 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { BRAND } from "../../config";
 import { uuidv7 } from "../../lib/ids";
-import { db, schema } from "../db";
+import { db, schema, type Conn } from "../db";
 import { sendEmail } from "../email/outbox";
 import { env } from "../env";
 
@@ -57,8 +57,8 @@ let cached: Auth | undefined;
 export const auth = (): Auth => (cached ??= create());
 
 /** Guest orders are attached only after the address is proven, so nobody can claim them by typing it. */
-export async function attachPastWork(userId: string, email: string): Promise<void> {
+export async function attachPastWork(userId: string, email: string, conn: Conn = db): Promise<void> {
   const { orders, designRequests, checkouts } = schema;
-  for (const t of [orders, designRequests, checkouts] as const) await db.update(t).set({ userId }).where(and(sql`lower(${t.email}) = lower(${email})`, isNull(t.userId)));
-  await db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, userId));
+  for (const t of [orders, designRequests, checkouts] as const) await conn.update(t).set({ userId }).where(and(sql`lower(${t.email}) = lower(${email})`, isNull(t.userId)));
+  await conn.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, userId));
 }

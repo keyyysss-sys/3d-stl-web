@@ -186,12 +186,14 @@ export async function sourcesHealth() {
 
 export const PEOPLE_VIEWS = { all: "Everyone", makers: "Makers", designers: "Designers", staff: "Staff" } as const;
 export type PeopleViewName = keyof typeof PEOPLE_VIEWS;
+/** In a query: an email they used before. The log keeps the old one each time somebody changes theirs. */
+const usedBefore = (q: string) => sql`exists (select 1 from audit_log where ${schema.auditLog.actorUserId} = ${U.id} and ${schema.auditLog.action} = 'user.email' and ${has(q, schema.auditLog.target)})`;
 export async function findPeople(i: { view: PeopleViewName; q: string | null; page: number }) {
   const rows = await db.select({
     id: U.id, name: U.name, email: U.email, confirmed: U.emailVerified, role: U.role, isDemo: U.isDemo, at: U.createdAt, maker: M.displayName, makerStatus: M.status, makerPaused: M.pausedAt, designer: De.displayName, designerStatus: De.status, designerPaused: De.pausedAt,
     orders: sql<number>`(select count(*)::int from orders o where o.user_id = ${U.id} and o.placed_at is not null)`,
   }).from(U).leftJoin(M, eq(M.userId, U.id)).leftJoin(De, eq(De.userId, U.id))
-    .where(and(i.view === "makers" ? sql`${M.id} is not null` : i.view === "designers" ? sql`${De.id} is not null` : i.view === "staff" ? ne(U.role, "member") : undefined, i.q ? has(i.q, U.name, U.email, M.displayName, De.displayName, M.suburb, De.suburb) : undefined))
+    .where(and(i.view === "makers" ? sql`${M.id} is not null` : i.view === "designers" ? sql`${De.id} is not null` : i.view === "staff" ? ne(U.role, "member") : undefined, i.q ? or(has(i.q, U.name, U.email, M.displayName, De.displayName, M.suburb, De.suburb), usedBefore(i.q)) : undefined))
     .orderBy(desc(U.createdAt)).limit(PAGE + 1).offset((i.page - 1) * PAGE);
   return paged(rows);
 }
@@ -203,7 +205,7 @@ export async function staffPerson(id: string) {
     db.select().from(M).where(eq(M.userId, id)), db.select().from(De).where(eq(De.userId, id)), db.select().from(schema.payoutAccounts).where(eq(schema.payoutAccounts.userId, id)),
     db.select({ code: O.code, title: O.title, status: O.status, totalCents: O.totalCents, placedAt: O.placedAt }).from(O).where(and(eq(O.userId, id), sql`${O.placedAt} is not null`)).orderBy(desc(O.placedAt)).limit(20),
     db.select({ n: sql<number>`count(*)::int` }).from(D).where(eq(D.creatorId, id)),
-    db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, action: schema.auditLog.action, detail: schema.auditLog.detail, by: U.name }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).where(sql`${schema.auditLog.target} in (${u.email}, (select display_name from makers where user_id = ${id}), (select display_name from designers where user_id = ${id}))`).orderBy(desc(schema.auditLog.createdAt)).limit(20),
+    db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, action: schema.auditLog.action, target: schema.auditLog.target, detail: schema.auditLog.detail, by: U.name }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).where(sql`${schema.auditLog.target} in (${u.email}, (select display_name from makers where user_id = ${id}), (select display_name from designers where user_id = ${id})) or (${schema.auditLog.actorUserId} = ${id} and ${schema.auditLog.action} = 'user.email')`).orderBy(desc(schema.auditLog.createdAt)).limit(20),
   ]);
   const work = async (col: typeof O.makerId | typeof O.designerId, pid: string | undefined) => (pid ? db.select({ code: O.code, title: O.title, status: O.status, totalCents: O.totalCents, placedAt: O.placedAt }).from(O).where(eq(col, pid)).orderBy(desc(O.placedAt)).limit(20) : []);
   const [printers, record, made, designed] = await Promise.all([
@@ -242,5 +244,5 @@ export const deadJobs = () => db.select({ id: schema.jobs.id, kind: schema.jobs.
 export const badHooks = () => db.select({ id: schema.webhookEvents.id, provider: schema.webhookEvents.provider, type: schema.webhookEvents.type, at: schema.webhookEvents.receivedAt, error: schema.webhookEvents.error }).from(schema.webhookEvents).where(and(isNull(schema.webhookEvents.processedAt), sql`${schema.webhookEvents.receivedAt} < now() - interval '10 minutes'`)).orderBy(desc(schema.webhookEvents.receivedAt)).limit(20);
 export const slicerInUse = () => db.select({ slicer: schema.slicerProfiles.slicer, version: schema.slicerProfiles.slicerVersion, profiles: sql<number>`count(*)::int`, printers: sql<number>`count(distinct ${schema.slicerProfiles.modelId})::int` }).from(schema.slicerProfiles).where(eq(schema.slicerProfiles.isCurrent, true)).groupBy(schema.slicerProfiles.slicer, schema.slicerProfiles.slicerVersion);
 export async function staffLog(page: number) {
-  return paged(await db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, by: U.name, action: schema.auditLog.action, target: schema.auditLog.target, detail: schema.auditLog.detail }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).orderBy(desc(schema.auditLog.createdAt)).limit(PAGE + 1).offset((page - 1) * PAGE));
+  return paged(await db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, by: U.name, action: schema.auditLog.action, target: schema.auditLog.target, detail: schema.auditLog.detail }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).where(ne(schema.auditLog.action, "user.email")).orderBy(desc(schema.auditLog.createdAt)).limit(PAGE + 1).offset((page - 1) * PAGE));
 }

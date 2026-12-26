@@ -122,6 +122,7 @@ A job that fails is tried again after 5 seconds, then 20, 80 and so on. After it
 - **An unfinished payment** has a private link that puts the same prints back in front of them on any device. We email it only to people who ticked the box, once, 3 to 24 hours later, with a link that stops it.
 - **Ordering again** makes a new price from the same file and choices. Nothing is ever charged at an old price.
 - **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`). The privacy page says exactly this, so change both together.
+- **Changing the email of an account** takes the password and a link sent to the new address (`server/auth/move.ts`). Orders and briefs under way follow, and the old address is told. A new password makes a waiting link useless, so somebody who got in once cannot finish it later.
 - **Closing an account** is a command for staff (`scripts/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest.
 
 ## Rules that must not break

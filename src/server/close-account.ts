@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNotNull, notInArray, or, sql } from "drizzle-orm";
+import { waitingUnder } from "./auth/move";
 import { db, schema, type Conn } from "./db";
 import { closeRequest } from "./requests/service";
 
-const { users: U, orders: O, checkouts: C, designRequests: R, quotes: Q, makers: M, designers: De } = schema;
+const { users: U, orders: O, checkouts: C, designRequests: R, quotes: Q, makers: M, designers: De, auditLog: L } = schema;
 const NOBODY = "Closed account", GONE = "closed@account.invalid", newId = sql`gen_random_uuid()::text`;
 const some = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 class JustLooking extends Error {}
@@ -32,6 +33,10 @@ export async function closeAccount(email: string, go: boolean): Promise<{ stops:
   }
   if (me) for (const r of await db.selectDistinct({ browser: Q.visitorId }).from(Q).where(eq(Q.userId, me))) browsers.add(r.browser);
   if (me) for (const r of await db.select({ email: De.schoolEmail }).from(De).where(and(eq(De.userId, me), isNotNull(De.schoolEmail)))) written.add(r.email!);
+  // Addresses they signed in with before, and one they were about to move to.
+  const moves = me ? and(eq(L.actorUserId, me), eq(L.action, "user.email")) : undefined, waiting = me ? eq(schema.verifications.identifier, waitingUnder(me)) : undefined;
+  if (moves) for (const r of await db.select({ email: L.target }).from(L).where(moves)) written.add(r.email);
+  if (waiting) for (const r of await db.select({ email: schema.verifications.value }).from(schema.verifications).where(waiting)) written.add(r.email);
 
   const did: string[] = [], note = (n: number | null, say: (n: number) => string) => { if (n) did.push(say(n)); };
   const open = await db.select({ code: R.code, userId: R.userId, visitorId: R.visitorId }).from(R).where(and(theirs(R), eq(R.status, "open")));
@@ -58,7 +63,8 @@ export async function closeAccount(email: string, go: boolean): Promise<{ stops:
     // Stripe's messages say who paid. Each has already been acted on, so only its number is worth keeping.
     const W = schema.webhookEvents;
     await tx.update(W).set({ payload: {} }).where(and(isNotNull(W.processedAt), or(...[...written].map((w) => sql`position(${w} in lower(${W.payload}::text)) > 0`))));
-    await tx.update(schema.auditLog).set({ target: NOBODY }).where(sql`lower(${schema.auditLog.target}) = ${who}`);
+    await tx.update(L).set({ target: NOBODY }).where(inArray(sql`lower(${L.target})`, [...written]));
+    if (waiting) await tx.delete(schema.verifications).where(waiting);
     if (me) await closeUser(tx, me, note);
     await tx.insert(schema.auditLog).values({ action: "account.closed", target: me ?? "a guest", detail: "From the command line" });
     if (!go) throw new JustLooking();

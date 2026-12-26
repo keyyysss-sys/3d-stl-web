@@ -127,6 +127,13 @@
       "when": 1798280412089,
       "tag": "0017_hobbies",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798287635026,
+      "tag": "0018_closed_accounts_in_the_log",
+      "breakpoints": true
     }
   ]
 }

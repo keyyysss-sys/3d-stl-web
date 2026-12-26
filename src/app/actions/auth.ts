@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { attempt, f, read, type State } from "@/server/action";
 import { auth } from "@/server/auth";
+import { askToMove, moveAccount } from "@/server/auth/move";
 import { KEYS_COOKIE, PLACE_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
 import { clientIp, getViewer, requireUser } from "@/server/auth/viewer";
 import { db, schema } from "@/server/db";
@@ -136,6 +137,33 @@ export async function changePassword(_: State, form: FormData): Promise<State> {
       throw e;
     }
     return "Password changed. Other devices have been signed out.";
+  });
+}
+
+/** Asks for the password again, because whoever holds the email holds the account. */
+export async function changeEmail(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { user } = await requireUser("/account/settings");
+    const i = read(form, { email: f.email(), current: f.text("your password", 128) });
+    await limit(`password:${user.id}`, 6, 3600);
+    try {
+      await auth().api.verifyPassword({ body: { password: i.current }, headers: await headers() });
+    } catch (e) {
+      if (e instanceof APIError) throw new Refused("That password is not right.");
+      throw e;
+    }
+    await askToMove(user.id, i.email);
+    return emailLive() ? `We sent a link to ${i.email}. Open it and press the button there, and you are done.` : "Written, but this test site does not send email. Someone with staff access can open it for you.";
+  });
+}
+
+/** The link proves they can read the new address, so they do not have to be signed in where they read it. */
+export async function takeNewEmail(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { token } = read(form, { token: f.text("the link from your email", 200) });
+    await limit(`confirm:${await clientIp()}`, 30, 3600);
+    const whose = await moveAccount(token);
+    redirect((await getViewer()).userId === whose ? "/account/settings?moved=1" : "/sign-in?moved=1");
   });
 }
 

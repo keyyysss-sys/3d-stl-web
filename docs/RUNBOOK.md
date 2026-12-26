@@ -195,6 +195,20 @@ If they paid for something in the last few months, think before you wipe their a
 
 A backup taken before still has their details until it is deleted.
 
+## When somebody cannot get into their account
+
+**They forgot the password.** They can choose a new one from the sign-in page. It goes by email.
+
+**They cannot read the old mailbox any more.** Somebody who can still sign in changes their email under **Settings**. For somebody who cannot, send the link yourself:
+
+```bash
+docker compose exec worker node dist/move-account.js old@example.com new@example.com
+```
+
+Nothing changes until they press the button behind that link. Then they choose a new password from the sign-in page. Make sure first that it is really them, because whoever holds the email holds the account. Ask what they ordered, when, and where it went.
+
+**Somebody else got in.** When the email of an account changes, the old address is told and asked to answer if it was not them. Look for that address under **People**: the search also knows the ones people used before, and shows which account it is now. Send a link to the old address with the same command, and have them choose a new password at once. That signs everybody else out.
+
 ## Students
 
 Designers who say they study give a school email that ends in `.edu.au`, and are listed first once they have pressed the button in the message sent there. It has to be done again every year. The site reminds them two weeks before, and lists them with everybody else if they do not answer.

@@ -28,7 +28,7 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 384 tests pass |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 392 tests pass |
 | The journeys above and every page, in Chrome's engine, on two screen sizes | 51 walks pass |
 | The same walks with the files in an S3 server and the database behind a connection pooler, both on our own machine | 51 walks pass. The first try found that no upload would have worked with a real bucket. That is fixed |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
@@ -91,7 +91,7 @@ Overseas cards cost more, Stripe charges something for each maker's account as w
 - **Before posting, cancelling gives everything back.** Part refunds are for after.
 - **You carry a refund until the maker's share comes back.** If they were already paid, Stripe can only take it back while there is money in their Stripe balance. The site keeps trying, and **Money** shows what is still out.
 - **No tax invoices**, and designers have no place for an ABN yet. Ask the accountant whether you need them.
-- **Two things only staff can do for people:** change the email on an account (there is no way at all yet), and close an account (a command in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)).
+- **Closing an account is a staff command**, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data).
 - **Phone numbers are never asked for.** Makers and customers write to each other on the site.
 - **Public holidays** come from a library, so one a government adds late may be missing from delivery dates.
 
