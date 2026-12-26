@@ -28,8 +28,8 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, the real slicer | 277 tests pass |
-| The journeys above and every page, in Chrome's engine, on two screen sizes | 48 walks pass |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 347 tests pass |
+| The journeys above and every page, in Chrome's engine, on two screen sizes | 49 walks pass |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
 | The Docker images | Built, started, one whole order through them, a backup made and restored |
