@@ -145,6 +145,7 @@ Each of these has tests.
 
 - **Pages are built ahead of time and filled in as people ask.** `src/server/public.ts` holds the cached reads. Anything about a person is read inside `<Suspense>`. Building needs no database, and `await io()` marks where a page has to wait for a real request.
 - **Each site process has its own cache.** After staff publish a design, the process that handled it shows it at once and any others within a minute or two.
+- **"Your things" belongs to a browser until there is an account.** `src/server/whose.ts` decides whose rows a page may show: the account's for somebody signed in, or else what this browser made that no account owns. Signing in moves it all across.
 - **The slicer is told the bed is a textured PEI sheet.** Its default is a cold plate that refuses PETG, ABS and nylon.
 - **The Anycubic Kobra 3 profile is changed in one place**, because the shipped one makes the command line refuse every part. The reason is in `slicing/manifest.ts`, and the change is part of the hash.
 - **OrcaSlicer sometimes crashes on a mesh.** The worker tries its other support method once, then sends the part to people.
@@ -160,6 +161,7 @@ Each of these has tests.
 | Makers pay for their own postage from what the customer paid | No carrier account needed to start | Makers must set sensible prices |
 | Slicing on real profiles | Prices can be defended | Seconds instead of instant, and a worker with the slicer on it |
 | Guest checkout with private links in emails | No account before buying | Whoever has the email has the order. Links open that order and nothing else |
+| An email is asked for only when somebody pays | Nobody has to say who they are to see a price or ask a designer | Whoever leaves none finds the answer only by coming back in the same browser. If they clear their cookies, it is gone |
 | No phone numbers | Less to lose | Makers and customers talk through the site |
 
 ## Testing

@@ -14,7 +14,7 @@
 | B | Upload an STL, get a price that can be defended or one from a person | **Works.** OrcaSlicer slices the file with the profile of the chosen maker's printer, and the price keeps a link to that run. If it cannot, makers nearby are asked for a price, three at a time until somebody gives one, and the customer can pay it |
 | C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it |
 | D | A maker who is not available | **Works.** When a maker says no, does not answer, pauses or is suspended, the next one is asked and the customer is told. If nobody is left, the customer waits or has their money back |
-| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first. If nobody the customer asked can take it, they are told and can ask others without writing it again |
+| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first. It needs a first name, and an email only when somebody is hired. If nobody the customer asked can take it, they are told and can ask others without writing it again |
 | F | A designer quotes and delivers | **Works.** Quote, payment, files, a request for changes, approval |
 | G | The finished design goes to a printer | **Works.** "Print this" opens a price with the approved file in it |
 | H | A maker joins and is paid through Stripe Connect in test mode | **Half.** Joining, checking, listing and earnings work. The part inside Stripe ran only against a stand-in on this machine |
@@ -29,7 +29,7 @@
 | | Result |
 | --- | --- |
 | Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 358 tests pass |
-| The journeys above and every page, in Chrome's engine, on two screen sizes | 49 walks pass |
+| The journeys above and every page, in Chrome's engine, on two screen sizes | 51 walks pass |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
 | The Docker images | Built, started, one whole order through them, a backup made and restored |
