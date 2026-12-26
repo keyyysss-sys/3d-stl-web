@@ -174,4 +174,20 @@ Each of these has tests.
 | `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop and a phone. Plus accessibility on every page | Both, and Chromium |
 | `npm run originals:check` | That each of our own designs is watertight and fits the smallest printer we support | Nothing |
 
+**With the files in a bucket.** A site that runs in several places, or on a host like Netlify, keeps its files in a bucket. The walks can do that too, with a real S3 server on this machine. Run them this way after changing anything in `src/server/storage` or the upload: it found an upload that every real bucket would have refused and our stand-in took.
+
+```bash
+go install github.com/versity/versitygw/cmd/versitygw@latest
+```
+
+```bash
+versitygw --access walks --secret only-for-the-browser-tests --region ap-southeast-2 --port 127.0.0.1:7070 --cors-allow-origin http://localhost:3100 posix .data
+```
+
+```bash
+E2E_S3=http://127.0.0.1:7070 npm run e2e
+```
+
+`E2E_POSTGRES_URL` points them at another database server on this machine, such as a pooler in front of the usual one.
+
 The integration and browser tests make databases named `fettle_test*` and `fettle_e2e*` on the local server, and never delete them. The browser tests say when old ones are piling up; `dropdb NAME` removes one.

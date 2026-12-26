@@ -86,7 +86,7 @@ Emails written while Resend was off are kept as "held". Staff can send them one 
 
 `STORAGE_DRIVER=local` keeps files in a folder. It is fine for one machine, as long as the site and the worker share the folder and you back it up.
 
-`STORAGE_DRIVER=s3` works with anything that speaks S3: AWS, Cloudflare R2, Supabase Storage. People's browsers send files straight to the bucket with an address that is good for one file for an hour. They arrive under `incoming/`, and the site moves each one as soon as it has checked it.
+`STORAGE_DRIVER=s3` works with anything that speaks S3: AWS, Cloudflare R2, Supabase Storage. People's browsers send files straight to the bucket with an address that is good for one file for an hour. They arrive under `incoming/`, and the site moves each one as soon as it has checked it. Files over 4 MB come straight from the bucket too: the site checks that the person may have the file, then sends them to an address that is good for a minute.
 
 1. Make a **private** bucket, in Sydney if you can (`ap-southeast-2`).
 2. Make a key that can read, write and delete in that bucket only. Fill in the `S3_…` settings. The endpoint looks like one of these:
@@ -97,16 +97,17 @@ Emails written while Resend was off are kept as "held". Staff can send them one 
    | Cloudflare R2 | `https://ACCOUNT.r2.cloudflarestorage.com` | `auto` |
    | Supabase | `https://PROJECT.supabase.co/storage/v1/s3` | your project's region |
 
-3. Allow browsers to upload from your site. This is the CORS rule, in the form AWS and R2 use:
+3. Allow browsers to send and fetch files from your site. This is the CORS rule, in the form AWS and R2 use:
 
    ```json
-   [{ "AllowedOrigins": ["https://YOUR.DOMAIN"], "AllowedMethods": ["PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
+   [{ "AllowedOrigins": ["https://YOUR.DOMAIN"], "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
    ```
 
 4. Add a lifecycle rule that deletes everything under `incoming/` after one day. The site clears up after itself, but not after somebody who closes the page halfway: those stay for 60 days otherwise.
 5. Upload a file on the site. If it stops at "The upload was interrupted", the CORS rule is the usual reason.
 
-**Not tested:** a real bucket. The tests send files to a stand-in that refuses anything unsigned. The signing follows the S3 standard through a small library.
+- **Tested so far:** every journey, with the files in a real S3 server on our own machine. It checks each signature and refuses what the big ones refuse.
+- **Not tested:** AWS, Cloudflare or Supabase themselves. Upload one small and one big file, and look at both in 3D.
 
 ## Australia Post
 

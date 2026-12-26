@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db, schema } from "@/server/db";
 import { resetEnvForTests } from "@/server/env";
 import { completeUpload, linkTo, startUpload } from "@/server/files/service";
@@ -10,7 +10,11 @@ import { resetStorageForTests, storage } from "@/server/storage";
 import { binaryStl, boxTris } from "../shapes";
 import { drain, visitor, wipe } from "./world";
 
-/** A bucket. Like a real one, it wants every request signed, and lets a signed address be used again and again until it runs out. */
+/** Next puts a `fetch` of its own in front. It builds a `Request` again from its parts, and the file in it becomes a stream without a length. */
+const plain = globalThis.fetch;
+const likeNext: typeof fetch = (input, init) => plain(input instanceof Request ? new Request(input.url, { method: input.method, headers: input.headers, body: input.body, duplex: "half" } as RequestInit) : input, init);
+
+/** A bucket. Like a real one, it wants every request signed and every file's length up front, and lets a signed address be used again and again until it runs out. */
 const objects = new Map<string, { data: Buffer; size: number }>();
 let bucket: Server, reads = 0, next: Buffer | null = null;
 
@@ -23,6 +27,7 @@ const configure = (values: Record<string, string | undefined>) => {
 };
 
 beforeAll(async () => {
+  vi.stubGlobal("fetch", likeNext);
   bucket = createServer(async (req, res) => {
     const url = new URL(req.url!, "http://bucket"), key = decodeURIComponent(url.pathname), had = objects.get(key);
     const ours = /^AWS4-HMAC-SHA256 Credential=id\/\d{8}\/auto\/s3\/aws4_request, .*Signature=[0-9a-f]{64}$/.test(req.headers.authorization ?? "");
@@ -31,6 +36,7 @@ beforeAll(async () => {
     const theirs = signed && (req.method === "PUT" ? q("X-Amz-Expires") === "3600" && /content-type/.test(q("X-Amz-SignedHeaders")) : req.method === "GET" && q("X-Amz-Expires") === "60");
     if (!ours && !theirs) return res.writeHead(403).end();
     if (req.method === "PUT") {
+      if (req.headers["content-length"] === undefined) return res.writeHead(411).end("MissingContentLength");
       const parts: Buffer[] = [];
       for await (const c of req) parts.push(c as Buffer);
       const data = Buffer.concat(parts);
@@ -51,6 +57,7 @@ beforeAll(async () => {
   await new Promise<void>((done) => bucket.listen(0, "127.0.0.1", done));
 });
 afterAll(async () => {
+  vi.unstubAllGlobals();
   configure(before);
   bucket.close();
   await closeDb();

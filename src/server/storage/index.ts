@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { AwsClient } from "aws4fetch";
 import { env } from "../env";
 
@@ -64,16 +65,30 @@ function s3(): Storage {
   const e = env();
   const client = new AwsClient({ accessKeyId: e.S3_ACCESS_KEY_ID!, secretAccessKey: e.S3_SECRET_ACCESS_KEY!, region: e.S3_REGION, service: "s3" });
   const url = (key: string) => `${e.S3_ENDPOINT!.replace(/\/$/, "")}/${e.S3_BUCKET}/${key.split("/").map(encodeURIComponent).join("/")}`;
+  /**
+   * Signs a request and sends it in its parts. Sent as one `Request`, which is what the signing library does by itself, the file becomes a
+   * stream on its way through the `fetch` that Next puts in front, and buckets refuse a file whose length they are not told.
+   */
+  const send = async (method: string, key: string, headers: Record<string, string> = {}, body?: Buffer<ArrayBuffer>) => {
+    for (let tries = 1; ; tries++) {
+      const signed = await client.sign(url(key), { method, headers, body });
+      const r = await fetch(url(key), { method, headers: signed.headers, body, cache: "no-store" });
+      // A bucket that is too busy says so, and is worth asking again.
+      if (tries === 5 || (r.status < 500 && r.status !== 429)) return r;
+      await r.body?.cancel();
+      await sleep(100 * 2 ** tries);
+    }
+  };
   const ok = async (r: Response, what: string) => {
     if (!r.ok) throw new Error(`Storage ${what} failed with ${r.status}: ${(await r.text()).slice(0, 300)}`);
     return r;
   };
   return {
     async put(key, data, contentType) {
-      await ok(await client.fetch(url(key), { method: "PUT", body: Buffer.from(data), headers: { "content-type": contentType } }), "write");
+      await ok(await send("PUT", key, { "content-type": contentType }, Buffer.from(data)), "write");
     },
     async get(key, most = Infinity) {
-      const r = await ok(await client.fetch(url(key)), "read");
+      const r = await ok(await send("GET", key), "read");
       if (Number(r.headers.get("content-length") ?? 0) > most) {
         await r.body?.cancel();
         throw new Error(TOO_LARGE);
@@ -81,11 +96,11 @@ function s3(): Storage {
       return Buffer.from(await r.arrayBuffer());
     },
     async size(key) {
-      const r = await client.fetch(url(key), { method: "HEAD" });
+      const r = await send("HEAD", key);
       return r.ok ? Number(r.headers.get("content-length")) : null;
     },
     async remove(key) {
-      await ok(await client.fetch(url(key), { method: "DELETE" }), "delete");
+      await ok(await send("DELETE", key), "delete");
     },
     async uploadTarget(_id, key, contentType) {
       const signed = await client.sign(`${url(key)}?X-Amz-Expires=${UPLOAD_MINUTES * 60}`, { method: "PUT", headers: { "content-type": contentType }, aws: { signQuery: true, allHeaders: true } });

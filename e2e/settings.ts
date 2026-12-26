@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 
 /** The browser tests run against a production build with its own ports, database and file store. */
 export const PORT = 3100;
@@ -18,15 +18,22 @@ export const DATABASE = at(made.database);
 export const PASSWORD = "local-demo-only";
 
 /** Everything outside this machine is switched off, so a test can never reach a real customer, card or inbox. */
-const OFFLINE = { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRETS: "", RESEND_API_KEY: "", RESEND_WEBHOOK_SECRET: "", AUSPOST_API_KEY: "", STORAGE_DRIVER: "local" };
+const OFFLINE = { STRIPE_SECRET_KEY: "", STRIPE_WEBHOOK_SECRETS: "", RESEND_API_KEY: "", RESEND_WEBHOOK_SECRET: "", AUSPOST_API_KEY: "" };
+
+/** `E2E_S3=http://127.0.0.1:7070` keeps the files in an S3 server on this machine, the way a site that runs in several places does. docs/ARCHITECTURE.md says how. */
+const S3 = process.env.E2E_S3;
+if (S3 && !["localhost", "127.0.0.1"].includes(new URL(S3).hostname)) throw new Error("The browser tests only use an S3 server on this machine");
+const files = (folder: string): Record<string, string> => S3
+  ? { STORAGE_DRIVER: "s3", S3_ENDPOINT: S3, S3_REGION: "ap-southeast-2", S3_BUCKET: basename(folder), S3_ACCESS_KEY_ID: "walks", S3_SECRET_ACCESS_KEY: "only-for-the-browser-tests" }
+  : { STORAGE_DRIVER: "local", STORAGE_LOCAL_DIR: folder };
 
 export const envFor = (database: string, storage: string) => ({
   ...OFFLINE,
+  ...files(storage),
   NODE_ENV: "production",
   APP_URL: BASE,
   AUTH_SECRET: "browser-tests-only-not-a-real-secret-0123456789",
   DATABASE_URL: at(database),
-  STORAGE_LOCAL_DIR: storage,
   PAYMENTS: "simulated",
   ALLOW_SIMULATED_PAYMENTS: "local-only",
   SHOW_DEMO: "true",
