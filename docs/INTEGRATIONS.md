@@ -137,7 +137,7 @@ There is no outside map or address service, on purpose.
 | Creators | People upload their own work and choose its licence. Staff check each one | The owner gave permission |
 | [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) | Brought in from its public repository once a day. Logos left out, no suggestion that NASA endorses us | NASA's [media guidelines](https://www.nasa.gov/nasa-brand-center/images-and-media/). They cover the United States; how copyright applies elsewhere is a question for the lawyer |
 | Thingiverse | Not connected | Its [API terms](https://www.thingiverse.com/legal/api) bar selling or passing on the content |
-| MakerWorld, Bambu Handy | Not connected | Its [terms](https://makerworld.com/en/user-agreement) bar automated copying, and we found no public way in |
+| MakerWorld | Not connected | Its [terms](https://makerworld.com/en/user-agreement) bar automated copying, and we found no public way in |
 
 The compliant way to get designs from those two is to ask their creators to list here themselves. "Sell your designs" is that page, and it has a field for a link back to the original.
 
