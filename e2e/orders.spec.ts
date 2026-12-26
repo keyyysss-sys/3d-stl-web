@@ -33,7 +33,7 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
 
   // The nearest maker is already chosen, and delivery is on its own line before anyone types a name.
   const rows = c.page.getByRole("group", { name: "Who prints it" }).getByRole("listitem");
-  await expect(rows.first()).toContainText(near.maker);
+  await expect(rows.first()).toContainText(near.named);
   await expect(rows.first()).toContainText("Chosen");
   await expect(c.button("Order this print")).toBeEnabled();
   const [material, printing, setup, delivery, total] = [await line(c, "Material"), await line(c, "Printing"), await line(c, "Setting up"), await line(c, "Delivery"), await line(c, "Total")];
@@ -64,7 +64,7 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
   await c.button(/^Pay \$/).click();
   await c.pay();
   await c.sees("Waiting for a maker to accept");
-  await expect(c.text(near.maker)).toBeVisible();
+  await expect(c.text(near.named)).toBeVisible();
   const code = codeIn(c.page.url(), "P");
 
   // The maker sees a first name and a suburb until they accept.
@@ -106,7 +106,7 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
 test("D: when a maker says no, the next one is asked and the customer is told", async ({ open }, info) => {
   const { passes } = cast(info.project.name), c = await open("customer"), m = await open("maker"), n = await open("next maker"), page = c.page.getByRole("main");
   const code = await order(c, "star-knob-m8", passes.suburb, { name: "Ari Lopez", email: `ari-${info.project.name}@example.test` });
-  await expect(c.text(passes.maker)).toBeVisible();
+  await expect(c.text(passes.named)).toBeVisible();
 
   await m.signIn(passes.login, `/maker/jobs/${code}`);
   await m.button("I cannot take it").click();
@@ -116,7 +116,7 @@ test("D: when a maker says no, the next one is asked and the customer is told", 
   await expect(m.text("You passed on that job. Nothing else for you to do.")).toBeVisible();
 
   // The customer's page says so by itself. Who comes next depends on how busy everyone is.
-  await expect(page).toContainText(new RegExp(`We asked (?!${passes.maker})`), { timeout: 60_000 });
+  await expect(page).toContainText(new RegExp(`We asked (?!${passes.maker}\\b)`), { timeout: 60_000 });
   const next = /We asked (.+?) in /.exec(await page.innerText())![1];
   await n.signIn(LOGINS[next], `/maker/jobs/${code}`);
   await n.button("Accept this job").click();
@@ -130,12 +130,12 @@ test("D: when a maker says no, the next one is asked and the customer is told", 
 test("K: a paused printer gets no work, and its unanswered job moves on", async ({ open }, info) => {
   const { pauses } = cast(info.project.name), c = await open("customer"), m = await open("maker");
   await order(c, "star-knob-m8", pauses.suburb, { name: "Kit Moran", email: `kit-${info.project.name}@example.test` });
-  await expect(c.text(pauses.maker)).toBeVisible();
+  await expect(c.text(pauses.named)).toBeVisible();
 
   await m.signIn(pauses.login, "/maker/printers");
   await m.button("Pause", true).click();
   await expect(m.button("Take work again")).toBeVisible();
-  await expect.poll(async () => { await c.page.reload(); return c.page.getByRole("main").innerText(); }, { timeout: 60_000 }).not.toContain(`We asked ${pauses.maker}`);
+  await expect.poll(async () => { await c.page.reload(); return c.page.getByRole("main").innerText(); }, { timeout: 60_000 }).not.toMatch(new RegExp(`We asked ${pauses.maker}\\b`));
 
   // Someone pricing the same thing in that suburb is offered somebody else.
   const d = await open("another customer");
@@ -145,7 +145,7 @@ test("K: a paused printer gets no work, and its unanswered job moves on", async 
   await d.suburb(/Where is it going/, pauses.suburb);
   const rows = d.page.getByRole("group", { name: "Who prints it" }).getByRole("listitem");
   await expect(rows.first()).toContainText("Chosen");
-  await expect(rows.filter({ hasText: pauses.maker })).toHaveCount(0);
+  await expect(rows.filter({ hasText: pauses.named })).toHaveCount(0);
 
   await m.button("Take work again").click();
   await expect(m.button("Pause", true)).toBeVisible();
@@ -189,7 +189,7 @@ test("two prints from one maker share one payment, one parcel and one postage", 
   await expect(c.link("Bag", true)).toBeVisible(); // empty again, so there is no number beside it
   await c.page.getByRole("main").getByRole("link", { name: /knob/i }).filter({ visible: true }).first().click();
   await c.page.waitForURL(/\/orders\//);
-  await expect(c.text(near.maker)).toBeVisible();
+  await expect(c.text(near.named)).toBeVisible();
 
   // One question and one press at each step for the maker, whichever print they open.
   const m = await open("maker");

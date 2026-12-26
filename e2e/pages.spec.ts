@@ -1,7 +1,7 @@
 import { expect, rows, test, wellMade } from "./kit";
 
 /** Every page someone can reach by browsing: no console errors, nothing wider than the screen, no accessibility failures. */
-const PUBLIC = ["/", "/designs", "/designs?in=workshop", "/designs?q=nothing+matches+this", "/designs/star-knob-m8", "/upload", "/printers", "/designers", "/designers?for=replacement", "/brief", "/brief/fix", "/bag", "/how-it-works", "/licences", "/prohibited", "/privacy", "/terms", "/sell", "/offer-design", "/sell-designs", "/sign-in", "/sign-up", "/forgot", "/verify/school?token=nothing", "/printers/merri-creek-prints", "/designers/noor-haddad"];
+const PUBLIC = ["/", "/designs", "/designs?in=workshop", "/designs?q=nothing+matches+this", "/designs/star-knob-m8", "/upload", "/designs?into=space", "/into/bikes", "/into/space", "/printers", "/printers?into=bikes", "/designers", "/designers?for=replacement", "/designers?into=bikes", "/brief", "/brief/fix", "/bag", "/how-it-works", "/licences", "/prohibited", "/privacy", "/terms", "/sell", "/offer-design", "/sell-designs", "/sign-in", "/sign-up", "/forgot", "/verify/school?token=nothing", "/printers/dana", "/designers/noor-haddad"];
 const AREAS: [string, string, string[]][] = [
   ["a customer", "customer@fettle.test", ["/account", "/account/messages", "/account/saved", "/account/designs", "/account/settings", "/sell-designs"]],
   ["a maker", "maker3@fettle.test", ["/maker", "/maker/quotes", "/maker/printers", "/maker/printers?add=1", "/maker/settings", "/maker/payouts"]],
@@ -36,7 +36,7 @@ test("an address that goes nowhere says so", async ({ open }) => {
   const p = await open("visitor", { expect404: true });
   const r = await p.goto("/no/such/page");
   expect(r!.status()).toBe(404);
-  await p.sees("No through road");
+  await p.sees("There is nothing here");
   await wellMade(p.page, "not found");
 });
 

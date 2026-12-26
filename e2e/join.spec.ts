@@ -4,16 +4,25 @@ const PHOTO = "public/renders/key-tray.webp";
 
 test("H: a new printer owner joins, sets up payouts, is checked by staff, and shows up for customers", async ({ open }, info) => {
   const p = await open("new maker"), name = `Test Bench ${info.project.name}`, email = `bench-${info.project.name}@example.test`;
+  // They try on a name tag before they have an account, and it is waiting for them when they do.
   await p.goto("/sell");
-  await p.link("Set up your workshop").click();
+  await p.field("What should people call you?").fill("Jules");
+  await p.field("What are you into?").selectOption({ label: "Bikes" });
+  await p.page.locator("label").filter({ hasText: /^Pink$/ }).filter({ visible: true }).click();
+  await p.button("Set up your workshop").click();
   await p.page.waitForURL(/sign-up/);
   await p.field("Your name").fill("Jules Okafor");
   await p.field("Email").fill(email);
   await p.field("Password").fill("four words work well");
   await p.button("Create account").click();
   await p.page.waitForURL(/\/sell\/start/);
+  await expect(p.field("What should people call you?")).toHaveValue("Jules");
+  await expect(p.page.getByRole("checkbox", { name: "Bikes", exact: true })).toBeChecked();
+  await expect(p.page.getByRole("radio", { name: "Pink", exact: true })).toBeChecked();
 
-  await p.field("Name customers will see").fill(name);
+  await p.field("What should people call you?").fill(name);
+  for (const h of ["Gardening", "Music", "Space", "Woodwork"]) await p.page.locator("label").filter({ hasText: new RegExp(`^${h}$`) }).filter({ visible: true }).click();
+  await expect(p.page.getByRole("checkbox", { name: "Cooking", exact: true }), "five is the most").toBeDisabled();
   await p.field("A few words about you").fill("One enclosed printer in a vented shed. I check every part before it leaves.");
   await p.field("Street address").fill("7 Test Lane");
   await p.suburb("Suburb", "Fitzroy");
@@ -76,6 +85,9 @@ test("H: a new printer owner joins, sets up payouts, is checked by staff, and sh
   // The page and everything sent with it, not only what can be read on screen.
   expect(await c.page.content()).not.toMatch(/37\.798|144\.978/);
   await expect(c.page.getByRole("main")).toContainText("Fitzroy");
+  // Whoever shares a hobby can find them by it.
+  await c.goto("/into/woodwork");
+  await expect(c.link(name)).toBeVisible();
 });
 
 test("a student joins with a service and class work, confirms their school email, and is listed first", async ({ open }, info) => {
@@ -89,7 +101,7 @@ test("a student joins with a service and class work, confirms their school email
   await p.button("Create account").click();
   await p.page.waitForURL(/\/offer-design\/start/);
 
-  await p.field("Name customers will see").fill(name);
+  await p.field("What should people call you?").fill(name);
   await p.field("What you do, in one line").fill("Clips, brackets and covers that fit the first time");
   await p.suburb("Suburb", "Fitzroy");
   await expect(p.page.getByRole("radio", { name: "Yes, right now" })).toBeChecked();

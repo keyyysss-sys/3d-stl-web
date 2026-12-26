@@ -82,17 +82,15 @@ export const test = base.extend<Fixtures>({
   },
 });
 
-/** The demo makers. */
-export const LOGINS: Record<string, string> = {
-  "Merri Creek Prints": "maker@fettle.test", "Inner West Layers": "maker2@fettle.test", "Torrens Print Room": "maker3@fettle.test", "West End Workshop": "maker4@fettle.test",
-  "Freo Fabrication": "maker5@fettle.test", "Derwent Parts": "maker6@fettle.test", "Dickson Print Desk": "maker7@fettle.test",
-};
-const who = (suburb: string, maker: string) => ({ suburb, maker, login: LOGINS[maker], slug: maker.toLowerCase().replaceAll(" ", "-") });
+/** The demo makers, by the name on their tag. */
+export const LOGINS: Record<string, string> = Object.fromEntries(["Dana", "Priya", "Marcus", "Jo", "Lachlan", "Aila", "Tomasz"].map((name, i) => [name, `maker${i ? i + 1 : ""}@fettle.test`]));
+/** `named` finds a short name as a whole word, so that Jo is not found in "job". */
+const who = (suburb: string, maker: string) => ({ suburb, maker, named: new RegExp(`\\b${maker}\\b`), login: LOGINS[maker], slug: maker.toLowerCase() });
 
 /** Which people and places each screen size uses, so tests running side by side do not get in each other's way. */
 export const cast = (project: string) => project === "phone"
-  ? { near: who("Marrickville", "Inner West Layers"), passes: who("West End QLD", "West End Workshop"), pauses: who("Moonah", "Derwent Parts"), designer: { name: "Marchetti Mechanical", first: "Marchetti", login: "designer2@fettle.test" } }
-  : { near: who("3056", "Merri Creek Prints"), passes: who("Fremantle", "Freo Fabrication"), pauses: who("Dickson", "Dickson Print Desk"), designer: { name: "Noor Haddad", first: "Noor", login: "designer@fettle.test" } };
+  ? { near: who("Marrickville", "Priya"), passes: who("West End QLD", "Jo"), pauses: who("Moonah", "Aila"), designer: { name: "Marchetti Mechanical", first: "Marchetti", login: "designer2@fettle.test" } }
+  : { near: who("3056", "Dana"), passes: who("Fremantle", "Lachlan"), pauses: who("Dickson", "Tomasz"), designer: { name: "Noor Haddad", first: "Noor", login: "designer@fettle.test" } };
 
 /** Reads the test database directly, for the few things a browser cannot show, such as an email nobody sent. */
 export async function rows<T>(text: string, params: unknown[] = []): Promise<T[]> {
