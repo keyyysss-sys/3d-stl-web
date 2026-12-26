@@ -2,7 +2,7 @@
 
 A marketplace for 3D printing and design in Australia. People pick a ready-made design, upload a file, or have a part designed for them. Somebody nearby with a printer makes it and posts it.
 
-![The home page: a search box and three ways to start, beside a half-printed gear](docs/images/home.jpg)
+![The home page: a search box and three ways to start on a green cutting mat, with printed parts at their real size and the name tags of people who can print or design them](docs/images/home.jpg)
 
 **It is built and tested, and it is not open for business.** Nothing outside is connected yet. No card is charged and no email leaves until you add your own accounts. [Where things stand](docs/STATUS.md) says what was checked, what was not, and what only you can decide. "Fettle" is a working name.
 
@@ -21,7 +21,7 @@ Sign in with the password `local-demo-only`:
 | Email | Who that is |
 | --- | --- |
 | `customer@fettle.test` | Somebody who buys. You can also buy without signing in |
-| `maker@fettle.test` | Merri Creek Prints in Melbourne, a printer owner. `maker2@` is Inner West Layers in Sydney, `maker3@` Torrens Print Room in Adelaide, `maker4@` West End Workshop in Brisbane, `maker5@` Freo Fabrication in Perth, `maker6@` Derwent Parts in Hobart, and `maker7@` Dickson Print Desk in Canberra |
+| `maker@fettle.test` | Dana in Melbourne, who has two printers. `maker2@` is Priya in Sydney, `maker3@` Marcus in Adelaide, `maker4@` Jo in Brisbane, `maker5@` Lachlan in Perth, `maker6@` Aila in Hobart, and `maker7@` Tomasz in Canberra |
 | `designer@fettle.test`, `designer2@` to `designer4@` | People who design parts. `designer@` and `designer3@` are students |
 | `admin@fettle.test` | Staff who can do everything |
 | `support@fettle.test` | Staff who can help, but cannot move money or change who does what |

@@ -174,12 +174,13 @@ Designers who say they study give a school email that ends in `.edu.au`, and are
 
 | To change | Look in |
 | --- | --- |
-| The name, how long prices last, when orders finish by themselves | `src/config.ts` |
+| The name, how long prices last, when orders finish by themselves | `src/config.ts`. After a new name, make [the icons and the sharing picture](DESIGN.md#making-the-pictures-again) again |
 | The commission, how long makers have to answer | `.env` |
 | Printer models and what they can do | `db/reference/printers.ts`. Every fact there has a source and a date. Then `npm run setup` |
 | Plastics, categories, licences, where designs come from | `db/reference/catalogue.ts`. Then `npm run setup` |
 | The words in emails | `src/server/email/outbox.ts` |
 | Colours, type and spacing | `src/app/globals.css`, explained in [DESIGN.md](DESIGN.md) |
+| What people can be into, and the mats they can pick | `src/lib/hobbies.ts` and `src/lib/mats.ts`. One you take out disappears from every page, and nobody's profile breaks |
 | Tables | `src/server/db/schema.ts`, then `npm run db:generate` |
 
 ## Tests

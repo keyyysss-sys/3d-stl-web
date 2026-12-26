@@ -28,7 +28,7 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 358 tests pass |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 369 tests pass |
 | The journeys above and every page, in Chrome's engine, on two screen sizes | 51 walks pass |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
@@ -58,9 +58,10 @@ These have a sensible value so that everything works. None of them is a recommen
 | Creators whose designs are printed | They are credited, and get no royalty | Needs new code if you want it |
 | Who is listed first among designers | Students who confirmed a school email in the last year, then whoever can start soonest, then the best reviewed. The pages say so | `src/server/people/students.ts` and `designers.ts` |
 | Who may earn here | People of 18 or older, by their own word | The terms |
+| What people can say they are into | Up to five of 18 hobbies from a fixed list, so that everybody means the same thing. Anybody can leave it out | `src/lib/hobbies.ts` |
 | When an email is asked for | When somebody pays. Until then they can ask to be told by email, and most will not, so some will never see their quote | `src/ui/way-back.tsx` |
 | A brief nobody was hired for | Deleted with its photos once it has been quiet for 60 days | `POLICY.keepUnusedDays` in `src/config.ts` |
-| Who gets an order | The nearest who can make it, then the least busy. Ratings play no part | `src/server/matching/query.ts` |
+| Who gets an order | The nearest who can make it, then the least busy. Ratings and hobbies play no part | `src/server/matching/query.ts` |
 
 ### What is left on a small order
 

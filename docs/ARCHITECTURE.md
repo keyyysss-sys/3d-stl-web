@@ -140,6 +140,7 @@ Each of these has tests.
 10. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
 11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
 12. **Nobody gets new work or new money after we suspend them,** and no customer is left waiting for somebody who is out. Who is still in is worked out each time from what happened and never stored. Money that arrives a moment too late goes back by itself.
+13. **What people are into never decides who gets a job.** Hobbies are there to find each other by. `findPrinters` reads them only to show them beside a price, and the privacy page promises it.
 
 ## Things that look odd but are on purpose
 
