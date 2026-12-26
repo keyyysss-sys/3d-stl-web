@@ -6,6 +6,7 @@ export type AusPostService = { code: string; name: string; priceCents: number; t
 
 const BASE = "https://digitalapi.auspost.com.au/postage/parcel/domestic";
 const WANTED = ["AUS_PARCEL_REGULAR", "AUS_PARCEL_EXPRESS"];
+type Listed = { code: string; name: string };
 const cache = new Map<string, { at: number; value: AusPostService[] }>();
 
 export const auspostEnabled = () => !!env().AUSPOST_API_KEY;
@@ -33,12 +34,14 @@ export async function auspostRates(from: string, to: string, p: Parcel): Promise
     return r.json();
   };
   try {
-    const list = (await get("service")) as { services: { service: { code: string; name: string }[] } };
-    const value = (await Promise.all(list.services.service.filter((s) => WANTED.includes(s.code)).map(async (s) => {
+    const list = (await get("service")) as { services: { service: Listed | Listed[] } };
+    // Their answers are made from XML, where a list of one is not a list.
+    const value = (await Promise.all([list.services.service].flat().filter((s) => WANTED.includes(s.code)).map(async (s) => {
       const c = (await get("calculate", { service_code: s.code })) as { postage_result: { total_cost: string; delivery_time?: string } };
       const priceCents = Math.round(Number(c.postage_result.total_cost) * 100);
       return priceCents > 0 ? { code: s.code, name: s.name, priceCents, transit: parseTransit(c.postage_result.delivery_time) } : null;
     }))).filter((x): x is AusPostService => !!x);
+    if (cache.size > 5000) cache.clear();
     cache.set(cacheKey, { at: Date.now(), value });
     return value;
   } catch (e) {

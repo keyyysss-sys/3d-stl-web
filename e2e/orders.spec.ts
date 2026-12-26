@@ -113,7 +113,7 @@ test("D: when a maker says no, the next one is asked and the customer is told", 
   await m.field("Why not this one?").selectOption({ index: 1 });
   await m.button("Pass it on").click();
   await m.page.waitForURL(/\/maker(\?|$)/);
-  await expect(m.text("That job has gone to the next maker.")).toBeVisible();
+  await expect(m.text("You passed on that job. Nothing else for you to do.")).toBeVisible();
 
   // The customer's page says so by itself. Who comes next depends on how busy everyone is.
   await expect(page).toContainText(new RegExp(`We asked (?!${passes.maker})`), { timeout: 60_000 });

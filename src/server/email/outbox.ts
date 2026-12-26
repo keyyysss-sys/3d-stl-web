@@ -67,9 +67,12 @@ export async function deliverEmail(emailId: string, fetcher: typeof fetch = fetc
   const key = env().RESEND_API_KEY;
   if (!m || !key || !["queued", "held"].includes(m.status)) return;
   await db.update(schema.emails).set({ attempts: m.attempts + 1 }).where(eq(schema.emails.id, emailId));
+  // For a day Resend answers a key it knows with its first success and sends nothing. That is what we want when an answer got
+  // lost. A message it took and then could not deliver needs a key of its own, or sending it again would do nothing.
+  const once = m.providerId ? `${m.dedupeKey}:${m.providerId}` : m.dedupeKey;
   const r = await fetcher("https://api.resend.com/emails", {
     method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "idempotency-key": m.dedupeKey.slice(0, 256) },
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "idempotency-key": once.slice(0, 256) },
     body: JSON.stringify({ from: env().EMAIL_FROM, to: [m.toEmail], ...(env().SUPPORT_EMAIL && { reply_to: env().SUPPORT_EMAIL }), subject: m.subject, html: m.html, text: m.textBody }),
     signal: AbortSignal.timeout(15_000),
   });
@@ -98,11 +101,14 @@ export function verifyResend(headers: Headers, body: string, now = Date.now()): 
   });
 }
 
-export async function recordEmailEvent(e: { type: string; data: { email_id: string; bounce?: { message?: string } } }): Promise<void> {
-  const status = ({ "email.delivered": "delivered", "email.bounced": "bounced", "email.complained": "bounced", "email.failed": "failed" } as const)[e.type];
+type EmailEvent = { type: string; data: { email_id: string; bounce?: { message?: string }; suppressed?: { message?: string }; failed?: { reason?: string } } };
+export async function recordEmailEvent({ type, data }: EmailEvent): Promise<void> {
+  // "Suppressed" means Resend did not even try, because that address bounced or complained before.
+  const status = ({ "email.delivered": "delivered", "email.bounced": "bounced", "email.suppressed": "bounced", "email.complained": "bounced", "email.failed": "failed" } as const)[type];
   if (!status) return;
+  const why = type === "email.complained" ? "It arrived, and they marked it as spam. Resend sends nothing more to this address." : (data.bounce?.message ?? data.suppressed?.message ?? data.failed?.reason ?? null);
   // Events can arrive out of order. A bounce is final.
-  await db.update(schema.emails).set({ status, lastError: e.data.bounce?.message ?? null }).where(and(eq(schema.emails.providerId, e.data.email_id), inArray(schema.emails.status, ["sent", "delivered"])));
+  await db.update(schema.emails).set({ status, lastError: why }).where(and(eq(schema.emails.providerId, data.email_id), inArray(schema.emails.status, ["sent", "delivered"])));
 }
 
 /** In-app notice for people with an account. */

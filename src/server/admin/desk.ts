@@ -234,7 +234,7 @@ export async function readEmail(id: string) {
   if (!e) return null;
   const open = maySeeLinks(e), hides = !open && (HOLDS_A_KEY.has(e.kind) || KEYS.test(e.textBody));
   KEYS.lastIndex = 0;
-  return { id: e.id, kind: e.kind, to: e.toEmail, subject: e.subject, status: e.status, at: e.createdAt, sentAt: e.sentAt, attempts: e.attempts, error: e.lastError, providerId: e.providerId, orderId: e.orderId, hides, body: open ? e.textBody : e.textBody.replace(KEYS, "(private link hidden)") };
+  return { id: e.id, kind: e.kind, to: e.toEmail, subject: e.subject, status: e.status, at: e.createdAt, sentAt: e.sentAt, attempts: e.attempts, error: e.lastError, providerId: e.providerId, orderId: e.orderId, hides, /** Not once its private link was wiped. */ canSend: ["held", "failed"].includes(e.status) && !!e.html, body: open ? e.textBody : e.textBody.replace(KEYS, "(private link hidden)") };
 }
 
 /** A refund that gave up is on the money page instead, where it can be sent again. */

@@ -56,6 +56,7 @@ async function Terms() {
     </ul> },
     { id: "designers", title: "If you are a designer", body: <ul>
       <li>Quote a price and a date you can keep, and say in the quote what the customer gets.</li>
+      <li>If you cannot take a brief, pass on it. After {count(POLICY.designerDays, "day")} without an answer we suggest that the customer asks somebody else.</li>
       <li>Send work that is your own or that you have the right to use, with at least one file that can be printed.</li>
       <li>Keep a customer’s brief, photos and files to yourself, and delete your copies when the project is finished.</li>
       <li>We list students first. Only say you are studying while you are, and only confirm it with your own school email.</li>

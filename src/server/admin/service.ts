@@ -325,6 +325,7 @@ export async function sendHeldEmail(s: Staff, id: string): Promise<void> {
   await db.transaction(async (tx) => {
     const [m] = await tx.update(schema.emails).set({ status: "queued", lastError: null }).where(and(eq(schema.emails.id, id), sql`${schema.emails.status} in ('held', 'failed')`)).returning();
     if (!m) throw new Refused("That email has already been sent.", 409);
+    if (!m.html) throw new Refused("This one held a private link, which we do not keep once it is sent. Ask the person to press the button on the site again, and they get a new one.", 409);
     await enqueue(tx, "email.send", { emailId: id }, { dedupeKey: `email:${id}`, maxAttempts: 6 });
     await audit(tx, s, "email.sent-again", `${m.kind} to ${m.toEmail}`);
   });

@@ -70,12 +70,12 @@ Only then swap in the live key, make three live destinations, and set live payou
 
 ## Resend
 
-**Tested so far:** what we send, retries, held emails and signed delivery reports, against a stand-in. **Not tested:** a real delivery.
+**Tested so far:** what we send, retries, lost answers, held emails and signed delivery reports, against a stand-in that follows [Resend's own API description](https://github.com/resend/resend-openapi). **Not tested:** a real delivery.
 
 1. Make an account at [resend.com](https://resend.com) and add your domain. It gives you DNS records that prove you may send from it. Wait until it says verified.
 2. Make a key that can only send, and put it in `RESEND_API_KEY`.
 3. Set `EMAIL_FROM` to an address on that domain, such as `"Fettle <orders@your.domain>"`, and `SUPPORT_EMAIL` to a mailbox somebody reads. Replies go there, and so does the warning when a customer disputes a payment.
-4. Add a webhook to `https://YOUR.DOMAIN/api/webhooks/resend` with `email.delivered`, `email.bounced`, `email.complained` and `email.failed`. Put its secret in `RESEND_WEBHOOK_SECRET`.
+4. Add a webhook to `https://YOUR.DOMAIN/api/webhooks/resend` with `email.delivered`, `email.bounced`, `email.suppressed`, `email.complained` and `email.failed`. Put its secret in `RESEND_WEBHOOK_SECRET`.
 5. Restart the site and the worker, sign up with your own address, and check that the email arrives and is not in spam.
 
 Once the key is set, the payment page also offers a box: "Email me once if I do not finish". It is never ticked in advance, because Australian law wants the person to do it.
@@ -115,7 +115,7 @@ Set `AUSPOST_API_KEY` to a key from Australia Post's [developer centre](https://
 - These are retail counter prices. A business account with Australia Post is cheaper, and needs a different connection.
 - If the service is slow or down, the choice disappears for a moment. A price is never guessed.
 - The maker gets the postage the customer paid and buys the label. We do not make labels.
-- **Not tested:** the live service. Its address and answers come from its public guide. Check one parcel against the calculator on their site.
+- **Tested so far:** the sizes and weight we send, a service that is down, and what the customer sees, against a stand-in that answers the way their public guide describes. **Not tested:** the live service. Check one parcel against the calculator on their site.
 
 Another carrier is one more file like `src/server/delivery/auspost.ts`, offered in `src/server/delivery/shipping.ts`.
 

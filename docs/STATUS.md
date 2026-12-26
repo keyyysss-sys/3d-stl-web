@@ -1,6 +1,6 @@
 # Where things stand
 
-25 December 2026, for the owner.
+26 December 2026, for the owner.
 
 **The marketplace works from start to finish with pretend payments. It has never touched a real card, a real inbox or a real customer.** Two of the thirteen things the brief wanted proven, H and I, ask for Stripe's test mode. That needs your own Stripe account, so those two are only half done.
 
@@ -11,10 +11,10 @@
 | | What the brief asked for | Result |
 | --- | --- | --- |
 | A | Browse a permitted design and order it | **Works.** A visitor without an account buys one of our own designs |
-| B | Upload an STL, get a price that can be defended or one from a person | **Works.** OrcaSlicer slices the file with the profile of the chosen maker's printer, and the price keeps a link to that run. If it cannot, up to three makers nearby are asked for a price, and the customer can pay one of them |
+| B | Upload an STL, get a price that can be defended or one from a person | **Works.** OrcaSlicer slices the file with the profile of the chosen maker's printer, and the price keeps a link to that run. If it cannot, makers nearby are asked for a price, three at a time until somebody gives one, and the customer can pay it |
 | C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it |
-| D | A maker who is not available | **Works.** When a maker says no, does not answer or pauses, the next one is asked and the customer is told |
-| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first |
+| D | A maker who is not available | **Works.** When a maker says no, does not answer, pauses or is suspended, the next one is asked and the customer is told. If nobody is left, the customer waits or has their money back |
+| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first. If nobody the customer asked can take it, they are told and can ask others without writing it again |
 | F | A designer quotes and delivers | **Works.** Quote, payment, files, a request for changes, approval |
 | G | The finished design goes to a printer | **Works.** "Print this" opens a price with the approved file in it |
 | H | A maker joins and is paid through Stripe Connect in test mode | **Half.** Joining, checking, listing and earnings work. The part inside Stripe ran only against a stand-in on this machine |
@@ -52,6 +52,7 @@ These have a sensible value so that everything works. None of them is a recommen
 | Your share | 10% of the print or the design, nothing on postage. Stripe's fee comes out of it, and on [small orders](#what-is-left-on-a-small-order) that fee is more than your share | `PLATFORM_FEE_BPS` |
 | When the next maker costs more | Nobody is charged more. The customer chooses: wait for somebody who can do it for that, or have all of it back. Small differences in how a price splits come out of your share | `src/server/orders/assign.ts` |
 | How long a maker has to answer | 12 hours, then the next one is asked | `MAKER_RESPONSE_HOURS` |
+| How long somebody has to give a price | Makers: a day, then three more are asked, up to nine. Designers: 4 days, then the customer is told to ask somebody else. A late answer still counts | `src/config.ts` |
 | When makers are paid | When the customer says it arrived, 3 days after delivery, or 5 days after the latest expected arrival | `src/config.ts` |
 | Cancelling | Free until printing starts. A paid design project can only be cancelled by staff | The terms, and `src/server/orders/state.ts` |
 | Creators whose designs are printed | They are credited, and get no royalty | Needs new code if you want it |

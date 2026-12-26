@@ -114,7 +114,7 @@ Point an uptime checker at the first. Compose does not open the worker's port to
 | Every part needs a price by hand | No slicer profiles, or no live printer that suits | **System** says how many profiles there are. If none, run the release step again |
 | Someone paid, and the order still waits for payment | Stripe's messages are not arriving | Stripe's dashboard shows failed deliveries, and **System** shows any we refused. Usually a wrong `STRIPE_WEBHOOK_SECRETS`. Fix it and have Stripe send them again |
 | "Our records do not agree" on **Money** | Money moved in Stripe that the site did not start | Each line says what it found. If a refund there does not match one order, there is no button for it yet: sort it out with the customer, and refund from the order's page next time |
-| No maker takes an order | Nobody suitable is free | **Find another maker** on its staff page, or refund it. An order that ran out of makers is on the first staff page at once, one that is still asking after two days |
+| No maker takes an order | Nobody suitable is free, or nobody will do it for what was paid | The order's staff page says which. The site keeps looking every hour and the customer can have their money back at any time. **Find another maker** starts the search again at once, or refund it. An order that ran out of makers is on the first staff page at once, one that is still asking after two days |
 | A payment to a maker failed | Our Stripe balance is too low, or their Stripe account has a problem. **Money** shows Stripe's reason | Fix the reason. The site tries every hour for two weeks, and **Try again now** does it at once. It cannot pay twice |
 | A refund did not go through | Stripe refused it, or the customer's bank sent it back, sometimes weeks later | Press **Send it again**. If it fails again, look in Stripe that it really did not go out, ask the customer how to pay them, do that, then press **They got it another way**. The maker waits until this is settled |
 | "Money to take back" on **Money** | A customer was refunded after the maker was paid, and the maker's Stripe balance is empty | Nothing at first: it is tried every hour, and their next sale fills the balance. If they have stopped selling, write to them |
@@ -134,7 +134,13 @@ Refund from the order's staff page, never from Stripe. That way the maker's shar
 - **Orders that were already paid for carry on.** Before you confirm, the site says how many are still to be posted. Under **Designs → Not listed** there is a link to them. If they must not be printed, refund each one from its page.
 - **Copies.** A browser may show a picture it already has for up to an hour. If you use a CDN, clear the address there. A maker who downloaded the file to print it still has it, so write to them.
 
-**A maker or a designer.** Suspend them under **People**. Their page and pictures disappear, and jobs a maker has not answered yet go to somebody else. What they have already taken on they still finish. If they should not, settle each order from its page.
+**A maker or a designer.** Suspend them under **People**. What happens at once:
+
+- Their page and pictures disappear, and they can open customers' files only for work they have already taken on.
+- A maker's unanswered jobs go to somebody else, and prices they gave by hand can no longer be paid.
+- A designer's quotes can no longer be accepted. Customers who were about to pay them find the payment page closed, and money that still arrives goes back by itself. If nobody else is looking at a brief, its customer is told to ask somebody else.
+
+What they have already taken on they still finish. If they should not, settle each order from its page.
 
 ## When someone asks about their data
 

@@ -59,7 +59,7 @@ tests, e2e         see Testing
 
 A run is stored under the contents of the mesh and the exact profiles and settings, so the same part on the same printer is sliced once. Each profile is stored by content hash and never changed, and each price keeps its slicer run, so any price can be traced to the settings that made it.
 
-If a file cannot be sliced, up to three makers nearby are asked for a price by hand. That price holds only for the suburb and the choices it was given for.
+If a file cannot be sliced, makers nearby are asked for a price by hand: three, and three more each day until somebody gives one or nine have been asked. A price holds only for the suburb and the choices it was given for, only while its maker can still take the job, and never past its date. The customer is told when there is a price, and when nobody is left to ask.
 
 ### Paying
 
@@ -93,11 +93,13 @@ paid ─► offered to the chosen or nearest maker ─► accepted ─► printi
         the customer decides: wait, or a full refund
 ```
 
-Offers go out one at a time, up to six. Someone who already said no is not asked again in the same search. A new maker is paid at least what they would have charged; if that is more than the first maker's share, the gap comes out of our commission and never out of the customer's pocket. Every step is written to the order's history, and the customer sees it happen. If nobody can do it, the order waits on a list or is refunded. There is no hidden fallback. The housekeeping also looks every minute for paid orders that have gone quiet, so an order cannot be lost because one message was.
+Offers go out one at a time, up to six. Someone who already said no is not asked again in the same search. A new maker is paid at least what they would have charged; if that is more than the first maker's share, the gap comes out of our commission and never out of the customer's pocket. Every step is written to the order's history, and the customer sees it happen. If nobody can do it, the customer waits or is refunded. While they wait, the search runs again every hour and as soon as a maker joins, comes back or changes a printer. There is no hidden fallback. The housekeeping also looks every minute for paid orders that have gone quiet, so an order cannot be lost because one message was.
 
 ### A design project
 
 Brief ─► the customer sees designers who suit it and asks some ─► they quote ─► customer picks and pays ─► files delivered ─► approved, or changes asked for ─► designer paid ─► "Print this" opens a price with the approved file already in it.
+
+A customer can ask five designers at a time. `requests/asked.ts` works out where each one is up to: they quoted, are looking, went quiet for four days, passed, or may no longer work here. Only the first two take up a place. When nobody is left, the customer is told once, and can ask others with the same brief.
 
 Students are listed before other designers. `src/server/people/students.ts` decides who is one: somebody who confirmed an address ending in `.edu.au` within the last year. It is worked out each time from the date, so nothing has to run when it lapses. The address leaves the database only for its owner and for staff.
 
@@ -137,6 +139,7 @@ Each of these has tests.
 9. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
 10. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
 11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
+12. **Nobody gets new work or new money after we suspend them,** and no customer is left waiting for somebody who is out. Who is still in is worked out each time from what happened and never stored. Money that arrives a moment too late goes back by itself.
 
 ## Things that look odd but are on purpose
 
@@ -164,7 +167,7 @@ Each of these has tests.
 | Command | What it covers | Needs |
 | --- | --- | --- |
 | `npm test` | Matching, money, dates, measuring files, wording | Nothing |
-| `npm run test:integration` | Orders, reassignment, refunds, disputes, webhooks, access rules, projects, the real slicer. Stripe is a local stand-in that checks what we send | Postgres and OrcaSlicer |
+| `npm run test:integration` | Orders, reassignment, refunds, disputes, webhooks, access rules, projects, the real slicer. Stripe, Resend, Australia Post and the file storage are local stand-ins that check what we send | Postgres and OrcaSlicer |
 | `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop and a phone. Plus accessibility on every page | Both, and Chromium |
 | `npm run originals:check` | That each of our own designs is watertight and fits the smallest printer we support | Nothing |
 

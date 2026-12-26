@@ -66,7 +66,7 @@ async function System({ searchParams }: PageProps<"/admin/system">) {
             <p className="mt-2 flex flex-wrap items-center gap-3"><Status tone={MAIL[shown.status]?.[0] ?? "wait"}>{MAIL[shown.status]?.[1] ?? shown.status}</Status>{shown.error && <span className="text-stop">{shown.error}</span>}</p>
             {shown.hides && <p className="mt-3 font-bold">Private links are hidden here, because they would let anyone act as this person.</p>}
             <pre className="mt-4 max-h-[28rem] overflow-auto border-t border-line pt-4 font-text text-sm whitespace-pre-wrap" tabIndex={0}>{shown.body}</pre>
-            {["held", "failed"].includes(shown.status) && emailLive() && <Actions><Act action={sendEmailNow} send={{ id: shown.id }} label="Send it now" busy="Sending" /></Actions>}
+            {shown.canSend && emailLive() && <Actions><Act action={sendEmailNow} send={{ id: shown.id }} label="Send it now" busy="Sending" /></Actions>}
           </article>
         )}
         <Views label="Emails to show" base="/admin/system" views={MAIL_VIEWS} at={view} keep={{ q }} />
