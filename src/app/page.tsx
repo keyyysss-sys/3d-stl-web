@@ -2,7 +2,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
-import { BRAND } from "@/config";
 import { count, km, moneyShort } from "@/lib/format";
 import { getPlace } from "@/server/place";
 import { categories, designers, designs, makers, near, newServices } from "@/server/public";
@@ -44,9 +43,8 @@ function Hero() {
         <Image src="/renders/hero-wide.webp" alt="" fill priority quality={85} sizes="(min-width: 52rem) 120vw, 1px" className="object-cover object-[100%_60%]" />
       </div>
       <div className="wrap relative pt-10 pb-0 md:pt-14 md:pb-16 lg:pt-20 lg:pb-24">
-        <h1 className="max-w-[11ch] text-4xl font-extrabold">{BRAND.tagline}</h1>
-        <div className="sign mt-6 max-w-[34rem] overflow-hidden p-[3px] md:mt-8">
-          <p className="px-5 pt-4 text-lg leading-snug font-extrabold tracking-tight sm:px-6 sm:pt-5">Someone near you can draw it, fix it or 3D print it.</p>
+        <h1 className="max-w-[11ch] text-4xl font-extrabold">Someone near you can print that.</h1>
+        <div className="sign mt-7 max-w-[34rem] overflow-hidden p-[3px] md:mt-9">
           <form action="/search" role="search" className="flex gap-2 p-3 sm:p-4">
             <label htmlFor="q" className="sr-only">What do you need?</label>
             <input id="q" name="q" required maxLength={300} placeholder="What do you need?" autoComplete="off" enterKeyHint="search" className="input min-w-0 flex-1" />

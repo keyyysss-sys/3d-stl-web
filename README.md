@@ -1,6 +1,6 @@
 # Fettle
 
-**Hobbyists helping hobbyists.** A marketplace for 3D printing and design in Australia. People pick a ready-made design, upload a file, or have a part designed for them. Somebody nearby with a printer makes it and posts it.
+A marketplace for 3D printing and design in Australia. People pick a ready-made design, upload a file, or have a part designed for them. Somebody nearby with a printer makes it and posts it.
 
 ![The home page: a search box and three ways to start, beside a half-printed gear](docs/images/home.jpg)
 

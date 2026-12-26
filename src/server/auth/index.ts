@@ -44,7 +44,7 @@ function create() {
       },
       afterEmailVerification: async (user) => {
         await attachPastWork(user.id, user.email);
-        await sendEmail(db, { kind: "welcome", to: user.email, dedupeKey: `welcome:${user.id}`, subject: `Welcome to ${BRAND.name}`, body: ["Your account is ready. Orders and design projects you start will show up in one place, and anything you bought earlier with this email is there too.", `${BRAND.name} is hobbyists helping hobbyists. If you own a 3D printer or like to draw things in CAD, you can take on work here as well.`], action: { label: "Open your account", url: `${e.APP_URL}/account` } });
+        await sendEmail(db, { kind: "welcome", to: user.email, dedupeKey: `welcome:${user.id}`, subject: `Welcome to ${BRAND.name}`, body: ["Your account is ready. Orders and design projects you start will show up in one place, and anything you bought earlier with this email is there too.", "If you own a 3D printer or like to draw things in CAD, you can take on work here as well."], action: { label: "Open your account", url: `${e.APP_URL}/account` } });
       },
     },
     telemetry: { enabled: false },
