@@ -6,23 +6,23 @@ To look at the marketplace before putting it anywhere, start the demo in the [RE
 
 ## The first deploy
 
-You need a machine that runs Docker, a domain, and HTTPS in front. Four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once.
+You need a machine that runs Docker, and a domain. Four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once.
 
-1. Copy the settings and fill them in. `.env.example` explains each one. You need at least `APP_URL`, `AUTH_SECRET`, `POSTGRES_PASSWORD` and `SUPPORT_EMAIL`.
+1. Point the domain at the machine, and open ports 80 and 443.
+
+2. Copy the settings and fill them in. `.env.example` explains each one. You need at least `APP_URL`, `AUTH_SECRET`, `POSTGRES_PASSWORD` and `SUPPORT_EMAIL`. Set `COMPOSE_PROFILES=https` as well: it gives the site HTTPS, with a certificate that renews itself.
 
    ```bash
    cp .env.example .env
    ```
 
-2. Fill in who runs the business under `LEGAL` in `src/config.ts`, and check the name in `BRAND`. Until `reviewed` is true, the legal pages say they are drafts.
+3. Fill in who runs the business under `LEGAL` in `src/config.ts`, and check the name in `BRAND`. Until `reviewed` is true, the legal pages say they are drafts.
 
-3. Build and start. The `release` step prepares the database and lists the original designs, then the site and the worker start.
+4. Build and start. The `release` step prepares the database and lists the original designs, then everything else starts.
 
    ```bash
    docker compose up --build -d
    ```
-
-4. Put HTTPS in front of port 3000 with Caddy, nginx or a load balancer. It must **set** `X-Forwarded-For` to the visitor's address or add it at the end. `TRUSTED_PROXIES` says how many such hops there are. If it is wrong, all visitors share one rate limit, or can fake their way around it.
 
 5. Sign up on the site, then make yourself the first administrator. `--confirmed` is only needed while email is not connected yet. After this, use **People** on the staff pages.
 
@@ -31,6 +31,8 @@ You need a machine that runs Docker, a domain, and HTTPS in front. Four processo
    ```
 
 6. Open **System** on the staff pages. The slicer line should name OrcaSlicer 2.5.4 and its profiles, and the list of background tasks that gave up should be empty.
+
+**If something in front already speaks HTTPS**, such as nginx or a load balancer, leave `COMPOSE_PROFILES` empty and send its traffic to port 3000. Only the machine itself can reach that port, so for a load balancer elsewhere set `WEB_ADDRESS=0.0.0.0` and let your firewall keep everybody else out. What stands in front must **set** `X-Forwarded-For` to the visitor's address or add it at the end, and `TRUSTED_PROXIES` says how many such hops there are. If it is wrong, all visitors share one rate limit, or can fake their way around it.
 
 Without Docker, the same steps are `npm ci`, `npm run setup`, `npm run build` and `npm start`, with `npm run build:worker` and `npm run start:worker` for the worker. They read their settings from the environment, or from `.env.local`.
 
