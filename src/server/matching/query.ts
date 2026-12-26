@@ -50,6 +50,8 @@ export type Search = {
   excludeMakers?: string[];
   excludeUserId?: string | null;
   printerId?: string;
+  /** Only these. */
+  printerIds?: string[];
   limit?: number;
   /** Skips the capacity check, for looking up a printer the customer already chose. */
   ignoreCapacity?: boolean;
@@ -91,6 +93,7 @@ export async function findPrinters(q: Search, conn: Conn = db): Promise<Candidat
   if (q.excludeMakers?.length) where.push(sql`m.id not in (${sql.join(q.excludeMakers.map((i) => sql`${i}::uuid`), sql`, `)})`);
   if (q.excludeUserId) where.push(sql`m.user_id <> ${q.excludeUserId}`);
   if (q.printerId) where.push(sql`p.id = ${q.printerId}`);
+  if (q.printerIds) where.push(q.printerIds.length ? sql`p.id in (${sql.join(q.printerIds.map((i) => sql`${i}::uuid`), sql`, `)})` : sql`false`);
   if (!q.ignoreCapacity) where.push(sql`coalesce(w.open_jobs, 0) < m.max_open_jobs`);
   const distance = q.from ? sql`distance_km(${q.from.lat}, ${q.from.lng}, m.public_lat, m.public_lng)` : sql`null::float8`;
   const { rows } = await conn.execute<Row>(sql`

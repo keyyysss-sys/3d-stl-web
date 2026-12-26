@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
+import { POLICY } from "../config";
 import { fromPrices } from "./catalogue/prices";
 import { listingsById } from "./catalogue/service";
 import { db, schema } from "./db";
@@ -39,7 +40,7 @@ export type BriefUnderWay = Awaited<ReturnType<typeof briefsUnderWay>>[number];
 export async function unusedPrices(userId: string) {
   const rows = await db.select({
     id: Q.id, title: Q.title, status: Q.status, price: Q.price, quantity: Q.quantity, material: schema.materials.name, colour: Q.colour, expiresAt: Q.expiresAt, baggedAt: Q.baggedAt,
-    offers: sql<number>`(select count(*)::int from manual_quotes m where m.quote_id = ${Q.id} and m.answered_at is not null and m.declined_at is null)`, ...LOOK,
+    offers: sql<number>`(select count(*)::int from manual_quotes h join printers p on p.id = h.printer_id join makers m on m.id = p.maker_id where h.quote_id = ${Q.id} and h.answered_at > now() - make_interval(days => ${POLICY.quoteDays}) and h.declined_at is null and p.status = 'active' and m.status = 'active' and m.paused_at is null)`, ...LOOK,
   }).from(Q).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(A, eq(A.fileId, Q.modelFileId))
     .where(and(eq(Q.userId, userId), inArray(Q.status, ["priced", "needs_manual", "manual_requested"]), gt(Q.expiresAt, new Date()), onOffer(Q.designId))).orderBy(desc(Q.updatedAt)).limit(12);
   return rows.map(({ price, baggedAt, ...r }) => ({ ...withLook(r), totalCents: price?.totalCents ?? null, inBag: !!baggedAt }));

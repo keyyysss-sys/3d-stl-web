@@ -6,7 +6,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { askMakers, changeQuote, pay, takeHandQuote, toggleBag, type Change } from "@/app/actions/shop";
 import { ALIKE, apart } from "@/lib/colour";
 import { cx } from "@/lib/cx";
-import { count, dayLong, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
+import { count, dayLong, dayMonth, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
+import { POLICY } from "@/config";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
 import { pictureOf } from "@/ui/design-card";
@@ -75,7 +76,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
 
   const waiting = view.status === "analysing" || view.status === "slicing";
   const comparing = view.others.some((o) => !o.offer);
-  const asked = view.status === "manual_requested" && view.hand.length < view.handAsked;
+  const asked = view.status === "manual_requested" && !view.over;
   useEffect(() => {
     if (busy || !(waiting || comparing || asked)) return;
     const t = setTimeout(() => latest.current(), waiting ? 900 : comparing ? 2500 : 20_000);
@@ -86,9 +87,9 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
     material: wish.materialId ?? view.materialId, colour: wish.materialId ? null : (wish.colour ?? view.colour), strength: wish.strength ?? view.strength, quality: wish.quality ?? view.quality,
     quantity: wish.quantity ?? view.quantity, supports: wish.supports ?? view.supports,
   };
-  const byHand = view.basis === "manual" || view.hand.length > 0 || view.status === "manual_requested";
+  const byHand = view.basis === "manual" || view.hand.length > 0 || !!view.asking?.looking;
   const hex = view.colours.find((c) => c.name === picked.colour)?.hex ?? "#ffc800";
-  const ready = view.status === "priced" && !!view.price;
+  const ready = view.status === "priced" && !!view.price && !view.lost;
   const goods = view.materials.filter((m) => m.makers > 0 || m.id === view.materialId);
   const missing = view.materials.filter((m) => !goods.includes(m));
   const shown = view.origin.kind === "design" ? view.origin.shownColour : null, picture = view.origin.kind === "design" ? pictureOf(view.origin) : null;
@@ -112,7 +113,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
           ) : <Viewer className="mt-4 aspect-[4/3] rounded-picture sm:aspect-[16/10]" meshId={view.part?.meshId ?? null} size={view.part?.size ?? [1, 1, 1]} bed={view.printer?.usable ?? null} colour={hex} slicing={view.status === "slicing"} label={`3D view of ${name}. Drag or use the arrow keys to turn it.`} />}
           {wanted && ready && view.printer && view.printer.makerSlug !== wanted.slug && !view.pinned && <Notice className="mt-3">{wanted.name} cannot make this one, because of its size, the material or the delivery. We chose the nearest maker who can.</Notice>}
           {view.part?.unit && !view.over && view.status !== "ordered" && <Units part={view.part} unit={view.part.unit} change={change} />}
-          {!view.over && view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand ? "problem" : "note"}>{i.message}</Notice>)}
+          {!view.over && view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand && !view.asking ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
         <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }} /></div></div>
@@ -248,7 +249,11 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
       {view.over === "gone" ? (
         <div><h2 className="text-xl">No longer listed</h2><p className="mt-2 mb-5 text-sm text-ash">This design has been taken down, either by the person who made it or by us, so we cannot print it any more.</p><Link href="/designs" className="btn btn-go w-full">Explore other designs</Link></div>
       ) : view.over ? (
-        <div><h2 className="text-xl">This price has run out</h2><p className="mt-2 mb-5 text-sm text-ash">Prices are held for 14 days. Material costs and queues change after that.</p><button type="button" className="btn btn-go w-full" onClick={() => change({})}>Get today’s price</button></div>
+        view.asking && !view.hand.length
+          ? <div><h2 className="text-xl">We stopped looking</h2><p className="mt-2 mb-5 text-sm text-ash">Nobody gave you a price in {POLICY.quoteDays} days. You can ask again. A different material or a smaller part may be easier to place.</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({})}>Try again</button></div>
+          : <div><h2 className="text-xl">This price has run out</h2><p className="mt-2 mb-5 text-sm text-ash">Prices are held for {POLICY.quoteDays} days. Material costs and queues change after that.</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({})}>Get today’s price</button></div>
+      ) : view.lost ? (
+        <div><h2 className="text-xl">{view.lost} cannot take this now</h2><p className="mt-2 mb-5 text-sm text-ash">They gave you this price, but they are not taking orders at the moment. {view.hand.length ? "You can choose somebody else." : "We can ask other makers. It costs nothing."}</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({ printerId: null })}>{view.hand.length ? (view.hand.length === 1 ? "See the other price" : "See the other prices") : "Ask other makers"}</button></div>
       ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, who, emails, place, busy, change, look }} /> : (
         <>
           <Where {...{ view, wish, place, change }} />
@@ -316,7 +321,7 @@ function Pay({ view, busy, who, mode, emails, look }: { view: QuoteView; busy: b
           {typing ? (
             <div className="mb-5 grid gap-4 border-t-2 border-ink pt-5">
               <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} autoFocus={open} required />
-              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email || view.askedWith || ""} hint="For your receipt and tracking. No account needed." required />
+              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email || view.askedWith?.email || ""} hint="For your receipt and tracking. No account needed." required />
               {emails && <RemindTick />}
               {ships && (
                 <>
@@ -363,18 +368,22 @@ function Chosen({ view, busy, change }: { view: QuoteView; busy: boolean; change
   );
 }
 
+/** Changing the file is the other way out when no printer will take it as it is. */
+const Repair = ({ children }: { children: ReactNode }) => <p className="mt-4 text-sm">{children} <Link className="link" href="/brief?for=print-prep">Have a designer change it</Link>.</p>;
+
 /** When the slicer cannot price a part, people can. */
 function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteView; who: Who; emails: boolean; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
-  const waitingFor = view.handAsked - view.hand.length;
+  const a = view.asking, until = dayMonth(view.expiresAt), alt = view.otherWay, speck = speckOf(view.part);
+  const other = alt && <button type="button" className="btn btn-go mt-5 w-full" disabled={busy} onClick={() => change({ delivery: alt.method, shippingRateId: null })}>{alt.method === "collect" ? `Collect it in ${alt.suburb}` : "Have it posted instead"}</button>;
   if (view.hand.length) return (
     <div>
       <h2 className="text-xl">{count(view.hand.length, "maker has", "makers have")} given you a price</h2>
-      {view.status === "manual_requested" && waitingFor > 0 && <p className="mt-1.5 text-sm text-ash">{count(waitingFor, "more maker is", "more makers are")} still looking.</p>}
+      {!!a?.looking && <p className="mt-1.5 text-sm text-ash">{count(a.looking, "more maker is", "more makers are")} still looking.</p>}
       <ul className="mt-4 grid gap-5">
         {view.hand.map((h) => (
           <li key={h.id} className="border-t-2 border-ink pt-4">
             <p className="flex items-baseline justify-between gap-4"><span><b>{h.maker}</b>{h.isDemo && <> <DemoTag /></>}<span className="block text-sm text-ash">{h.suburb} {h.state}</span></span><b className="figures text-lg">{money(h.itemsCents + h.shippingCents)}</b></p>
-            <p className="figures mt-1 text-sm text-ash">{money(h.itemsCents)} plus {h.shippingCents ? `${money(h.shippingCents)} delivery` : "free collection"}. Ready in {count(h.productionDays, "working day")}.</p>
+            <p className="figures mt-1 text-sm text-ash">{money(h.itemsCents)} plus {h.shippingCents ? `${money(h.shippingCents)} delivery` : "free collection"}. Ready in {count(h.productionDays, "working day")}. Good until {dayMonth(h.until)}.</p>
             {h.note && <p className="mt-2 font-text">{h.note}</p>}
             <Form action={takeHandQuote} onDone={look} className="mt-3"><input type="hidden" name="quoteId" value={view.id} /><input type="hidden" name="manualId" value={h.id} /><Submit className="w-full" look={view.hand.length > 1 ? "plain" : "go"} busy="Choosing">{`Choose ${h.maker}`}</Submit></Form>
           </li>
@@ -382,17 +391,31 @@ function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteV
       </ul>
     </div>
   );
-  if (view.status === "manual_requested") return <div><h2 className="text-xl">Waiting for makers to answer</h2><p className="mt-2">We asked {count(view.handAsked, "maker")} to look at your part. Their prices will show here{emails && ", and we will email you"}.</p></div>;
-  const alt = view.otherWay, speck = speckOf(view.part);
+  if (a?.looking) return (
+    <div>
+      <h2 className="text-xl">Waiting for makers to answer</h2>
+      <p className="mt-2">{count(a.looking, "maker is", "makers are")} looking at your part. Their prices will show here{emails && ", and we will email you"}.</p>
+      <p className="mt-2 text-sm text-ash">If somebody passes, or takes longer than {count(POLICY.askHours, "hour")}, we ask the next nearest.</p>
+    </div>
+  );
+  if (a) return (
+    <div>
+      <h2 className="text-xl">Nobody can print this yet</h2>
+      <p className="mt-2">{a.asked ? `We asked ${count(a.asked, "maker")} and ${a.asked === 1 ? "they cannot do it" : "none of them can do it"}.` : "No maker who could do this is taking orders right now."} We keep looking until {until}. When somebody can, we ask them, and their price shows here{emails && ". We will email you too"}.</p>
+      {other}
+      <p className="mt-4 text-sm">Another material may be easier to place. You can change it on this page.</p>
+      <Repair>Or make the part itself easier to print.</Repair>
+    </div>
+  );
   const ask = (
     <Form action={askMakers} onDone={look} className="mt-5 grid gap-4">
       <input type="hidden" name="quoteId" value={view.id} />
-      <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={who.email} required />
-      <TextArea label="Anything they should know" name="note" optional rows={3} maxLength={1000} placeholder="What it is for, and which sizes matter most" />
+      <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={view.askedWith?.email || who.email} required />
+      <TextArea label="Anything they should know" name="note" optional rows={3} maxLength={1000} defaultValue={view.askedWith?.note} placeholder="What it is for, and which sizes matter most" />
       <Submit look={alt || speck ? "plain" : "go"} busy="Asking">Ask makers for a price</Submit>
     </Form>
   );
-  const terms = <p className="mt-2 text-sm text-ash">Up to three makers near you can look at it and give you a price by hand. It costs nothing to ask.</p>;
+  const terms = <p className="mt-2 text-sm text-ash">The {["", "nearest maker", "two nearest makers", "three nearest makers"][POLICY.asksAtOnce] ?? "nearest makers"} who could do it look at the part and give you a price by hand. It costs nothing to ask.</p>;
   return (
     <div>
       <Where {...{ view, place, change }} />
@@ -402,11 +425,11 @@ function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteV
         <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">It really is that small</summary>{terms}{ask}</details>
       ) : alt ? (
         <>
-          <button type="button" className="btn btn-go mt-5 w-full" disabled={busy} onClick={() => change({ delivery: alt.method, shippingRateId: null })}>{alt.method === "collect" ? `Collect it in ${alt.suburb}` : "Have it posted instead"}</button>
+          {other}
           <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">Or ask makers for a price by hand</summary>{terms}{ask}</details>
         </>
       ) : <>{terms}{ask}</>}
-      {!speck && <p className="mt-4 text-sm">Problem with the file itself? <Link className="link" href="/brief?for=print-prep">Have a designer repair it</Link>.</p>}
+      {!speck && <Repair>Problem with the file itself?</Repair>}
     </div>
   );
 }

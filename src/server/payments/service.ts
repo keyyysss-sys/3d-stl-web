@@ -43,7 +43,7 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
     await tx.update(schema.checkouts).set({ status: "paid" }).where(eq(schema.checkouts.id, c.id));
     for (const o of orders) {
       if (o.kind === "print") {
-        await tx.update(schema.quotes).set({ status: "ordered" }).where(eq(schema.quotes.id, o.quoteId!));
+        await tx.update(schema.quotes).set({ status: "ordered", askEmail: null }).where(eq(schema.quotes.id, o.quoteId!));
         await move(tx, o, "finding_maker", { actor: "system", message: "Payment received." }, { placedAt: new Date() });
         await askAround(tx, o);
       } else {

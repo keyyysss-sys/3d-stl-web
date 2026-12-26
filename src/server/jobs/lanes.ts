@@ -3,7 +3,7 @@ import type { JobKind, Takes } from "./queue";
 /** Every kind there is. Leaving one out does not compile. */
 const KINDS: Record<JobKind, true> = {
   "model.analyse": true, "slice.run": true, "order.offer": true, "order.offer-expired": true, "order.auto-complete": true, "email.send": true, "payment.transfer": true,
-  "payment.refund": true, "payment.balance": true, "webhook.process": true, "design.sync": true, "waitlist.check": true, "data.tidy": true, "storage.remove": true,
+  "payment.refund": true, "payment.balance": true, "webhook.process": true, "design.sync": true, "waitlist.check": true, "quote.ask": true, "data.tidy": true, "storage.remove": true,
 };
 
 /** What `WORKER_KINDS` asks for. Empty means everything, the same as leaving it out. */

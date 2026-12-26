@@ -1,12 +1,11 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { when } from "../../lib/format";
 import { db, schema } from "../db";
 import { sendEmail } from "../email/outbox";
-import { env } from "../env";
 import { Refused } from "../errors";
 import { onOffer } from "../files/listed";
 import type { Viewer } from "../files/service";
+import { keyFits, keyFor } from "../keys";
 import { repeatQuote, type Destination } from "../quotes/service";
 import { O, site } from "./core";
 import { titles } from "./parcel";
@@ -18,16 +17,14 @@ import { titles } from "./parcel";
  */
 const { checkouts: C, quotes: Q } = schema;
 
-const keyOf = (id: string) => createHmac("sha256", env().AUTH_SECRET).update(`unfinished:${id}`).digest("base64url").slice(0, 32);
-const fits = (id: string, key: string) => { const a = Buffer.from(keyOf(id)), b = Buffer.from(key); return a.length === b.length && timingSafeEqual(a, b); };
-export const unfinishedLink = (id: string) => site(`/unfinished/${id}/${keyOf(id)}`);
+export const unfinishedLink = (id: string) => site(`/unfinished/${id}/${keyFor("unfinished", id)}`);
 
 /** The prints in a payment that never happened, leaving out any they have ordered since and designs we no longer list. */
 const leftBehind = async (id: string) =>
   (await db.select({ title: O.title, totalCents: O.totalCents, quote: Q }).from(O).innerJoin(Q, eq(Q.id, O.quoteId)).where(and(eq(O.checkoutId, id), onOffer(Q.designId))).orderBy(O.id)).filter((x) => x.quote.status !== "ordered");
 
 async function open(id: string, key: string) {
-  const [c] = /^[\da-f-]{36}$/.test(id) && fits(id, key) ? await db.select().from(C).where(eq(C.id, id)) : [];
+  const [c] = /^[\da-f-]{36}$/.test(id) && keyFits("unfinished", id, key) ? await db.select().from(C).where(eq(C.id, id)) : [];
   if (!c) throw new Refused("We could not find that. Unfinished orders are deleted after a while.", 404);
   return c;
 }

@@ -34,6 +34,12 @@ export function Notice({ tone = "note", title, children, className }: { tone?: "
   );
 }
 
+/** What customer and maker told each other when a person priced the part. Both see the same words. */
+export function Said({ said, you, className }: { said: { customer: string; maker: string }; you: "customer" | "maker" | "staff"; className?: string }) {
+  const by = { customer: you === "customer" ? "You asked for" : you === "maker" ? "They asked for" : "The customer asked for", maker: you === "maker" ? "You said with your price" : "The maker said with the price" };
+  return <div className={cx("grid gap-2 text-sm", className)}>{(["customer", "maker"] as const).map((k) => said[k] && <p key={k}><b>{by[k]}:</b> {said[k]}</p>)}</div>;
+}
+
 /** Label and value rows, the way a job card lists them. */
 export function Specs({ rows, className }: { rows: [ReactNode, ReactNode][]; className?: string }) {
   return (

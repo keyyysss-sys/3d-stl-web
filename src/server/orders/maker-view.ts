@@ -5,6 +5,8 @@ import { Refused } from "../errors";
 import { LOOK, withLook } from "../look";
 import { onOffer, whileListed } from "../files/listed";
 import { providerShare, refundedOn, split } from "../payments/split";
+import { saidAbout } from "../quotes/manual";
+import { heldUntil } from "../quotes/service";
 import { makerForUser, needsFiles, openProblem } from "./core";
 import { historyFor } from "./history";
 import { add, jobOf } from "./parcel";
@@ -47,7 +49,7 @@ export type MakerJob = Awaited<ReturnType<typeof makerJobs>>["offers"][number][n
 export async function makerWaiting(maker: MakerRow) {
   const { rows: [n] } = await db.execute<{ offers: number; quotes: number }>(sql`select
     (select count(distinct coalesce(o.parcel_id, o.id))::int from assignments a join orders o on o.id = a.order_id where a.maker_id = ${maker.id} and a.status = 'offered' and a.respond_by > now() and o.status = 'finding_maker') as offers,
-    (select count(*)::int from manual_quotes mq join printers p on p.id = mq.printer_id join quotes q on q.id = mq.quote_id where p.maker_id = ${maker.id} and mq.answered_at is null and mq.declined_at is null and q.status = 'manual_requested' and ${onOffer(sql`q.design_id`)}) as quotes`);
+    (select count(*)::int from manual_quotes mq join printers p on p.id = mq.printer_id join quotes q on q.id = mq.quote_id where p.maker_id = ${maker.id} and mq.answered_at is null and mq.declined_at is null and q.status = 'manual_requested' and q.expires_at > now() and ${maker.status === "active"} and ${onOffer(sql`q.design_id`)}) as quotes`);
   return n;
 }
 
@@ -86,7 +88,7 @@ export async function makerJob(userId: string, code: string) {
     parcel, /** How many prints the next step covers. */ prints: job.length, /** For everything in the parcel, while they are deciding. */ altogetherCents: a.earningsCents + add(parcel, (x) => x.earningsCents),
     customer: firstName(o.customerName), going: o.shipTo ? `${o.shipTo.suburb}, ${o.shipTo.state}` : null, shipTo: mine && AT_WORK.includes(o.status) ? o.shipTo : null,
     respondBy: a.respondBy, distanceKm: a.distanceKm, earningsCents: share.providerCents, commissionCents: share.commissionCents, backCents: o.totalCents - share.leftCents,
-    part: { quantity: q.quantity, material, colour: q.colour, hex: stock?.colours.find((c) => c.name === q.colour)?.hex ?? null, quality: q.quality, strength: q.strength, supports: q.supports, autoOrient: q.autoOrient, handPriced: q.basis === "manual", meshId: open ? (an?.meshFileId ?? null) : null, size: an?.sizeX ? ([an.sizeX, an.sizeY!, an.sizeZ!] as [number, number, number]) : null, issues: an?.issues ?? [] },
+    part: { quantity: q.quantity, material, colour: q.colour, hex: stock?.colours.find((c) => c.name === q.colour)?.hex ?? null, quality: q.quality, strength: q.strength, supports: q.supports, autoOrient: q.autoOrient, handPriced: q.basis === "manual", said: await saidAbout(q), meshId: open ? (an?.meshFileId ?? null) : null, size: an?.sizeX ? ([an.sizeX, an.sizeY!, an.sizeZ!] as [number, number, number]) : null, issues: an?.issues ?? [] },
     printer: { name: printer.nickname, model: `${model.manufacturer} ${model.model}` }, /** Null once they can no longer open it. */ file: open ? file : null, design: q.designId ? design : null,
     slice: slice?.status === "done" ? { printSeconds: slice.printSeconds!, grams: slice.filamentGrams!, layers: slice.layers, version: slice.slicerVersion, warnings: slice.warnings, projectFileId: open ? slice.projectFileId : null, machine: named(slice.machineProfileId), process: named(slice.processProfileId), filament: named(slice.filamentProfileId), settings: slice.settings } : null,
     // Only what has happened since it reached this maker, starting with the line saved in the same moment. Who was asked before them is not their business.
@@ -101,13 +103,13 @@ export type MakerJobView = Extract<Awaited<ReturnType<typeof makerJob>>, { gone:
 export async function handQuotes(maker: MakerRow) {
   const MQ = schema.manualQuotes, An = schema.modelAnalyses;
   const rows = await db.select({
-    id: MQ.id, note: MQ.note, answeredAt: MQ.answeredAt, declinedAt: MQ.declinedAt, itemsCents: MQ.itemsCents, shippingCents: MQ.shippingCents, productionDays: MQ.productionDays, at: MQ.createdAt, printer: schema.printers.nickname,
+    id: MQ.id, said: Q.askNote, until: Q.expiresAt, answeredAt: MQ.answeredAt, declinedAt: MQ.declinedAt, itemsCents: MQ.itemsCents, shippingCents: MQ.shippingCents, productionDays: MQ.productionDays, at: MQ.createdAt, printer: schema.printers.nickname,
     title: Q.title, status: Q.status, quantity: Q.quantity, colour: Q.colour, quality: Q.quality, strength: Q.strength, problem: Q.problem, delivery: Q.delivery, suburb: Q.destSuburb, state: Q.destState, chosen: sql<boolean>`${Q.printerId} = ${MQ.printerId}`, listed: onOffer(Q.designId),
     material: schema.materials.name, fileId: schema.files.id, filename: schema.files.filename, meshId: An.meshFileId, x: An.sizeX, y: An.sizeY, z: An.sizeZ,
   }).from(MQ).innerJoin(Q, eq(Q.id, MQ.quoteId)).innerJoin(schema.printers, eq(schema.printers.id, MQ.printerId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).innerJoin(schema.files, eq(schema.files.id, Q.modelFileId)).leftJoin(An, eq(An.fileId, Q.modelFileId))
     .where(eq(schema.printers.makerId, maker.id)).orderBy(desc(MQ.createdAt)).limit(60);
   const all = rows.map((r) => ({ ...r, size: r.x ? ([r.x, r.y!, r.z!] as [number, number, number]) : null }));
-  return { open: all.filter((r) => !r.answeredAt && !r.declinedAt && r.status === "manual_requested" && r.listed), past: all.filter((r) => r.answeredAt || r.declinedAt) };
+  return { open: all.filter((r) => maker.status === "active" && !r.answeredAt && !r.declinedAt && r.status === "manual_requested" && r.until > new Date() && r.listed), past: all.filter((r) => r.answeredAt || r.declinedAt).map((r) => ({ ...r, ranOut: !!r.answeredAt && Math.min(+r.until, +heldUntil(r.answeredAt)) <= Date.now() })) };
 }
 
 /** What someone has earned, what is stuck and why, and what has reached their bank. */

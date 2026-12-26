@@ -111,6 +111,7 @@ describe("a design that is taken down", () => {
     await list();
     const { v, q } = await wanted(id), [row] = await db.select().from(schema.makers).where(eq(schema.makers.id, m.id)), no = /no longer listed/;
     // As if the slicer had given up on it.
+    await db.update(schema.slices).set({ status: "failed" });
     await db.update(schema.quotes).set({ status: "needs_manual", price: null, basis: null }).where(eq(schema.quotes.id, q.id));
     await requestManualQuote(v, q.id, { email: contact.email, note: "" });
     const [asked] = (await handQuotes(row)).open;

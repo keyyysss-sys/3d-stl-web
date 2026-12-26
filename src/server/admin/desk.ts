@@ -82,7 +82,8 @@ export async function staffOrder(code: string) {
     db.select({ id: Rp.id, reason: Rp.reason, status: Rp.status, at: Rp.createdAt }).from(Rp).where(eq(Rp.orderId, o.id)).orderBy(desc(Rp.createdAt)),
     db.select({ id: E.id, kind: E.kind, to: E.toEmail, subject: E.subject, status: E.status, at: E.createdAt, error: E.lastError }).from(E).where(or(eq(E.orderId, o.id), o.parcelId ? sql`${E.orderId} in (select x.id from orders x where x.parcel_id = ${o.parcelId})` : undefined)).orderBy(desc(E.createdAt)).limit(60),
     o.quoteId ? db.select({
-      quantity: Q.quantity, material: schema.materials.name, colour: Q.colour, quality: Q.quality, strength: Q.strength, supports: Q.supports, basis: Q.basis, fileId: Q.modelFileId, filename: schema.files.filename, meshId: A.meshFileId, x: A.sizeX, y: A.sizeY, z: A.sizeZ, slug: D.slug,
+      quantity: Q.quantity, material: schema.materials.name, colour: Q.colour, quality: Q.quality, strength: Q.strength, supports: Q.supports, basis: Q.basis, askNote: Q.askNote, fileId: Q.modelFileId, filename: schema.files.filename, meshId: A.meshFileId, x: A.sizeX, y: A.sizeY, z: A.sizeZ, slug: D.slug,
+      makerNote: sql<string | null>`(select h.note from manual_quotes h where h.quote_id = ${Q.id} and h.printer_id = ${Q.printerId})`,
       slicer: schema.slices.slicerVersion, seconds: schema.slices.printSeconds, grams: schema.slices.filamentGrams, layers: schema.slices.layers,
       profiles: sql<string[]>`(select array_agg(sp.name order by sp.kind) from slicer_profiles sp where sp.id in (${schema.slices.machineProfileId}, ${schema.slices.processProfileId}, ${schema.slices.filamentProfileId}))`,
     }).from(Q).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).innerJoin(schema.files, eq(schema.files.id, Q.modelFileId)).leftJoin(A, eq(A.fileId, Q.modelFileId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(schema.slices, eq(schema.slices.id, Q.sliceId)).where(eq(Q.id, o.quoteId)) : [],

@@ -13,7 +13,7 @@ import { Refused } from "../errors";
 export type FileRow = typeof schema.files.$inferSelect;
 export type Purpose = FileRow["purpose"];
 /** Who is asking: a signed-in person, an anonymous browser, or both. */
-export type Viewer = { userId: string | null; visitorId: string | null; staff?: boolean };
+export type Viewer = { userId: string | null; visitorId: string | null; staff?: boolean; /** Keys from private links this browser has followed, by order or brief code, or by the id of a price. */ orderKeys?: Record<string, string> };
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"];
 const IMAGE_LIMIT_MB = 25;

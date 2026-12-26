@@ -92,5 +92,5 @@ export async function pay(stripe: FakeStripe, checkoutId: string, o: { amount?: 
 
 /** Empties everything a test made and keeps the reference data. */
 export async function wipe() {
-  await db.execute(sql`truncate users, files, designs, jobs, emails, webhook_events, rate_limits, waitlist, checkouts, quotes, slices, design_requests, orders, funnel_events, design_sync_runs restart identity cascade`);
+  await db.execute(sql`truncate users, files, designs, jobs, emails, webhook_events, rate_limits, checkouts, quotes, slices, design_requests, orders, funnel_events, design_sync_runs restart identity cascade`);
 }

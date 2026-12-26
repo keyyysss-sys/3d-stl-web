@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
+import { uuidv7 } from "@/lib/ids";
 import { closeAccount } from "@/server/close-account";
 import { db, schema } from "@/server/db";
 import { confirmReceived } from "@/server/orders/customer";
@@ -88,8 +89,12 @@ describe("closing an account", () => {
   it("works for somebody who never had an account, and not for staff", async () => {
     const m = await maker("Coburg Prints", "coburg vic");
     await finished(visitor(), m);
+    // They also asked for a price by hand, which keeps an address and a few words of its own.
+    const [bought] = await db.select().from(schema.quotes);
+    await db.insert(schema.quotes).values({ ...bought, id: uuidv7(), status: "manual_requested", askEmail: "Sam@Example.test", askNote: "It holds my shower door" });
     expect((await closeAccount("sam@example.test", true)).did.join()).toMatch(/1 order without/);
     expect(await order()).toMatchObject({ customerName: "Closed account", email: "closed@account.invalid" });
+    expect(holding(await everything(), "shower door", "sam@example", "Sam@Example")).toEqual([]);
     const boss = await user("Alex Admin", "admin");
     expect((await closeAccount(boss.email, true)).stops.join()).toMatch(/They are staff/);
   });

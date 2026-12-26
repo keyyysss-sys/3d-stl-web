@@ -16,6 +16,7 @@ export type JobPayloads = {
   "webhook.process": { eventId: string };
   "design.sync": { sourceId: string };
   "waitlist.check": Record<string, never>;
+  "quote.ask": { quoteId: string };
   "data.tidy": Record<string, never>;
   "storage.remove": { key: string };
 };

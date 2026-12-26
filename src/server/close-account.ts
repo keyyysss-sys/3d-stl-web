@@ -38,7 +38,10 @@ export async function closeAccount(email: string, go: boolean): Promise<{ stops:
   if (go) for (const r of open) await closeRequest(r, r.code);
 
   await db.transaction(async (tx) => {
-    // Reviews find their author through the order, so they come before it.
+    // Reviews and prices find whose they are through the order, so they come before it.
+    const priced = or(me ? eq(Q.userId, me) : undefined, inArray(sql`lower(${Q.askEmail})`, [...written]), inArray(Q.id, tx.select({ id: O.quoteId }).from(O).where(theirs(O))));
+    const { rowCount: unordered } = await tx.delete(Q).where(and(priced, sql`not exists (select 1 from orders o where o.quote_id = ${Q.id})`));
+    await tx.update(Q).set({ userId: null, visitorId: newId, destLat: null, destLng: null, askEmail: null, askNote: "" }).where(priced);
     note((await tx.update(schema.reviews).set({ authorName: "A customer" }).where(inArray(schema.reviews.orderId, tx.select({ id: O.id }).from(O).where(theirs(O))))).rowCount, (n) => `Take their name off ${some(n, "review")}`);
     const blank = { userId: null, email: GONE, visitorId: newId };
     note((await tx.update(O).set({
@@ -48,7 +51,7 @@ export async function closeAccount(email: string, go: boolean): Promise<{ stops:
     await tx.update(C).set({ ...blank, name: NOBODY }).where(theirs(C));
     note((await tx.delete(R).where(and(theirs(R), sql`not exists (select 1 from projects p where p.request_id = ${R.id})`))).rowCount, (n) => `Delete ${some(n, "brief")} nobody was hired for`);
     note((await tx.update(R).set({ ...blank, name: NOBODY, accessTokenHash: newId }).where(theirs(R))).rowCount, (n) => `Keep ${some(n, "design project")} without their name or email`);
-    await tx.delete(schema.waitlist).where(inArray(sql`lower(${schema.waitlist.email})`, [...written]));
+    note(unordered, (n) => `Delete ${some(n, "price")} they never ordered`);
     note((await tx.update(schema.emails).set({ toEmail: GONE, html: "", textBody: "Removed when the account was closed." }).where(inArray(sql`lower(${schema.emails.toEmail})`, [...written]))).rowCount, (n) => `Empty ${some(n, "email")} we wrote to them`);
     // The counts stay, and one browser's steps stay together, but with the key thrown away nobody can say whose they were.
     await tx.update(schema.funnelEvents).set({ visitorId: sql`md5(${schema.funnelEvents.visitorId} || ${randomUUID()})` }).where(inArray(schema.funnelEvents.visitorId, [...browsers]));
@@ -64,8 +67,6 @@ export async function closeAccount(email: string, go: boolean): Promise<{ stops:
 }
 
 async function closeUser(tx: Conn, me: string, note: (n: number | null, say: (n: number) => string) => void) {
-  note((await tx.delete(Q).where(and(eq(Q.userId, me), sql`not exists (select 1 from orders o where o.quote_id = ${Q.id})`))).rowCount, (n) => `Delete ${some(n, "price")} they never ordered`);
-  await tx.update(Q).set({ userId: null, visitorId: newId, destLat: null, destLng: null }).where(eq(Q.userId, me));
   note((await tx.update(schema.designs).set({ status: "hidden", featuredRank: null }).where(eq(schema.designs.creatorId, me))).rowCount, (n) => `Take down ${some(n, "design")} they listed`);
 
   const [maker] = await tx.update(M).set({ status: "draft", bio: "", collectionNotes: "", addressLine1: null, lat: null, lng: null, precision: null, publicLat: null, publicLng: null }).where(eq(M.userId, me)).returning({ id: M.id });

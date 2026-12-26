@@ -10,7 +10,7 @@ import { Refused } from "@/server/errors";
 import { makerJob, type MakerJobView } from "@/server/orders/maker-view";
 import { titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
-import { Docket, Specs, Swatch } from "@/ui/bits";
+import { Docket, Said, Specs, Swatch } from "@/ui/bits";
 import { PayLine } from "@/ui/earnings";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Thread } from "@/ui/thread";
@@ -70,6 +70,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
               </details>
             )}
             {p.handPriced && <p className="mt-5 text-sm">You set the price for this one yourself, so there is no slicer project.</p>}
+            {p.said && <Said className="mt-4 max-w-xl" said={p.said} you="maker" />}
             {v.design && <p className="mt-5 text-sm text-ash">From {v.design.slug ? <Link className="link" href={`/designs/${v.design.slug}`}>our design library</Link> : "our design library"}, by {v.design.creator}. Licence: {v.design.licence}. Please do not reuse the file for anything else.</p>}
             {!v.design && <p className="mt-5 text-sm text-ash">{v.file ? "This is the customer’s own file. Use it for this job only, then delete it." : "The customer’s file closed when this job ended. If you kept a copy, please delete it."}</p>}
           </section>

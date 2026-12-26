@@ -1,9 +1,10 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, or, sql, type SQL } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
 import { Refused } from "../errors";
 import type { Viewer } from "../files/service";
+import { keyFor } from "../keys";
 import { refundOpen, refundOwed } from "../payments/split";
 import { assertMove, AT_WORK, NotAllowed, type Actor, type OrderStatus } from "./state";
 
@@ -13,8 +14,7 @@ export const O = schema.orders;
 /** Where it is going, for finding the nearest maker. */
 export const pointOf = (o: Pick<Order, "destLat" | "destLng">) => (o.destLat !== null && o.destLng !== null ? { lat: o.destLat, lng: o.destLng } : null);
 
-/** Guest links are derived, not stored, so a database leak does not open anyone's order. */
-export const orderToken = (id: string) => createHmac("sha256", env().AUTH_SECRET).update(`order:${id}`).digest("base64url").slice(0, 32);
+export const orderToken = (id: string) => keyFor("order", id);
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 export function tokenMatches(order: Pick<Order, "accessTokenHash">, token: string): boolean {
   const a = Buffer.from(order.accessTokenHash), b = Buffer.from(hashToken(token));
@@ -50,7 +50,7 @@ export async function move(tx: Conn, o: Order, to: OrderStatus, by: { actor: Act
 }
 
 /** Customers see their own orders: by account, or by the link we emailed, which sets a cookie. */
-export async function getOrderFor(viewer: Viewer & { orderKeys?: Record<string, string> }, code: string): Promise<Order> {
+export async function getOrderFor(viewer: Viewer, code: string): Promise<Order> {
   const [o] = await db.select().from(O).where(eq(O.code, code.toUpperCase()));
   const key = viewer.orderKeys?.[code.toUpperCase()];
   const allowed = o && ((viewer.userId && o.userId === viewer.userId) || (viewer.visitorId && o.visitorId === viewer.visitorId) || (key && tokenMatches(o, key)) || viewer.staff);

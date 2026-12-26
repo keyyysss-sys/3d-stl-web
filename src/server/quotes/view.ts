@@ -3,9 +3,9 @@ import { db, schema } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
 import { openToAll, whileListed } from "../files/listed";
 import type { Viewer } from "../files/service";
-import { anySize, findPrinters, materialAvailability, type Candidate } from "../matching/query";
+import { findPrinters, materialAvailability, type Candidate } from "../matching/query";
 import { hasNoUnits, UNITS, type Unit } from "../mesh/resize";
-import { destOf, getQuote, offerFrom, PROBLEMS, ratesFor, sizeOf, sliceFor, type Quote } from "./service";
+import { ableNow, destOf, getQuote, heldUntil, offerFrom, PROBLEMS, ratesFor, sizeOf, sliceFor, type Quote } from "./service";
 
 export type PrinterCard = {
   printerId: string; model: string; nickname: string; usable: [number, number, number];
@@ -30,10 +30,14 @@ export type QuoteView = {
   materials: { id: string; name: string; goodFor: string; watchOut: string; makers: number; why: string | null }[];
   colours: { name: string; hex: string }[];
   slicer: { version: string; machine: string; process: string; filament: string; layers: number } | null;
-  /** Prices makers worked out themselves, for parts the slicer could not price. */
-  hand: { id: string; maker: string; slug: string; isDemo: boolean; suburb: string; state: string; itemsCents: number; shippingCents: number; productionDays: number; note: string; chosen: boolean }[]; handAsked: number;
-  /** The email they left when asking makers, so they need not type it again to pay. */
-  askedWith: string | null;
+  /** Prices makers worked out themselves, for parts the slicer could not price. Only those that can still be had. */
+  hand: { id: string; maker: string; slug: string; isDemo: boolean; suburb: string; state: string; itemsCents: number; shippingCents: number; productionDays: number; note: string; until: string; chosen: boolean }[];
+  /** While makers are being asked: how many have it in front of them now, and how many have been asked in all. */
+  asking: { looking: number; asked: number } | null;
+  /** The maker whose price they picked, once that maker cannot do it any more. */
+  lost: string | null;
+  /** What they left when asking makers, so they need not type it again. */
+  askedWith: { email: string; note: string } | null;
   /** When nobody can post this part, or nobody nearby offers collection, whether the other way would work. */
   otherWay: { method: "ship" | "collect"; suburb: string; state: string; distanceKm: number | null } | null;
 };
@@ -65,17 +69,19 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   const gone = design[0]?.slug === null, open = need && !gone && !["ordered", "expired"].includes(q.status);
   // Once people are pricing it, the slicer has already said it cannot, so there are no other printers to compare.
   const manual = q.basis === "manual", asking = q.status === "needs_manual" || q.status === "manual_requested";
+  const able = open && hand.length ? await ableNow(q, hand.map((h) => h.printerId)) : [], current = hand.filter((h) => !h.declinedAt && able.some((c) => c.printerId === h.printerId));
+  const prices = current.filter((h) => h.answeredAt && heldUntil(h.answeredAt) > new Date());
   const wrongWay = open && asking && q.problem !== null && [PROBLEMS.noShipping, PROBLEMS.noCollection].some((p) => p === q.problem);
 
-  let mine: PrinterCard | null = null, rest: PrinterCard[] = [], colours: QuoteView["colours"] = [], deliveries: DeliveryChoice[] = [], able = new Map<string, { count: number; why: string | null }>();
+  let mine: PrinterCard | null = null, rest: PrinterCard[] = [], colours: QuoteView["colours"] = [], deliveries: DeliveryChoice[] = [], stock = new Map<string, { count: number; why: string | null }>();
   if (open) {
     const base = { need, from: dest, excludeUserId: q.userId };
     const [near, same, made] = await Promise.all([
       manual || asking ? [] : findPrinters({ ...base, method: q.delivery, limit: others + 1 }),
-      q.printerId && !asking ? findPrinters({ ...base, ...(manual && { need: anySize(q.materialId) }), printerId: q.printerId, ignoreCapacity: true, limit: 1 }) : [],
+      manual ? able.filter((c) => c.printerId === q.printerId) : q.printerId && !asking ? findPrinters({ ...base, printerId: q.printerId, ignoreCapacity: true, limit: 1 }) : [],
       materialAvailability({ size, autoOrient: q.autoOrient }, q.delivery, q.userId),
     ]);
-    able = made;
+    stock = made;
     const list = [...same, ...near.filter((c) => c.printerId !== q.printerId)].slice(0, others + 1);
     const rates = await ratesFor(list.map((c) => c.makerId));
     const priced = await Promise.all(list.map(async (c) => {
@@ -93,7 +99,6 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   }
   const other = q.delivery === "ship" ? "collect" : "ship";
   const [alt] = wrongWay ? await findPrinters({ need: need!, from: dest, excludeUserId: q.userId, method: other, limit: 1 }) : [];
-  const [left] = hand.length ? await db.select({ email: schema.waitlist.email }).from(schema.waitlist).where(eq(schema.waitlist.quoteId, q.id)).orderBy(desc(schema.waitlist.createdAt)).limit(1) : [];
   return {
     id: q.id, status: q.status, basis: q.basis, title: q.title, problem: q.problem, over: gone ? "gone" : q.expiresAt < new Date() ? "expired" : null, expiresAt: q.expiresAt.toISOString(), inBag: !!q.baggedAt, orderCode: order[0]?.code ?? null,
     quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery, shippingId: q.shippingRateId, pinned: q.printerPinned,
@@ -102,10 +107,11 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: q.designId && !(a.meshFileId && (await openToAll(a.meshFileId))) ? null : a.meshFileId, issues: a.issues.map(({ code, severity, message }) => ({ code, severity, message })), pieces: a.shells ?? 1, unit: q.designId || q.projectId || !hasNoUnits(a.format) || /\.(3mf|step|stp)$/i.test(file.source ?? "") ? null : ((Object.keys(UNITS) as Unit[]).find((u) => Math.abs(UNITS[u] - (file.scale ?? 1)) < 1e-6) ?? null) } : null,
     origin: design[0] ? { kind: "design", ...design[0] } : project[0] ? { kind: "project", code: project[0].code } : { kind: "upload" },
     printer: mine, others: rest, deliveries, colours,
-    materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: able.get(m.id)?.count ?? 0, why: able.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
-    slicer, handAsked: hand.filter((h) => !h.declinedAt).length,
-    hand: hand.filter((h) => h.answeredAt && !h.declinedAt).map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
-    askedWith: left?.email ?? null,
+    materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: stock.get(m.id)?.count ?? 0, why: stock.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
+    slicer, asking: q.status === "manual_requested" ? { looking: current.filter((h) => !h.answeredAt).length, asked: hand.length } : null,
+    hand: prices.map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note, until: heldUntil(h.answeredAt!).toISOString() })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
+    lost: manual && open && !mine ? (hand.find((h) => h.printerId === q.printerId)?.maker ?? "This maker") : null,
+    askedWith: q.askEmail ? { email: q.askEmail, note: q.askNote } : null,
     otherWay: alt ? { method: other, suburb: alt.suburb, state: alt.state, distanceKm: alt.distanceKm } : null,
   };
 }

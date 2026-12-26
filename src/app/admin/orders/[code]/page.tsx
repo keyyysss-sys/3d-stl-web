@@ -8,7 +8,7 @@ import { count, date, day, duration, grams, km, money, size, when } from "@/lib/
 import { staffOrder, type StaffOrder } from "@/server/admin/desk";
 import { requireStaff } from "@/server/auth/viewer";
 import { titles } from "@/server/orders/parcel";
-import { Docket, Notice, Prose, Specs, Status, type Tone } from "@/ui/bits";
+import { Docket, Notice, Prose, Said, Specs, Status, type Tone } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { DETAIL, plain, STRENGTH } from "@/ui/words";
 import { Act } from "../../act";
@@ -171,6 +171,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
                 ["File", <a key="f" href={`/api/files/${part.fileId}`} className="link break-all">{part.filename}</a>], ...(part.x ? [["Size", size(part.x, part.y!, part.z!)] as [string, string]] : []), ["Copies", String(part.quantity)], ["Material", `${plain(part.material)}${part.colour ? `, ${part.colour.toLowerCase()}` : ""}`], ["Detail", DETAIL[part.quality]], ["Strength", STRENGTH[part.strength]], ["Supports", part.supports ? "Where needed" : "None"],
                 ...(part.basis === "manual" ? [["Priced by", "The maker, by hand"] as [string, string]] : part.seconds ? [["One copy", `${duration(part.seconds)}, ${grams(part.grams ?? 0)}, ${part.layers} layers`] as [string, string], ["Priced with", <span key="p">OrcaSlicer {part.slicer}<span className="block text-xs text-ash">{part.profiles?.join(", ")}</span></span>] as [string, React.ReactNode]] : []),
               ]} />
+              {part.basis === "manual" && <Said className="mt-4" said={{ customer: part.askNote, maker: part.makerNote ?? "" }} you="staff" />}
             </section>
           )}
         </aside>

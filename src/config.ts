@@ -18,6 +18,10 @@ export const POLICY = {
   designReviewDays: 7,
   /** How many makers we ask before putting an order on the waiting list. */
   maxOffers: 6,
+  /** Parts the slicer cannot price: how many makers look at one at a time, how many in all, and the hours each has before we ask the next as well. */
+  asksAtOnce: 3,
+  maxAsks: 9,
+  askHours: 24,
   /** Basket payments left open this long are closed. */
   checkoutMinutes: 60,
   /** Uploads, prices and unfinished payments nobody came back to are deleted after this. */

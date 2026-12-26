@@ -12,7 +12,7 @@ import { Refused } from "@/server/errors";
 import { titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { orderView, printSteps, type OrderView } from "@/server/orders/view";
-import { DemoTag, Docket, Notice, Specs } from "@/ui/bits";
+import { DemoTag, Docket, Notice, Said, Specs } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { LinkNeeded } from "@/ui/link-needed";
 import { RefundLines } from "@/ui/refund-lines";
@@ -81,6 +81,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
             ...(v.printer ? [["Printer", v.printer] as [string, ReactNode]] : []),
             ...(v.price.printSeconds ? [["Print time", duration(v.price.printSeconds)] as [string, ReactNode], ["Plastic", grams(v.price.grams)] as [string, ReactNode]] : []),
           ]} />}
+          {v.said && <Said className="mt-5" said={v.said} you="customer" />}
           <div className="mt-8"><Docket totalLabel={o.placedAt ? "Paid" : o.status === "awaiting_payment" ? "To pay" : "Not paid"} lines={[{ label: "Printing", cents: v.price.itemsCents }, { label: o.delivery === "collect" ? "Collection" : "Delivery", cents: v.price.shippingCents, note: v.price.shippingLabel, zero: o.delivery === "ship" ? "Included" : undefined }]} totalCents={o.totalCents} foot={v.price.gstIncludedCents ? `Includes ${money(v.price.gstIncludedCents)} GST` : undefined} /></div>
           <RefundLines refunds={v.refunds} />
           {o.shipTo && <address className="mt-8 text-sm not-italic"><b>Posting to</b><br />{o.shipTo.name}<br />{o.shipTo.line1}{o.shipTo.line2 && <>, {o.shipTo.line2}</>}<br />{o.shipTo.suburb} {o.shipTo.state} {o.shipTo.postcode}</address>}

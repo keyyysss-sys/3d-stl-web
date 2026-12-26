@@ -825,6 +825,9 @@ export const quotes = pgTable(
     price: jsonb("price").$type<PriceBreakdown>(),
     timing: jsonb("timing").$type<Timing>(),
     problem: text("problem"),
+    /** For a price worked out by hand: where to send it, and what the customer said about the part. */
+    askEmail: text("ask_email"),
+    askNote: text("ask_note").notNull().default(""),
     /** Set while the quote is in the customer's bag. Kept in the database so a bag survives closing the browser and signing in. */
     baggedAt: at("bagged_at"),
     expiresAt: at("expires_at").notNull(),
@@ -882,6 +885,7 @@ export const manualQuotes = pgTable(
     itemsCents: cents("items_cents"),
     shippingCents: cents("shipping_cents"),
     productionDays: smallint("production_days"),
+    /** What the maker said with their price. */
     note: text("note").notNull().default(""),
     declinedAt: at("declined_at"),
     answeredAt: at("answered_at"),
@@ -891,29 +895,6 @@ export const manualQuotes = pgTable(
     uniqueIndex("manual_quotes_uq").on(t.quoteId, t.printerId),
     index("manual_quotes_printer_idx").on(t.printerId),
     check("manual_quotes_ck", sql`${t.itemsCents} is null or (${t.itemsCents} > 0 and ${t.shippingCents} >= 0 and ${t.productionDays} > 0)`),
-  ],
-);
-
-/** People who wanted a print we could not place. */
-export const waitlist = pgTable(
-  "waitlist",
-  {
-    id: id(),
-    email: text("email").notNull(),
-    quoteId: uuid("quote_id").references(() => quotes.id, { onDelete: "set null" }),
-    orderId: uuid("order_id").references((): AnyPgColumn => orders.id, { onDelete: "cascade" }),
-    suburb: text("suburb"),
-    state: auState("state"),
-    lat: doublePrecision("lat"),
-    lng: doublePrecision("lng"),
-    materialId: text("material_id").references(() => materials.id, { onDelete: "set null" }),
-    notifiedAt: at("notified_at"),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index("waitlist_quote_idx").on(t.quoteId),
-    index("waitlist_order_idx").on(t.orderId),
-    index("waitlist_open_idx").on(t.createdAt).where(sql`${t.notifiedAt} is null`),
   ],
 );
 

@@ -11,7 +11,7 @@ export type EmailKind =
   | "order-printing" | "order-dispatched" | "order-ready" | "order-delivered" | "order-cancelled" | "maker-order-withdrawn"
   | "refund-requested" | "refund-decided" | "refund-paid" | "provider-refunded" | "review-invite" | "payout-sent" | "payout-blocked" | "payout-failed"
   | "request-received" | "designer-invited" | "quote-received" | "quote-accepted" | "design-delivered" | "design-changes" | "design-approved" | "design-handed-back"
-  | "school-email" | "manual-quote-asked" | "manual-quote-answered" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder"
+  | "school-email" | "manual-quote-asked" | "manual-quote-answered" | "manual-quote-none" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder"
   | "refund-bounced" | "staff-dispute" | "staff-refund" | "staff-payment" | "staff-balance";
 
 /** Emails whose link is as good as a password. */

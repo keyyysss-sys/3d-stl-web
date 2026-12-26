@@ -23,7 +23,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const ready = parcels.flatMap((p) => p.prints);
-  const waiting = stuck.some((i) => ["analysing", "slicing"].includes(i.status));
+  const waiting = stuck.some((i) => ["analysing", "slicing"].includes(i.status)), fixable = stuck.filter((i) => i.over !== "gone");
   useEffect(() => {
     if (!waiting) return;
     const t = setTimeout(() => router.refresh(), 1500);
@@ -50,6 +50,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
           <h2 className="text-lg"><Link href={`/quote/${i.id}`} className="hover:underline">{i.title}</Link></h2>
           <p className="mt-1 text-sm">{plain(i.materials.find((m) => m.id === i.materialId)?.name ?? "")}{i.colour && `, ${i.colour.toLowerCase()}`}</p>
           {!gone && i.status !== "priced" && <p className="mt-1 text-sm font-bold">{["analysing", "slicing"].includes(i.status) ? "Working out the price" : "Needs your attention before you can order it"}</p>}
+          {i.lost && !i.over && <p className="mt-1 text-sm font-bold">{i.lost} is not taking orders right now. Open it to choose again.</p>}
           {i.over && <p className="mt-1 text-sm font-bold">{gone ? "This design is no longer listed, so it cannot be ordered." : "This price has expired. Open it to get a new one."}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
             {!gone && <><label className="flex items-center gap-2">Quantity
@@ -59,7 +60,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
             <button type="button" className="link" disabled={!!busy} onClick={() => act(i.id, () => toggleBag(i.id, false))}>Remove<span className="sr-only"> {i.title}</span></button>
           </div>
         </div>
-        <div className="figures col-start-2 mt-2 sm:col-start-3 sm:mt-0 sm:text-right">{i.price && !i.over && <b className="text-lg">{money(i.price.itemsCents)}</b>}</div>
+        <div className="figures col-start-2 mt-2 sm:col-start-3 sm:mt-0 sm:text-right">{i.price && !i.over && !i.lost && <b className="text-lg">{money(i.price.itemsCents)}</b>}</div>
       </li>
     );
   };
@@ -84,9 +85,15 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
         </div>
         <div className="sign sign-flush self-start px-5 py-6 sm:px-6 lg:sticky lg:top-5">
           {error && <Notice tone="problem" className="mb-4">{error}</Notice>}
-          <Docket lines={[{ label: count(ready.length, "print"), cents: items }, { label: "Delivery", cents: post, note: ready.length > 1 && posted.length ? count(posted.length, "parcel") : undefined }]} totalCents={items + post} />
+          {ready.length > 0 ? <Docket lines={[{ label: count(ready.length, "print"), cents: items, note: stuck.length && !waiting ? `${count(stuck.length, "print")} not included` : undefined }, { label: "Delivery", cents: post, note: ready.length > 1 && posted.length ? count(posted.length, "parcel") : undefined }]} totalCents={items + post} />
+            : waiting ? <><h2 className="text-xl">Working out the price</h2><p className="mt-2 text-sm text-ash">This usually takes a few seconds.</p></>
+            : <>
+              <h2 className="text-xl">Nothing to pay for yet</h2>
+              <p className="mt-2 mb-5 text-sm text-ash">{fixable.length ? `${fixable.length === 1 ? "One print needs" : `${fixable.length} prints need`} a choice from you first. Open ${fixable.length === 1 ? "it" : "each one"} to see what to do.` : stuck.length === 1 ? "That design is not listed any more. You can remove it." : "Those designs are not listed any more. You can remove them."}</p>
+              {fixable.length ? <Link className="btn btn-go w-full" href={`/quote/${fixable[0].id}`}>Open {fixable[0].title}</Link> : <Link className="btn btn-go w-full" href="/designs">Explore designs</Link>}
+            </>}
           {spread && <Notice className="mt-4">Your prints were priced for different suburbs. Paying posts them all to the address below, so check it first.</Notice>}
-          {mode === "off" ? <Notice className="mt-5" title="Payments are not connected yet">This site cannot take orders until its card payments are set up. Your bag is saved.</Notice> : ready.length > 0 && !waiting && (
+          {!ready.length ? null : mode === "off" ? <Notice className="mt-5" title="Payments are not connected yet">This site cannot take orders until its card payments are set up. Your bag is saved.</Notice> : !waiting && (
             <Form action={pay} quiet onError={() => router.refresh()} className="mt-6 grid gap-4">
               {payFor.map((id) => <input key={id} type="hidden" name="quoteIds" value={id} />)}
               <input type="hidden" name="agreed" value={items + post} /><input type="hidden" name="ships" value={posted.length ? "1" : "0"} />

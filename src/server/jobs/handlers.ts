@@ -7,6 +7,7 @@ import { checkWaitlist, expireOffer, offerOrder } from "../orders/assign";
 import { watchBalance } from "../payments/balance";
 import { autoComplete, refundStopped, runRefund, runTransfer } from "../payments/service";
 import { processStripeEvent } from "../payments/webhooks";
+import { checkAsking, keepAsking } from "../quotes/manual";
 import { refreshWaitingQuotes } from "../quotes/service";
 import { forgetUnused } from "../retention";
 import { giveUpOnSlice, runSlice } from "../slicing/service";
@@ -54,7 +55,8 @@ export const HANDLERS: { [K in JobKind]: Handler<K> } = {
   "payment.balance": { run: () => watchBalance() },
   "webhook.process": { run: ({ eventId }) => processStripeEvent(eventId) },
   "design.sync": { run: ({ sourceId }) => syncSource(sourceId) },
-  "waitlist.check": { run: () => checkWaitlist() },
+  "waitlist.check": { run: async () => { await checkWaitlist(); await checkAsking(); } },
+  "quote.ask": { run: ({ quoteId }) => keepAsking(quoteId) },
   "data.tidy": { run: () => forgetUnused() },
   "storage.remove": { run: ({ key }) => storage().remove(key) },
 };

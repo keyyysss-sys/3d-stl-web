@@ -10,6 +10,7 @@ import type { Viewer } from "../files/service";
 import { suburbPoint } from "../geo";
 import { payments, type Line } from "../payments/driver";
 import { intoParcels } from "../quotes/parcels";
+import { mustBeAble } from "../quotes/manual";
 import { getQuote, mustBeListed, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
 import { hashToken, move, O, orderToken, site, type Order } from "./core";
@@ -93,6 +94,7 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
     await mustBeListed(q);
     if (q.expiresAt < new Date()) throw new Refused(`The price for ${q.title} has expired. Open it to get a new one.`, 409);
     if (q.basis === "manual") {
+      await mustBeAble(q, q.printerId!);
       // The maker worked out the postage for one suburb, so the price is only good there.
       if (q.delivery === "ship" && (q.destPostcode !== i.shipTo!.postcode || q.destState !== i.shipTo!.state)) throw new Refused(`${q.title} was priced for posting to ${q.destSuburb} ${q.destState} ${q.destPostcode}. Use an address there, or change the suburb on its price page to ask for a new price.`, 409);
       quotes.push(q);

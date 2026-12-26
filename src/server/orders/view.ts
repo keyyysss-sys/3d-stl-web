@@ -4,6 +4,7 @@ import { ALIKE, apart } from "../../lib/colour";
 import { db, schema } from "../db";
 import { openToAll, whileListed } from "../files/listed";
 import type { Viewer } from "../files/service";
+import { saidAbout } from "../quotes/manual";
 import { forCustomer } from "../quotes/view";
 import { getOrderFor, liveAssignment, O, refundsOf, type Order } from "./core";
 import { comesBack, jobOf } from "./parcel";
@@ -37,7 +38,7 @@ export async function orderView(viewer: Reader, code: string) {
   const going = o.delivery === "collect" && ["accepted", "printing", "ready"].includes(o.status) && maker;
   const openRefund = refunds.some((r) => ["requested", "approved", "processing"].includes(r.status)), owed = refunds.some((r) => r.owed), stuck = await whyStuck(db, o);
   return {
-    /** Why nobody is making it. */ stuck, /** One maker worked out the price, so nobody else can take it. */ byHand: q?.q.basis === "manual",
+    /** Why nobody is making it. */ stuck, /** One maker worked out the price, so nobody else can take it. */ byHand: q?.q.basis === "manual", said: q ? await saidAbout(q.q) : null,
     order: { id: o.id, code: o.code, kind: o.kind, status: o.status, title: o.title, totalCents: o.totalCents, delivery: o.delivery, shipTo: o.shipTo, dispatchBy: o.dispatchBy, arriveFrom: o.arriveFrom, arriveTo: o.arriveTo, carrier: o.carrier, trackingNumber: o.trackingNumber, trackingUrl: o.trackingUrl, placedAt: o.placedAt, dispatchedAt: o.dispatchedAt, deliveredAt: o.deliveredAt, completedAt: o.completedAt, email: o.email, hasAccount: !!o.userId },
     price: forCustomer(o.price), requestCode: request?.code ?? null,
     /** Other prints that travel, or travelled, in the same parcel. */

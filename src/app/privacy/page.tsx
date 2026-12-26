@@ -38,6 +38,7 @@ async function Policy() {
     { id: "collect", title: "What we collect, and why", body: <Rows rows={[
       ["When you make an account", "Your name, your email and a password. The password is stored scrambled, so nobody here can read it."],
       ["When you order", "Your name, email and delivery address. We need them to make your part, send it and tell you how it is going. If you tick a box at the payment step, we also send one reminder when you do not finish. Every reminder has a link that stops them."],
+      ["When you ask makers for a price", "The email to send it to, and what you tell them about the part."],
       ["When you look for somebody near you", "Your suburb. If you press “Use my location”, your browser sends us a position rounded to about a kilometre, and we keep only the suburb it falls in."],
       ["When you upload or write something", "Your 3D files and photos, and what you put in briefs, messages, reviews and problem reports."],
       ["When you work with us", "Makers give us a street address, their printers and their prices. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. Those who are studying can add their course, their school and a school email, which we use to check it and to ask again once a year. An ABN is optional."],
@@ -60,7 +61,7 @@ async function Policy() {
         ["Which maker is offered a job", "The nearest one whose printer, plastic, delivery options and queue suit it. The program uses the maker’s location, printers, stock, working days and open jobs, and the customer’s location. It does not look at reviews, or at who anybody is."],
         ["Which designer is listed first", "Students whose school email we have confirmed. After that, whoever can start soonest, then whoever has the best reviews. When you choose who sees a brief, people who do that kind of work come before everybody else."],
         ["What a print costs", "Worked out from the model, the settings you pick and the maker’s own rates. The only thing about you that changes it is where it is going."],
-        ["When a job moves on", `If a maker does not answer within ${count(e.MAKER_RESPONSE_HOURS, "hour")}, it goes to somebody else.`],
+        ["When a job moves on", `If a maker does not answer within ${count(e.MAKER_RESPONSE_HOURS, "hour")}, it goes to somebody else. For a price worked out by hand, we ask another maker as well after ${count(POLICY.askHours, "hour")}.`],
         ["When an order is finished", `If nobody reports a problem, it finishes ${count(POLICY.daysToCheck, "day")} after it arrives, or ${count(POLICY.daysPastArrival, "day")} after it was due if nobody tells us it came. Then the maker is paid. A design counts as approved ${count(POLICY.designReviewDays, "day")} after it is sent.`],
       ]} />
       <p>People, not programs, decide who can sell here, whose account is suspended, what happens to a problem you report, and which reviews and designs come down.</p>
@@ -71,7 +72,7 @@ async function Policy() {
         <li>One keeps you signed in, for up to 30 days.</li>
         <li>One gives your browser a random number, so your uploads, prices and bag are still there if you have no account. It lasts a year.</li>
         <li>One remembers your suburb for a year.</li>
-        <li>One lets this browser open an order from the private link in an email. It lasts six months.</li>
+        <li>One lets this browser open an order, a brief or a price from the private link in an email. It lasts six months.</li>
       </ul>
       {e.PAYMENTS === "stripe" && <p>You pay on Stripe’s own page, which sets its own cookies.</p>}
     </> },

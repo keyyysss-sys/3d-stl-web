@@ -6,22 +6,29 @@ import { clientIp } from "./auth/viewer";
 import { db, schema } from "./db";
 import { limit } from "./limits";
 import { orderToken, tokenMatches } from "./orders/core";
+import { linkedQuotes } from "./quotes/service";
 
-/**
- * Opens an order or a brief from the private link in an email. The key moves into a cookie, so it does not
- * stay in the address bar to be shared by accident.
- */
+/** Goes on to the page with these keys in a cookie, so they do not stay in the address bar to be shared by accident. */
+function letIn(req: Request, to: string, keys: [string, string][]): NextResponse {
+  const res = new NextResponse(null, { status: 303, headers: { location: `${to}${new URL(req.url).search}`, "referrer-policy": "no-referrer", "cache-control": "no-store" } });
+  const raw = /(?:^|;\s*)fettle_orders=([^;]*)/.exec(req.headers.get("cookie") ?? "")?.[1];
+  if (keys.length) res.cookies.set(KEYS_COOKIE, keys.reduce<string | undefined>((all, [what, key]) => addKey(all, what, key), raw && decodeURIComponent(raw))!, cookieOptions(180));
+  return res;
+}
+
+/** Opens an order or a brief from the private link in an email. */
 export async function openLink(req: Request, table: "orders" | "designRequests", code: string, token: string): Promise<NextResponse> {
   await limit(`link:${await clientIp()}`, 60, 600);
   const T = schema[table], to = `/${table === "orders" ? "orders" : "requests"}/${encodeURIComponent(code)}`;
   const [row] = await db.select({ id: T.id, code: T.code, accessTokenHash: T.accessTokenHash }).from(T).where(eq(T.code, code.toUpperCase()));
-  const res = new NextResponse(null, { status: 303, headers: { location: `${to}${new URL(req.url).search}`, "referrer-policy": "no-referrer", "cache-control": "no-store" } });
-  if (row && tokenMatches(row, token)) {
-    // One email covers everything in a parcel, so its link opens all of it.
-    const O = schema.orders, rest = table === "orders" ? await db.select({ id: O.id, code: O.code }).from(O).where(and(ne(O.id, row.id), sql`${O.parcelId} = (select x.parcel_id from orders x where x.id = ${row.id})`)) : [];
-    const raw = /(?:^|;\s*)fettle_orders=([^;]*)/.exec(req.headers.get("cookie") ?? "")?.[1];
-    const keys = [...rest.map((o) => [o.code, orderToken(o.id)]), [row.code, token]].reduce<string | undefined>((all, [c, t]) => addKey(all, c, t), raw && decodeURIComponent(raw));
-    res.cookies.set(KEYS_COOKIE, keys!, cookieOptions(180));
-  }
-  return res;
+  if (!row || !tokenMatches(row, token)) return letIn(req, to, []);
+  // One email covers everything in a parcel, so its link opens all of it.
+  const O = schema.orders, rest = table === "orders" ? await db.select({ id: O.id, code: O.code }).from(O).where(and(ne(O.id, row.id), sql`${O.parcelId} = (select x.parcel_id from orders x where x.id = ${row.id})`)) : [];
+  return letIn(req, to, [...rest.map((o): [string, string] => [o.code, orderToken(o.id)]), [row.code, token]]);
+}
+
+/** Opens a price the same way. */
+export async function openPrice(req: Request, id: string, key: string): Promise<NextResponse> {
+  await limit(`link:${await clientIp()}`, 60, 600);
+  return letIn(req, `/quote/${encodeURIComponent(id)}`, linkedQuotes({ userId: null, visitorId: null, orderKeys: { [id]: key } }).map((x) => [x, key]));
 }

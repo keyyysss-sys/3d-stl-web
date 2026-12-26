@@ -107,10 +107,9 @@ export async function askMakers(_: State, form: FormData): Promise<State> {
     const i = read(form, { quoteId: f.id(), email: f.email(), note: f.maybe(1000) });
     const v = await getViewer();
     await limit(`ask:${v.visitorId}`, 10, 86_400);
-    const asked = await requestManualQuote(v, i.quoteId, { email: i.email, note: i.note ?? "" });
+    await requestManualQuote(v, i.quoteId, { email: i.email, note: i.note ?? "" });
     await track(v.visitorId, "quote_manual", journeyOf(await getQuote(v, i.quoteId)), i.quoteId);
     refresh();
-    return asked ? `We asked ${asked} ${asked === 1 ? "maker" : "makers"} to look at it. Their prices will appear on this page, and we will email you.` : "No maker can take this on right now. We will email you when somebody can.";
   });
 }
 

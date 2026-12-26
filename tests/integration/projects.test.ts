@@ -381,7 +381,7 @@ describe("parts the slicer cannot price", () => {
     await chooseManualQuote(v, id, mq.id);
     // A person priced it, so there is nothing to compare with other printers, and the slicer is never asked about a part it cannot read.
     let view = await quoteView(v, id);
-    expect(view).toMatchObject({ status: "priced", basis: "manual", colour: "Black", others: [], askedWith: "sam@example.test", price: { totalCents: 27500 } });
+    expect(view).toMatchObject({ status: "priced", basis: "manual", colour: "Black", others: [], askedWith: { email: "sam@example.test" }, price: { totalCents: 27500 } });
     expect(view.hand.map((h) => [h.maker, h.chosen]).sort()).toEqual([["Coburg Prints", true], ["Preston Prints", false]]);
     expect(await db.select().from(schema.slices)).toHaveLength(0);
     // The plastic is already on their shelf, so white costs the same as black. Pink they do not have.
@@ -396,7 +396,7 @@ describe("parts the slicer cannot price", () => {
     expect(await orders()).toHaveLength(1);
     // Going back to the other prices keeps both answers.
     const again = await quoteView(v, (await updateQuote(v, id, { printerId: null })).id);
-    expect(again).toMatchObject({ status: "needs_manual", printer: null, others: [] });
+    expect(again).toMatchObject({ status: "manual_requested", printer: null, others: [] });
     expect(again.hand).toHaveLength(2);
   });
 
@@ -412,12 +412,4 @@ describe("parts the slicer cannot price", () => {
     expect(await quoteView(v, id)).toMatchObject({ status: "priced", delivery: "collect", otherWay: null, price: { shippingCents: 0 } });
   });
 
-  it("goes on a waiting list when there is no maker to ask", async () => {
-    const v = visitor();
-    const f = await upload(v, huge, "table top.stl");
-    const id = await createQuote(v, { fileId: f.id }, await place("brunswick vic"));
-    await drain();
-    expect(await requestManualQuote(v, id, { email: "sam@example.test", note: "" })).toBe(0);
-    expect(await db.select().from(schema.waitlist)).toHaveLength(1);
-  });
 });
