@@ -10,6 +10,8 @@
   --color-line: #cfd2d5;
   --color-road: #eff0f1;
   --color-bed: #d5d7d9;
+  /* The cutting mat everything is laid out on. People pick their own colour: see src/lib/mats.ts. */
+  --color-mat: #0f5c47;
   /* Reserved for the one thing to do next. */
   --color-go: #ffc800;
   --color-go-dark: #eab400;
@@ -123,6 +125,39 @@
 /* On a white page the plate's own white edge is invisible, so the line is pulled out to meet the column. */
 @utility sign-flush {
   margin-inline: -5px;
+}
+/*
+ * A cutting mat, like the one on most hobbyists' desks. Lines are one centimetre apart, heavier every five, numbered along
+ * the top and the left. `--cm` is the scale: anything laid on the mat is sized with it, so sizes can be read off the grid.
+ */
+@utility mat {
+  --cm: 1.5rem;
+  --edge: calc(var(--cm) * 0.7);
+  --line: rgb(223 233 168 / 0.17);
+  --line-5: rgb(223 233 168 / 0.42);
+  position: relative;
+  isolation: isolate;
+  color: var(--color-paper);
+  background-color: var(--mat, var(--color-mat));
+  &::before {
+    content: ""; position: absolute; z-index: -1; inset: var(--edge) 0 0 var(--edge);
+    border: 1px solid var(--line-5); border-width: 1px 0 0 1px;
+    background:
+      repeating-linear-gradient(90deg, transparent 0 calc(var(--cm) * 5 - 1px), var(--line-5) calc(var(--cm) * 5 - 1px) calc(var(--cm) * 5)),
+      repeating-linear-gradient(transparent 0 calc(var(--cm) * 5 - 1px), var(--line-5) calc(var(--cm) * 5 - 1px) calc(var(--cm) * 5)),
+      repeating-linear-gradient(90deg, transparent 0 calc(var(--cm) - 1px), var(--line) calc(var(--cm) - 1px) var(--cm)),
+      repeating-linear-gradient(transparent 0 calc(var(--cm) - 1px), var(--line) calc(var(--cm) - 1px) var(--cm));
+  }
+  &::after {
+    content: ""; position: absolute; z-index: -1; inset: 0; opacity: 0.75;
+    background:
+      url("/img/mat-across.svg") var(--edge) 0 / calc(var(--cm) * 120) var(--edge) no-repeat,
+      url("/img/mat-down.svg") 0 var(--edge) / var(--edge) calc(var(--cm) * 120) no-repeat;
+  }
+}
+/* Something lying on the mat. The light comes from the top left, as it does in the pictures of real parts. */
+@utility lying {
+  box-shadow: 1px 2px 3px rgb(0 0 0 / 0.3), 5px 7px 12px rgb(0 0 0 / 0.22);
 }
 @utility link {
   text-decoration-line: underline;
