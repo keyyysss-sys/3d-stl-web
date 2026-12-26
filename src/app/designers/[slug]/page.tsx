@@ -9,7 +9,7 @@ import { count, date, moneyShort } from "@/lib/format";
 import { getViewer } from "@/server/auth/viewer";
 import { designer } from "@/server/public";
 import { isSaved } from "@/server/saved";
-import { DemoTag, Notice, Prose, Rating, Specs } from "@/ui/bits";
+import { DemoTag, Notice, Prose, Rating, Specs, Studies } from "@/ui/bits";
 import { ReportForm } from "@/ui/report-form";
 import { SaveButton } from "@/ui/save-button";
 import { AVAILABLE } from "@/ui/words";
@@ -32,7 +32,8 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
   if (!d) notFound();
   const saved = await isSaved((await getViewer()).userId, { kind: "designer", id: d.id });
   const seen = d.portfolio.filter((w) => w.imagePath || w.imageFileId), linked = d.portfolio.filter((w) => !w.imagePath && !w.imageFileId);
-  const ask = `/brief?ask=${d.id}`;
+  // With three or more, the second and third stack beside the first.
+  const beside = seen.length > 2, ask = `/brief?ask=${d.id}`;
   return (
     <div className="wrap pb-24">
       <header className="grid items-end gap-x-14 gap-y-6 pt-10 pb-9 md:pt-14 lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -40,6 +41,7 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
           <p className="text-lg"><Link href="/designers" className="link">All designers</Link></p>
           <h1 className="mt-3 text-4xl break-words">{d.displayName}</h1>
           <p className="mt-4 max-w-2xl font-text text-2xl leading-snug">{d.headline}</p>
+          {d.student && <p className="mt-4"><Studies s={d.student} /></p>}
         </div>
         <div>
           <p className="mb-3">{AVAILABLE[d.availability]}. {d.suburb}, {d.state}. {d.isDemo && <DemoTag />}</p>
@@ -52,8 +54,8 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
         <section aria-label="Work">
           <ul className="grid gap-x-4 gap-y-9 sm:grid-cols-2 md:gap-x-6 lg:grid-cols-6">
             {seen.map((w, i) => (
-              <li key={w.id} className={cx(i === 0 ? "sm:col-span-2 lg:col-span-4" : "lg:col-span-2")}>
-                <div className={cx("relative overflow-hidden rounded-picture bg-bed", i === 0 ? "aspect-[3/2] lg:aspect-[16/11]" : "aspect-[4/3]")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt={w.title} fill priority={i === 0} sizes={i ? "(min-width: 66rem) 30vw, 50vw" : "(min-width: 66rem) 62vw, 100vw"} className="object-cover" /></div>
+              <li key={w.id} className={cx(i === 0 ? "sm:col-span-2 lg:col-span-4" : "lg:col-span-2", i === 0 && beside && "lg:row-span-2 lg:flex lg:flex-col")}>
+                <div className={cx("relative overflow-hidden rounded-picture bg-bed", i > 0 ? "aspect-[4/3]" : beside ? "aspect-[3/2] lg:aspect-auto lg:flex-1" : "aspect-[3/2] lg:aspect-[16/11]")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt={w.title} fill priority={i === 0} sizes={i ? "(min-width: 66rem) 30vw, 50vw" : "(min-width: 66rem) 62vw, 100vw"} className="object-cover" /></div>
                 <h2 className="mt-3 text-base">{w.externalUrl ? <a className="hover:underline" href={w.externalUrl} rel="nofollow noreferrer ugc">{w.title}</a> : w.title}</h2>
                 {w.description && <p className="mt-0.5 max-w-prose text-sm text-ash">{w.description}</p>}
               </li>
@@ -87,6 +89,7 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
         <aside className="lg:border-l lg:border-line lg:pl-10">
           <Specs rows={[
             ...(d.company ? [["Company", d.company] as [string, string]] : []), ["Works on", d.specs.map((s) => s.name).join(", ")],
+            ...(d.student ? [["School email", `Confirmed at ${d.student.domain}`] as [string, string]] : []),
             ["Uses", d.software.join(", ") || "Not listed"], ...(d.yearsExperience ? [["Experience", count(d.yearsExperience, "year")] as [string, string]] : []),
             ["Smallest project", moneyShort(d.minimumProjectCents)], ...(d.hourlyRateCents ? [["Hourly rate", moneyShort(d.hourlyRateCents)] as [string, string]] : []),
             ...(d.finished ? [["Finished here", count(d.finished, "project")] as [string, string]] : []), ["Rating", <Rating key="r" sum={d.ratingSum} count={d.ratingCount} />],

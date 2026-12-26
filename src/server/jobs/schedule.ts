@@ -5,6 +5,7 @@ import { findForgotten } from "../orders/assign";
 import { closeCheckout } from "../orders/checkout";
 import { remindUnfinished } from "../orders/unfinished";
 import { paymentMode } from "../payments/driver";
+import { askStudentsAgain } from "../people/students";
 import { enqueue, releaseStale } from "./queue";
 
 /** Housekeeping that runs every minute. Each step is safe to run twice or on several workers. */
@@ -29,6 +30,9 @@ export async function tick(now = new Date()): Promise<void> {
 
   // New listings and newly approved printers need slicing before they can show a price.
   if (now.getMinutes() % 5 === 0) await sliceAhead();
+
+  // Somebody who studied last year may have finished since.
+  if (now.getMinutes() === 11) await askStudentsAgain(now);
 
   // One reminder about an order somebody did not finish, if they asked for it.
   await remindUnfinished(now);

@@ -581,13 +581,18 @@ export const designers = pgTable(
     state: auState("state").notNull(),
     postcode: text("postcode").notNull(),
     links: jsonb("links").$type<{ label: string; url: string }[]>().notNull().default([]),
+    /** All four are empty unless they say they are studying. See people/students.ts. The address is private. */
+    course: text("course"),
+    school: text("school"),
+    schoolEmail: text("school_email"),
+    schoolConfirmedAt: at("school_confirmed_at"),
     ratingSum: integer("rating_sum").notNull().default(0),
     ratingCount: integer("rating_count").notNull().default(0),
     isDemo: boolean("is_demo").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("designers_status_idx").on(t.status)],
+  (t) => [index("designers_status_idx").on(t.status), uniqueIndex("designers_school_email").on(t.schoolEmail).where(sql`${t.schoolConfirmedAt} is not null`)],
 );
 
 export const designerSpecialisations = pgTable(

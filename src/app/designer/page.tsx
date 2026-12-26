@@ -4,10 +4,12 @@ import { Suspense, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { count, day, money, moneyShort, when } from "@/lib/format";
 import { requireUser } from "@/server/auth/viewer";
+import { studentOf } from "@/server/people/students";
 import { designerWork, studioSetup, type AskedBrief, type DesignJob } from "@/server/requests/designer-view";
 import { designerForUser } from "@/server/requests/service";
 import { Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
+import { SchoolNote } from "@/ui/school-note";
 import { Suspended } from "@/ui/suspended";
 import { KIND, URGENCY } from "@/ui/words";
 
@@ -28,6 +30,7 @@ async function Work() {
         {d.status === "draft" && <Notice title="You are not live yet">Finish your profile and send it to us for checking. <Link href="/offer-design/start" className="link font-bold">Carry on setting up</Link></Notice>}
         {d.status === "pending_review" && <Notice title="We are checking your profile">We look at every new designer by hand. Briefs will show up here once you are live.</Notice>}
         {d.status === "suspended" && <Suspended userId={userId} kind="designer" />}
+        {d.status !== "draft" && <SchoolNote study={d.schoolEmail ? { email: d.schoolEmail, confirmed: !!studentOf(d) } : null} />}
         {d.status !== "draft" && !setup.payouts && <Notice title="Add your bank details">You can take work now, but we cannot pay you until this is done. <Link href="/designer/payouts" className="link font-bold">Set up payouts</Link></Notice>}
       </div>
 

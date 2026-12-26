@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
+import { casualWage } from "@/lib/wage";
 import { count, moneyShort, when } from "@/lib/format";
 import { requireUser } from "@/server/auth/viewer";
 import { env } from "@/server/env";
@@ -48,14 +49,14 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
         </div>
         <aside className="order-first lg:order-none">
           <div className="sign sign-flush p-5 sm:p-7 lg:sticky lg:top-6">
-            {v.state === "open" && <><h2 className="mb-5 text-2xl">Quote for {b.customer}</h2><QuoteForm code={b.code} customer={b.customer} feeBps={feeBps} /><div className="mt-3"><Pass code={b.code} /></div></>}
+            {v.state === "open" && <><h2 className="mb-5 text-2xl">Quote for {b.customer}</h2><QuoteForm code={b.code} customer={b.customer} feeBps={feeBps} wage={casualWage()} /><div className="mt-3"><Pass code={b.code} /></div></>}
             {v.state === "quoted" && v.quote && (
               <>
                 <h2 className="text-2xl">You quoted {moneyShort(v.quote.priceCents)}</h2>
                 <p className="mt-2 text-sm text-ash">Sent {when(v.quote.at)}. {b.customer} pays the full amount to accept it, and then you can start.</p>
                 <Specs className="mt-3" rows={[["Ready in", count(v.quote.deliveryDays, "day")], ["Rounds of changes", v.quote.revisions ? String(v.quote.revisions) : "None included"]]} />
                 <Prose className="mt-4 text-base" text={v.quote.scope} />
-                <SentQuote code={b.code} customer={b.customer} feeBps={feeBps} quote={v.quote} />
+                <SentQuote code={b.code} customer={b.customer} feeBps={feeBps} wage={casualWage()} quote={v.quote} />
                 <div className="mt-1"><Pass code={b.code} quoted /></div>
               </>
             )}

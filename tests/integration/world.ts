@@ -7,7 +7,7 @@ import { claim, markDone, markFailed, type JobKind } from "@/server/jobs/queue";
 import { buryJob, runJob } from "@/server/jobs/handlers";
 import { searchPlaces } from "@/server/geo";
 import { savePrinter, saveMakerProfile, saveShippingRates, type MakerProfile, type PrinterInput } from "@/server/people/makers";
-import { saveDesignerProfile } from "@/server/people/designers";
+import { saveDesignerProfile, type DesignerProfile } from "@/server/people/designers";
 import type { Destination } from "@/server/quotes/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { signedEvent, type FakeStripe } from "./fake-stripe";
@@ -45,9 +45,11 @@ export async function maker(name: string, where: string, o: { profile?: Partial<
   return { user: u, id: m.id, printerId, name };
 }
 
-export async function designer(name: string, specialisationIds = ["replacement"]) {
+export const profileOf = (displayName: string, specialisationIds = ["replacement"]): DesignerProfile => ({ displayName, company: null, headline: "Parts that fit", bio: "", yearsExperience: 8, software: ["Fusion"], hourlyRateCents: 9000, minimumProjectCents: 5000, availability: "now", suburb: "Newtown", state: "NSW", postcode: "2042", links: [], specialisationIds });
+
+export async function designer(name: string, specialisationIds?: string[], study?: DesignerProfile["study"]) {
   const u = await user(name);
-  const d = await saveDesignerProfile(u.id, { displayName: name, company: null, headline: "Parts that fit", bio: "", yearsExperience: 8, software: ["Fusion"], hourlyRateCents: 9000, minimumProjectCents: 5000, availability: "now", suburb: "Newtown", state: "NSW", postcode: "2042", links: [], specialisationIds });
+  const d = await saveDesignerProfile(u.id, { ...profileOf(name, specialisationIds), study });
   await db.update(schema.designers).set({ status: "active" }).where(eq(schema.designers.id, d.id));
   return { user: u, id: d.id, name };
 }

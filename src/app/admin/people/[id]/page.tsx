@@ -6,6 +6,7 @@ import { changeRole, suspend } from "@/app/actions/staff";
 import { count, date, money, size, when } from "@/lib/format";
 import { staffPerson } from "@/server/admin/desk";
 import { requireStaff } from "@/server/auth/viewer";
+import { studentOf } from "@/server/people/students";
 import { DemoTag, Rating, Specs, Status } from "@/ui/bits";
 import { Act } from "../../act";
 import { Actions, did, OrderStatusTag, ProviderStatus, Table } from "../../parts";
@@ -48,7 +49,8 @@ async function Person({ params }: PageProps<"/admin/people/[id]">) {
             <section aria-labelledby="h-designer">
               <h2 id="h-designer" className="flex flex-wrap items-center gap-3 text-xl">{designer.status === "active" ? <Link href={`/designers/${designer.slug}`} className="link">{designer.displayName}</Link> : designer.displayName}<ProviderStatus status={designer.status} paused={!!designer.pausedAt} /></h2>
               <p className="mt-1 text-sm text-ash">Designs for people</p>
-              <Specs className="mt-4" rows={[["Where", `${designer.suburb ?? ""} ${designer.state ?? ""}`.trim() || "Not given"], ["Rating", <Rating key="r" sum={designer.ratingSum} count={designer.ratingCount} />], ["Projects", String(v.designed.length)]]} />
+              <Specs className="mt-4" rows={[["Where", `${designer.suburb ?? ""} ${designer.state ?? ""}`.trim() || "Not given"], ["Studying", designer.schoolEmail ? `${designer.course}, ${designer.school}` : "No"],
+                ...(designer.schoolEmail ? [["School email", `${designer.schoolEmail}, ${studentOf(designer) ? `confirmed ${date(designer.schoolConfirmedAt!)}` : "not confirmed"}`] as [string, string]] : []), ["Rating", <Rating key="r" sum={designer.ratingSum} count={designer.ratingCount} />], ["Projects", String(v.designed.length)]]} />
               <Suspension kind="designer" id={designer.id} name={designer.displayName} status={designer.status} boss={boss} />
               <Work title="Projects they took on" rows={v.designed} />
             </section>

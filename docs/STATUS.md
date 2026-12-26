@@ -14,7 +14,7 @@
 | B | Upload an STL, get a price that can be defended or one from a person | **Works.** OrcaSlicer slices the file with the profile of the chosen maker's printer, and the price keeps a link to that run. If it cannot, up to three makers nearby are asked for a price, and the customer can pay one of them |
 | C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it |
 | D | A maker who is not available | **Works.** When a maker says no, does not answer or pauses, the next one is asked and the customer is told |
-| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested |
+| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first |
 | F | A designer quotes and delivers | **Works.** Quote, payment, files, a request for changes, approval |
 | G | The finished design goes to a printer | **Works.** "Print this" opens a price with the approved file in it |
 | H | A maker joins and is paid through Stripe Connect in test mode | **Half.** Joining, checking, listing and earnings work. The part inside Stripe ran only against a stand-in on this machine |
@@ -55,6 +55,8 @@ These have a sensible value so that everything works. None of them is a recommen
 | When makers are paid | When the customer says it arrived, 3 days after delivery, or 5 days after the latest expected arrival | `src/config.ts` |
 | Cancelling | Free until printing starts. A paid design project can only be cancelled by staff | The terms, and `src/server/orders/state.ts` |
 | Creators whose designs are printed | They are credited, and get no royalty | Needs new code if you want it |
+| Who is listed first among designers | Students who confirmed a school email in the last year, then whoever can start soonest, then the best reviewed. The pages say so | `src/server/people/students.ts` and `designers.ts` |
+| Who may earn here | People of 18 or older, by their own word | The terms |
 | Who gets an order | The nearest who can make it, then the least busy. Ratings play no part | `src/server/matching/query.ts` |
 
 ### What is left on a small order

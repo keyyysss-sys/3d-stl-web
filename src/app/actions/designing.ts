@@ -5,10 +5,12 @@ import { redirect } from "next/navigation";
 import { attempt, f, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
 import { submitDesign, withdrawDesign } from "@/server/catalogue/service";
+import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
 import { limit } from "@/server/limits";
-import { addPortfolioItem, removePortfolioItem, removeService, saveDesignerProfile, saveService, setDesignerPaused, submitDesigner } from "@/server/people/designers";
+import { addPortfolioItem, askSchoolAgain, removePortfolioItem, removeService, saveDesignerProfile, saveService, setDesignerPaused, submitDesigner } from "@/server/people/designers";
+import { AT_SCHOOL, confirmSchool, NOT_A_SCHOOL } from "@/server/people/students";
 import { declineInvite, deliverDesign, giveUpProject, submitProposal } from "@/server/requests/service";
 import { track } from "@/server/track";
 
@@ -21,20 +23,37 @@ const act = (fn: (userId: string, form: FormData) => Promise<string | void>) => 
   });
 
 const profile = act(async (userId, form) => {
-  const { place, software, link1, link2, link3, bio, ...i } = read(form, {
+  const studying = form.get("studying") === "yes";
+  const { place, software, link1, link2, link3, bio, course, school, schoolEmail, ...i } = read(form, {
     displayName: f.text("the name customers will see", 60, 3), company: f.maybe(80), headline: f.text("one line about what you do", 100, 10), bio: f.maybe(2000), yearsExperience: f.whole("how many years", 0, 60), software: f.maybe(200),
     hourlyRateCents: f.maybeDollars("an hourly rate", 1000), minimumProjectCents: f.dollars("your smallest project", 10, 50_000), availability: f.pick(["now", "two_weeks", "booked"]), place: f.text("your suburb", 80, 2),
     link1: f.maybe(300), link2: f.maybe(300), link3: f.maybe(300), specialisationIds: f.list(12).min(1, "Choose at least one kind of work."),
+    course: studying ? f.text("what you are studying", 80, 3) : f.maybe(80), school: studying ? f.text("where you study", 80, 2) : f.maybe(80), schoolEmail: studying ? f.email().refine((v) => AT_SCHOOL.test(v), NOT_A_SCHOOL) : f.maybe(254),
   });
   const [p] = await searchPlaces(place, 1);
   if (!p) throw new Refused("We could not find that suburb. Choose one from the list as you type.");
-  await saveDesignerProfile(userId, { ...i, bio: bio ?? "", software: (software ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 12), suburb: p.suburb, state: p.state, postcode: p.postcode, links: [link1, link2, link3].filter((l) => !!l).map((url) => ({ label: "", url: url! })) });
+  await saveDesignerProfile(userId, { ...i, bio: bio ?? "", software: (software ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 12), suburb: p.suburb, state: p.state, postcode: p.postcode, links: [link1, link2, link3].filter((l) => !!l).map((url) => ({ label: "", url: url! })), study: studying ? { course: course!, school: school!, email: schoolEmail! } : null });
   return "Saved.";
 });
 export async function saveProfile(s: State, form: FormData) {
   const r = await profile(s, form);
   if (!r.error && form.get("setup")) redirect("/offer-design/start");
   return r;
+}
+
+const school = act(async (userId) => {
+  await askSchoolAgain(userId);
+  return emailLive() ? "Sent. It can take a minute to arrive." : "Written, but this test site does not send email.";
+});
+export async function askSchool(s: State, form: FormData) { return school(s, form); }
+
+/** The link proves who they are, so they do not have to be signed in where they read their school email. */
+export async function confirmStudent(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    await confirmSchool(read(form, { token: f.text("the link", 200) }).token);
+    updateTag("designers");
+    refresh();
+  });
 }
 
 const service = act(async (userId, form) => {

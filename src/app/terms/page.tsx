@@ -28,7 +28,7 @@ async function Terms() {
       <p>{BRAND.name} is run by <Blank value={LEGAL.name} what="business name" />, ABN <Blank value={LEGAL.abn} what="ABN" />. We run the site, match jobs to people, take payments and help when something goes wrong.</p>
       <p>Makers own the printers and do the printing. Designers draw the parts. They run their own work and are not our employees. When a maker accepts your order, or a designer starts your project, they agree with you to do that job well.</p>
     </> },
-    { id: "account", title: "Using the site", body: <p>You can order without an account. If you are under 18, a parent or guardian has to order for you. Give us details that are true, keep your password to yourself, and tell us if you think somebody else is using your account.</p> },
+    { id: "account", title: "Using the site", body: <p>You can order without an account. If you are under 18, a parent or guardian has to order for you. To sell printing or design work here you have to be 18 or older. Give us details that are true, keep your password to yourself, and tell us if you think somebody else is using your account.</p> },
     { id: "price", title: "Prices and paying", body: <>
       <p>Prices are in Australian dollars and include GST where the maker or designer is registered for it. You see the price of the work and the price of delivery separately, before you pay. You pay by card when you order.</p>
       <p>A price is good for {count(POLICY.quoteDays, "day")}, or until the maker behind it changes their rates or stops taking orders. You always see the current price before you pay.</p>
@@ -58,6 +58,7 @@ async function Terms() {
       <li>Quote a price and a date you can keep, and say in the quote what the customer gets.</li>
       <li>Send work that is your own or that you have the right to use, with at least one file that can be printed.</li>
       <li>Keep a customer’s brief, photos and files to yourself, and delete your copies when the project is finished.</li>
+      <li>We list students first. Only say you are studying while you are, and only confirm it with your own school email.</li>
       <li>We keep {fee} of your price. You are paid when the customer approves the files, or {review} after you send them if they say nothing.</li>
     </ul> },
     { id: "tax", title: "Tax, insurance and permits", body: <p>Makers and designers look after their own. The law may require us to report what you earn here to the Australian Taxation Office.</p> },

@@ -154,6 +154,14 @@ If they paid for something in the last few months, think before you wipe their a
 
 A backup taken before still has their details until it is deleted.
 
+## Students
+
+Designers who say they study give a school email that ends in `.edu.au`, and are listed first once they have pressed the button in the message sent there. It has to be done again every year. The site reminds them two weeks before, and lists them with everybody else if they do not answer.
+
+- **It proves a mailbox, not enrolment.** Staff and former students can have such an address too. If you find out that somebody is not studying, ask them to change it on their page. If they do not, suspend them.
+- **Their school uses another ending.** Check it yourself, then set `school_email` and `school_confirmed_at` on their row in `designers`. There is no button for it.
+- **Every July,** Fair Work raises the minimum wage. Put the new casual rate and its end date in `CASUAL_WAGE` in `src/config.ts`. If you forget, the site stops showing the old one by itself.
+
 ## Changing things
 
 | To change | Look in |

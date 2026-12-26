@@ -18,6 +18,9 @@ export function Rating({ sum, count, className }: { sum: number; count: number; 
   return <span className={cx("figures", className)}><b>{(sum / count).toFixed(1)}</b> out of 5 from {count} {count === 1 ? "review" : "reviews"}</span>;
 }
 
+/** Where a student studies, in one line. Only ever shown for a confirmed school address. */
+export const Studies = ({ s }: { s: { course: string; school: string } }) => <span className="break-words"><b>Student</b>: {s.course}, {s.school}</span>;
+
 export function DemoTag() {
   return <span title="Made up for trying the site. Not a real person." className="inline-flex min-h-5 items-center rounded-picture border border-ash px-1.5 text-xs font-bold leading-none text-ash">Demo</span>;
 }

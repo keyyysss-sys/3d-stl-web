@@ -46,7 +46,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
   const closed = !p && r.status === "closed", over = closed || (!!p && (p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status)));
   const choosing = !p && !closed && v.room > 0 && (!v.asked.length || !!one(q.choose));
   const options: Option[] = choosing ? (await designers({ limit: 200 })).filter((d) => !v.asked.some((a) => a.id === d.id) && d.userId !== viewer.userId).map((d) => ({
-    id: d.id, slug: d.slug, name: d.displayName, headline: d.headline, place: `${d.suburb}, ${d.state}`, free: AVAILABLE[d.availability], from: d.minimumProjectCents, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount,
+    id: d.id, slug: d.slug, name: d.displayName, headline: d.headline, place: `${d.suburb}, ${d.state}`, free: AVAILABLE[d.availability], from: d.minimumProjectCents, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, student: d.student,
     fits: d.specs.some((s) => s.id === r.specialisationId), pictures: d.portfolio.filter((w) => w.imagePath || w.imageFileId).slice(0, 3).map((w) => w.imagePath ?? `/api/files/${w.imageFileId}`),
   })) : [];
   return (

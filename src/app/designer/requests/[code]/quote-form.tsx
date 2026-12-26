@@ -3,21 +3,27 @@
 import { useState } from "react";
 import { passOnBrief, sendProposal } from "@/app/actions/designing";
 import { money } from "@/lib/format";
+import { perHour } from "@/lib/wage";
 import { platformFee } from "@/server/quotes/pricing";
 import { Form, FormMessage, MoneyField, Submit, TextArea, TextField } from "@/ui/form";
+import { Hourly } from "@/ui/hourly";
 
 export type Quoted = { priceCents: number; deliveryDays: number; revisions: number; scope: string };
 
-export function QuoteForm({ code, customer, feeBps, quote, onDone }: { code: string; customer: string; feeBps: number; quote?: Quoted; onDone?: () => void }) {
-  const [price, setPrice] = useState(quote ? String(quote.priceCents / 100) : "");
-  const cents = Math.round((Number.parseFloat(price.replace(/[$,\s]/g, "")) || 0) * 100);
+type Asked = { code: string; customer: string; feeBps: number; /** The casual minimum, when we know it. */ wage: number | null };
+
+export function QuoteForm({ code, customer, feeBps, wage, quote, onDone }: Asked & { quote?: Quoted; onDone?: () => void }) {
+  const [price, setPrice] = useState(quote ? String(quote.priceCents / 100) : ""), [hours, setHours] = useState("");
+  const cents = Math.round((Number.parseFloat(price.replace(/[$,\s]/g, "")) || 0) * 100), keep = cents - platformFee(cents, feeBps);
   return (
     <Form action={sendProposal} onDone={(s) => { if (!s.error) onDone?.(); }} className="grid gap-5">
       <input type="hidden" name="code" value={code} />
       <div>
         <MoneyField label="Your price for the whole job" name="priceCents" value={price} onChange={(e) => setPrice(e.target.value)} />
-        <p aria-live="polite" className="figures mt-1.5 text-sm">{cents >= 1000 ? <>You keep <b>{money(cents - platformFee(cents, feeBps))}</b> after our {feeBps / 100}%.</> : <span className="text-ash">We keep {feeBps / 100}% of it. The smallest job is $10.</span>}</p>
+        <p aria-live="polite" className="figures mt-1.5 text-sm">{cents >= 1000 ? <>You keep <b>{money(keep)}</b> after our {feeBps / 100}%.</> : <span className="text-ash">We keep {feeBps / 100}% of it. The smallest job is $10.</span>}</p>
       </div>
+      {/* It has no name, so it stays in this browser. */}
+      <label className="block text-sm"><span className="mb-1.5 block font-bold">Hours it will take you <span className="font-normal text-ash">(optional)</span></span><input className="input" inputMode="decimal" maxLength={5} value={hours} onChange={(e) => setHours(e.target.value)} /><span aria-live="polite" className="mt-1.5 block">{perHour(keep, hours) !== null ? <Hourly keepCents={keep} hours={hours} wage={wage} /> : <span className="text-ash">Only to work out what you make an hour. {customer} does not see it.</span>}</span></label>
       <div className="grid grid-cols-2 items-start gap-4">
         <TextField label="Days to finish" name="deliveryDays" inputMode="numeric" defaultValue={quote?.deliveryDays} maxLength={3} />
         <TextField label="Rounds of changes" name="revisions" inputMode="numeric" defaultValue={quote?.revisions ?? 2} maxLength={2} />
@@ -29,7 +35,7 @@ export function QuoteForm({ code, customer, feeBps, quote, onDone }: { code: str
 }
 
 /** A quote that has been sent, and a way to change it while nobody has accepted it. */
-export function SentQuote(p: { code: string; customer: string; feeBps: number; quote: Quoted }) {
+export function SentQuote(p: Asked & { quote: Quoted }) {
   const [changing, setChanging] = useState(false);
   return changing
     ? <div className="mt-6 border-t border-line pt-5"><QuoteForm {...p} onDone={() => setChanging(false)} /><button type="button" className="btn-quiet mt-2 text-sm" onClick={() => setChanging(false)}>Keep it as it is</button></div>

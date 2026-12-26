@@ -30,7 +30,7 @@ async function Brief({ params }: { params: PageProps<"/brief">["searchParams"] }
           <aside className="lg:border-l lg:border-line lg:pl-10">
             <h2 className="text-lg">What happens next</h2>
             <ol className="mt-3 grid list-decimal gap-3 pl-5 text-sm marker:font-bold">
-              <li>You pick up to five designers. Only they can read your brief.</li>
+              <li>You pick up to five designers: students, hobbyists or professionals. Only they can read your brief.</li>
               <li>Each one replies with a price, a date and exactly what is included.</li>
               <li>You choose one and pay. The designer gets the money after you approve the files.</li>
               <li>Press one button to have the finished design printed near you.</li>

@@ -7,6 +7,7 @@ import { historyFor } from "../orders/history";
 import { firstName } from "../orders/maker-view";
 import { refundedOn, split } from "../payments/split";
 import { detailsOf, type Designer } from "../people/designers";
+import { studentOf } from "../people/students";
 import { designerForUser, getRequestForDesigner } from "./service";
 import { deliveriesOf } from "./view";
 
@@ -114,7 +115,8 @@ export async function studioSetup(d: Designer | undefined, userId: string) {
 export async function studioPage(d: Designer) {
   const { specs, services, portfolio } = await detailsOf([d.id]);
   return {
-    studio: { displayName: d.displayName, company: d.company, headline: d.headline, bio: d.bio, yearsExperience: d.yearsExperience, software: d.software, hourlyRateCents: d.hourlyRateCents, minimumProjectCents: d.minimumProjectCents, availability: d.availability, suburb: d.suburb, state: d.state, postcode: d.postcode, links: d.links, specialisationIds: specs.map((s) => s.id) },
+    studio: { displayName: d.displayName, company: d.company, headline: d.headline, bio: d.bio, yearsExperience: d.yearsExperience, software: d.software, hourlyRateCents: d.hourlyRateCents, minimumProjectCents: d.minimumProjectCents, availability: d.availability, suburb: d.suburb, state: d.state, postcode: d.postcode, links: d.links, specialisationIds: specs.map((s) => s.id),
+      study: d.schoolEmail ? { course: d.course!, school: d.school!, email: d.schoolEmail, confirmed: !!studentOf(d) } : null },
     services: services.map((s) => ({ id: s.id, title: s.title, description: s.description, pricing: s.pricing, priceCents: s.priceCents, deliveryDays: s.deliveryDays })),
     work: portfolio.map((p) => ({ id: p.id, title: p.title, description: p.description, image: p.imagePath ?? (p.imageFileId ? `/api/files/${p.imageFileId}` : null), externalUrl: p.externalUrl })),
   };

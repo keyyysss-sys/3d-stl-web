@@ -5,6 +5,7 @@ import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
+import { casualWage } from "@/lib/wage";
 import { getViewer } from "@/server/auth/viewer";
 import { env } from "@/server/env";
 import { specialisations } from "@/server/public";
@@ -16,14 +17,15 @@ import { Track } from "@/ui/track";
 import { URGENCY } from "@/ui/words";
 import { TryPrice } from "./try-price";
 
-export const metadata: Metadata = { title: "Offer design services", description: "Draw parts and products for people who cannot. Set your own prices, choose your briefs, and see your work made." };
+export const metadata: Metadata = { title: "Offer design services", description: "Draw parts and products for people who cannot. Students are listed first. Set your own prices, choose your briefs, and see your work made." };
 
 export default function Page() {
   return (
     <>
       <Track event="landing" journey="offer" />
       <Sheet />
-      <section className="wrap pt-20 pb-16 md:pt-28 md:pb-24" aria-labelledby="desk">
+      <Students />
+      <section className="wrap pb-16 md:pb-24" aria-labelledby="desk">
         <h2 id="desk" className="max-w-[16ch] text-3xl">They send a photo. You send a price.</h2>
         <div className="mt-10 grid items-start gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <article className="bg-road p-5 sm:p-8" aria-label="An example brief">
@@ -77,7 +79,7 @@ function Sheet() {
               <h1 className="text-4xl leading-none">Draw what people can’t buy</h1>
               <p className="prose mt-6 text-xl">They have a broken part, a sketch or an idea, and no way to draw it. You quote, you draw, and the finished file goes to a printer near them.</p>
             </div>
-            <div><Suspense fallback={<Link href="/offer-design/start" className="btn btn-go">Set up your profile</Link>}><Start /></Suspense><p className="mt-4 text-sm text-ash">Free to join. We check every new designer by hand.</p></div>
+            <div><Suspense fallback={<Link href="/offer-design/start" className="btn btn-go">Set up your profile</Link>}><Start /></Suspense><p className="mt-4 text-sm text-ash">Free to join. We check every new designer by hand, and <a href="#students" className="link">list students first</a>.</p></div>
           </div>
           <div className="flex min-w-0 flex-col justify-between">
             <GearDrawing className="px-4 pt-2 pb-6 sm:px-8 sm:pt-8" />
@@ -88,6 +90,27 @@ function Sheet() {
         </div>
       </div>
       <p className="mt-2 text-xs text-ash">The gear is <Link href="/designs/spur-gear-24" className="link">from our library</Link>, drawn from its own dimensions in millimetres.</p>
+    </section>
+  );
+}
+
+/** Who we want most, told what they get and what it asks of them. */
+function Students() {
+  const facts: [string, ReactNode][] = [
+    ["Confirm it once a year", "Give us your school email, the one ending in .edu.au, and press the button in the message we send there. We never ask for a student card, and customers never see the address."],
+    ["Show class projects", "You do not need past customers. Show what you drew for a course, a club or yourself, as long as you are allowed to."],
+    ["Charge enough", "Type in a price and your hours, and we show what it comes to an hour beside what a casual employee has to be paid."],
+    ["Pause for exams", "One button hides your page and stops new briefs until you press it again."],
+    ["On a student visa?", <>The limit is 48 hours of work a fortnight while your course is in session. Ask Home Affairs how work you do for yourself counts. <a className="link" href="https://www.teqsa.gov.au/about-us/news-and-events/latest-news/student-visa-holder-work-restrictions">The university regulator explains the limit</a>.</>],
+  ];
+  return (
+    <section id="students" className="wrap grid scroll-mt-6 gap-x-16 gap-y-9 py-20 md:py-28 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]" aria-labelledby="h-students">
+      <div>
+        <h2 id="h-students" className="max-w-[12ch] text-3xl">Still studying? You go first.</h2>
+        <p className="prose mt-5">It is hard to get paid work without experience, and hard to get experience without paid work. So we list students above everybody else.</p>
+        <Link href="/offer-design/start?study=1" className="btn btn-plain mt-7">Join as a student</Link>
+      </div>
+      <dl className="border-t-2 border-ink">{facts.map(([t, d]) => <div key={t} className="grid gap-x-8 gap-y-1 border-b border-line py-4 sm:grid-cols-[11rem_minmax(0,1fr)]"><dt className="font-extrabold tracking-tight">{t}</dt><dd className="max-w-prose font-text text-[1.0625rem] leading-relaxed">{d}</dd></div>)}</dl>
     </section>
   );
 }
@@ -103,13 +126,15 @@ async function Start() {
 }
 async function Try() {
   await io();
-  return <TryPrice feeBps={env().PLATFORM_FEE_BPS} />;
+  return <TryPrice feeBps={env().PLATFORM_FEE_BPS} wage={casualWage()} />;
 }
 
 async function Rest() {
   await io();
   const fee = env().PLATFORM_FEE_BPS / 100, kinds = await specialisations();
   const asks: [string, ReactNode][] = [
+    ["Who can join?", "Students, hobbyists and professionals, from 18 up. You do not need a degree, a business or past customers. You do need work of your own to show."],
+    ["Is this a job?", "No, you work for yourself. You pick the briefs, set the price and decide how to do the work. It also means no wage, super or sick leave from us, and you look after your own tax."],
     ["What do you take?", `${fee}% of your price. Card fees come out of our share. There is no joining or monthly fee.`],
     ["When am I paid?", `When the customer approves your files, or ${count(POLICY.designReviewDays, "day")} after you send them if they say nothing. Your balance goes to your bank through Stripe.`],
     ["What do I have to send?", "At least one STL, 3MF, OBJ or STEP file, so it can be printed. Add source files, drawings or notes if your quote promised them."],

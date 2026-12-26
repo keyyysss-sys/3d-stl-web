@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx";
 import { count, date, money, size } from "@/lib/format";
 import { providersToCheck, type PrinterToCheck } from "@/server/admin/desk";
 import { requireStaff } from "@/server/auth/viewer";
+import { studentOf } from "@/server/people/students";
 import { DemoTag, Prose, Specs, Status } from "@/ui/bits";
 import { AVAILABLE, plain, WEEK } from "@/ui/words";
 import { Act } from "../act";
@@ -98,6 +99,7 @@ async function Checks() {
                 </Actions>
               </div>
               <Specs rows={[
+                ["Studying", d.schoolEmail ? `${d.course}, ${d.school}` : "No"], ...(d.schoolEmail ? [["School email", `${d.schoolEmail}, ${studentOf(d) ? "confirmed" : "not confirmed"}`] as [string, string]] : []),
                 ["Company", d.company ?? "None"], ["Where", `${d.suburb ?? ""} ${d.state ?? ""}`.trim() || "Not given"], ["Does", specs.join(", ")], ["Software", d.software.join(", ") || "Not given"], ["Experience", d.yearsExperience ? count(d.yearsExperience, "year") : "Not given"],
                 ["Hourly rate", d.hourlyRateCents ? money(d.hourlyRateCents) : "Not given"], ["Smallest project", d.minimumProjectCents ? money(d.minimumProjectCents) : "Not given"], ["Available", AVAILABLE[d.availability]],
                 ["Links", d.links.length ? d.links.map((l) => <a key={l.url} href={l.url} target="_blank" rel="noreferrer noopener nofollow" className="link block">{l.label}</a>) : "None"], ["Payout details", payouts ? "Ready" : "Not finished"], ["Sent in", date(d.updatedAt)],

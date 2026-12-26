@@ -78,10 +78,10 @@ test("H: a new printer owner joins, sets up payouts, is checked by staff, and sh
   await expect(c.page.getByRole("main")).toContainText("Fitzroy");
 });
 
-test("a new designer joins with a service and a portfolio, and is listed once checked", async ({ open }, info) => {
-  const p = await open("new designer"), name = `Test Studio ${info.project.name}`, email = `studio-${info.project.name}@example.test`;
+test("a student joins with a service and class work, confirms their school email, and is listed first", async ({ open }, info) => {
+  const p = await open("student"), name = `Test Studio ${info.project.name}`, email = `studio-${info.project.name}@example.test`, school = `studio-${info.project.name}@student.example.edu.au`;
   await p.goto("/offer-design");
-  await p.link("Set up your profile").click();
+  await p.link("Join as a student").click();
   await p.page.waitForURL(/sign-up/);
   await p.field("Your name").fill("Mika Tran");
   await p.field("Email").fill(email);
@@ -92,11 +92,25 @@ test("a new designer joins with a service and a portfolio, and is listed once ch
   await p.field("Name customers will see").fill(name);
   await p.field("What you do, in one line").fill("Clips, brackets and covers that fit the first time");
   await p.suburb("Suburb", "Fitzroy");
+  await expect(p.page.getByRole("radio", { name: "Yes, right now" })).toBeChecked();
+  await p.field("What are you studying?").fill("Industrial design");
+  await p.field("Where?", true).fill("Example College");
+  await p.field("School email").fill("someone@gmail.com");
   await p.page.getByRole("checkbox", { name: /^CAD design/ }).check();
   await p.field("Smallest project you take").fill("80");
   await p.field(/^About you/).fill("I draw small plastic parts for old appliances and garden gear.");
   await p.field(/^Software you use/).fill("FreeCAD");
   await p.button("Save and go on").click();
+  await expect(p.text(/It has to end in \.edu\.au/)).toBeVisible();
+  await p.field("School email").fill(school);
+  await p.button("Save and go on").click();
+
+  await expect(p.text("One more step to be listed as a student")).toBeVisible();
+  // They read that mailbox somewhere else, where they are not signed in.
+  const mailbox = await open("the school mailbox");
+  await mailbox.goto(await emailedLink(school, /Confirm that you are a student/));
+  await mailbox.button("Yes, I study there").click();
+  await expect(mailbox.text(`${name} is listed as a student.`)).toBeVisible();
 
   await p.field("What is it called?").fill("Redraw a small broken part");
   await p.field("Price", true).fill("90");
@@ -128,6 +142,13 @@ test("a new designer joins with a service and a portfolio, and is listed once ch
 
   const c = await open("customer");
   await c.goto("/designers");
-  await c.link(name).click();
+  const students = c.page.getByRole("region", { name: "Students" });
+  await expect(students).toContainText("We list students first");
+  await expect(students.getByRole("link", { name, exact: true })).toBeVisible();
+  expect((await c.page.getByRole("region", { name: "Hobbyists and working designers" }).innerText())).not.toContain(name);
+  await students.getByRole("link", { name, exact: true }).click();
   await expect(c.text("Redraw a small broken part")).toBeVisible();
+  await expect(c.page.getByRole("main")).toContainText("Student: Industrial design, Example College");
+  // The page and everything sent with it. Nobody but them and our staff may have the address.
+  expect(await c.page.content()).not.toContain(school);
 });

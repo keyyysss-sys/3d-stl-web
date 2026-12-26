@@ -40,7 +40,7 @@ async function Policy() {
       ["When you order", "Your name, email and delivery address. We need them to make your part, send it and tell you how it is going. If you tick a box at the payment step, we also send one reminder when you do not finish. Every reminder has a link that stops them."],
       ["When you look for somebody near you", "Your suburb. If you press “Use my location”, your browser sends us a position rounded to about a kilometre, and we keep only the suburb it falls in."],
       ["When you upload or write something", "Your 3D files and photos, and what you put in briefs, messages, reviews and problem reports."],
-      ["When you work with us", "Makers give us a street address, their printers and their prices. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. An ABN is optional."],
+      ["When you work with us", "Makers give us a street address, their printers and their prices. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. Those who are studying can add their course, their school and a school email, which we use to check it and to ask again once a year. An ABN is optional."],
       ["While you use the site", <>The internet address and browser you signed in from, which helps us spot somebody else using your account. We also count which steps people reach, such as “saw a price”, under a random number that is not linked to your name.</>],
     ]} /> },
     { id: "sees", title: "Who sees what", body: <Rows rows={[
@@ -48,7 +48,7 @@ async function Policy() {
       ["The maker who takes it", "Your full name and delivery address as well, if they are posting it. They lose the address and the model when the order is finished or moves to somebody else. If you report a problem later, they can open the model again until it is settled."],
       ["Designers you send a brief to", "Your first name, the brief and its files. Never your email or address. Once you hire one, the others can no longer open the files. The one you hired can until the project is finished, and while a problem you report is being settled."],
       ["Somebody you write to", "Your messages and any files you add to them. Those stay in the conversation."],
-      ["Anyone visiting the site", <>Reviews, signed with your first name and one initial. For makers: a name, a suburb and a map point moved by a few hundred metres. Nothing else about you.</>],
+      ["Anyone visiting the site", <>Reviews, signed with your first name and one initial. For makers: a name, a suburb and a map point moved by a few hundred metres. For designers: the profile they wrote, and for students their course, their school and the part of their school email after the @. Nothing else about you.</>],
       ["A customer collecting from a maker", "The maker’s street address, after they have paid and the maker has accepted."],
       ["Our staff", "Orders, messages, files and account details, so they can help and sort out problems. What they change is recorded."],
       ["The police and courts", "Only what the law makes us hand over, or what we have to report."],
@@ -58,6 +58,7 @@ async function Policy() {
       <p>Some decisions here are made by a program, with no person involved. These are the ones that could matter to you.</p>
       <Rows rows={[
         ["Which maker is offered a job", "The nearest one whose printer, plastic, delivery options and queue suit it. The program uses the maker’s location, printers, stock, working days and open jobs, and the customer’s location. It does not look at reviews, or at who anybody is."],
+        ["Which designer is listed first", "Students whose school email we have confirmed. After that, whoever can start soonest, then whoever has the best reviews. When you choose who sees a brief, people who do that kind of work come before everybody else."],
         ["What a print costs", "Worked out from the model, the settings you pick and the maker’s own rates. The only thing about you that changes it is where it is going."],
         ["When a job moves on", `If a maker does not answer within ${count(e.MAKER_RESPONSE_HOURS, "hour")}, it goes to somebody else.`],
         ["When an order is finished", `If nobody reports a problem, it finishes ${count(POLICY.daysToCheck, "day")} after it arrives, or ${count(POLICY.daysPastArrival, "day")} after it was due if nobody tells us it came. Then the maker is paid. A design counts as approved ${count(POLICY.designReviewDays, "day")} after it is sent.`],
@@ -76,6 +77,7 @@ async function Policy() {
     </> },
     { id: "keep", title: "How long we keep things", body: <ul>
       <li>Uploads, prices and unfinished payments you never came back to: deleted after {count(days, "day")}.</li>
+      <li>Where a student studies and their school email: until they tell us they have finished, or close their account. If they never confirm it, or do not confirm it again after a year, it goes {count(days, "day")} later.</li>
       <li>Orders and payments: at least five years, because tax law asks businesses to keep records that long.</li>
       <li>Messages and files on an order or a design project: as long as the order itself, in case you want another one or something fails.</li>
       <li>What our emails said: one year. After that we only keep that they were sent.</li>

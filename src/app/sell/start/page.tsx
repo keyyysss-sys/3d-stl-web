@@ -111,7 +111,8 @@ async function Check({ m, email, confirmed }: { m: MakerRow; email: string; conf
       </div>
       {price && job && <p className="figures mt-6 max-w-prose">At your prices, our <b>{inline(job.title)}</b> would cost a customer <b>{money(price.itemsCents)}</b> plus delivery, and you would keep <b>{money(price.itemsCents - price.platformFeeCents)}</b>. <Link href="/sell/start?step=printers" className="link">Change your prices</Link></p>}
       {!confirmed && <Notice className="mt-7" title="Confirm your email first"><ConfirmFirst email={email} /></Notice>}
-      <div className="mt-7"><SendForReview disabled={!confirmed} /></div>
+      <p className="mt-6 text-sm">By sending this you confirm that you are 18 or older.</p>
+      <div className="mt-4"><SendForReview disabled={!confirmed} /></div>
     </>
   );
 }

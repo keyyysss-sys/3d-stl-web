@@ -40,7 +40,7 @@ const RULES: Rule[] = [
   [/\b(prototype|prototyping|invention|my idea|an idea|reverse engineer\w*|engineering drawings?)\b/, { design: 4 }],
 
   // They want a person, not a thing.
-  [/\b(?<!reverse[- ])(designer|engineer|draftsperson|drafter|cad (person|expert|freelancer))s?\b/, { designer: 5 }],
+  [/\b(?<!reverse[- ])(designer|engineer|draftsperson|drafter|cad (person|expert|freelancer)|(design|engineering|architecture|cad) student)s?\b/, { designer: 5 }],
   [/\b((3d )?print(ing)? (service|shop|place|bureau)|3d printers?|makers?)\b/, { maker: 4 }],
   [/\b(who|someone|somebody|anyone)\b.*\bprints?\b/, { maker: 2, upload: 1 }],
   [/\b(near me|nearby|close by|local)\b/, { maker: 2 }],

@@ -23,6 +23,8 @@ describe("search routing", () => {
     ["reverse engineer a car trim clip", "design"],
     ["cad designer in brisbane", "designer"],
     ["mechanical engineer", "designer"],
+    ["industrial design student", "designer"],
+    ["student desk organiser", "find"],
     ["3d printing service near me", "maker"],
     ["who can print petg near fremantle", "maker"],
     ["repair a broken stl file", "design"],

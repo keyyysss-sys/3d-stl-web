@@ -47,6 +47,10 @@ They set their own prices and hours, and can refuse any job. But the site offers
 
 - Could any be ["employee-like" workers](https://www.fairwork.gov.au/find-help-for/regulated-workers/employee-like-workers) on a digital platform? If so, there are [rules for removing them](https://www.fwc.gov.au/job-loss-or-dismissal/unfair-deactivation-or-termination-regulated-workers/unfair-deactivation)
 - What the software does: only an administrator can suspend. They have to give a reason, which the person gets by email and on their page. There is no notice period
+- **Students make this question sharper.** One of the four signs is being paid no more than an employee would get for similar work, and students tend to charge little. So the site shows a designer what their price comes to an hour, beside the casual minimum wage. It does not stop a low price. Ask whether it should
+- **Never call it a job or employment** in what you write about it. The pages say paid work, and that people work for themselves
+- **Student visas** cap paid work at 48 hours a fortnight in term. We could not find an official answer on how work for yourself counts, so the page says to ask Home Affairs. Ask your lawyer as well
+- **Students are listed first.** The site says so wherever they are listed, and that it is not a mark of quality. Ask whether treating people differently because they study is a problem anywhere you work
 
 ### 5. Who owns a design made for a customer?
 
@@ -84,7 +88,7 @@ The [privacy page](../src/app/privacy/page.tsx) describes what the code does, in
 
 ### 10. Smaller things
 
-- **Under 18s.** The terms say a parent has to order. The site does not ask anyone's age
+- **Under 18s.** The terms say a parent has to order, and that people who earn here are 18 or older. Makers and designers confirm that when they send their profile for checking. Nobody asks for proof. The age is our choice, to keep contracts with minors out of it
 - **Prices.** A listed price is for one print from the cheapest maker. Beside it the site says what that maker's delivery starts at, and whether collecting is free. Every charge is its own line before payment. Check that against the [ACCC's rules on price displays](https://www.accc.gov.au/consumers/pricing/price-displays), which want unavoidable charges in the total
 - **Email.** The site only sends messages about a person's own orders, projects and account. One of them, the reminder about an unfinished order, is probably [marketing](https://www.acma.gov.au/avoid-sending-spam). It goes only to people who ticked a box, once, and has a link that stops it. The email itself records when they asked, and is kept for a year. Every email ends with who sent it, taken from `LEGAL`
 - **Reviews.** Only people with a finished order can write one. Staff can hide one, and must record why

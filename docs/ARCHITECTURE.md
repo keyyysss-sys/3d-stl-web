@@ -99,6 +99,8 @@ Offers go out one at a time, up to six. Someone who already said no is not asked
 
 Brief ─► the customer sees designers who suit it and asks some ─► they quote ─► customer picks and pays ─► files delivered ─► approved, or changes asked for ─► designer paid ─► "Print this" opens a price with the approved file already in it.
 
+Students are listed before other designers. `src/server/people/students.ts` decides who is one: somebody who confirmed an address ending in `.edu.au` within the last year. It is worked out each time from the date, so nothing has to run when it lapses. The address leaves the database only for its owner and for staff.
+
 Designers who are not picked lose access to the files, and the one who is picked loses it when the project ends. Seven quiet days after a delivery count as approval, and the customer is told so beforehand.
 
 ### The queue

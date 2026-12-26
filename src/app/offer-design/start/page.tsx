@@ -16,8 +16,9 @@ import { getPlace } from "@/server/place";
 import { specialisations } from "@/server/public";
 import { studioPage, studioSetup } from "@/server/requests/designer-view";
 import { designerForUser } from "@/server/requests/service";
-import { Notice } from "@/ui/bits";
+import { Notice, Studies } from "@/ui/bits";
 import { ConfirmFirst } from "@/ui/confirm-first";
+import { SchoolNote } from "@/ui/school-note";
 import { PayoutSetup } from "@/ui/earnings";
 import { one } from "@/ui/searched";
 import { SetupNav, type SetupStep } from "@/ui/setup-nav";
@@ -40,7 +41,7 @@ type StepId = keyof typeof TITLE;
 
 async function Setup({ searchParams }: PageProps<"/offer-design/start">) {
   const q = await searchParams, v = await getViewer();
-  if (!v.user) redirect("/sign-up?next=/offer-design/start");
+  if (!v.user) redirect(`/sign-up?next=${encodeURIComponent(one(q.study) ? "/offer-design/start?study=1" : "/offer-design/start")}`);
   const d = await designerForUser(v.user.id);
   if (d && (d.status === "active" || d.status === "suspended")) redirect("/designer");
   if (one(q.back)) await freshAccount(v.user.id);
@@ -69,6 +70,7 @@ async function Setup({ searchParams }: PageProps<"/offer-design/start">) {
           <>
             <h1 className="text-3xl">We are checking {d.displayName}</h1>
             <p className="prose mt-5">A person looks at every new designer. We will let you know as soon as it is done, and your first briefs will show up in your studio.</p>
+            <SchoolNote study={page!.studio.study} className="mt-8" />
             <div className="mt-8 flex flex-wrap gap-3"><Link href="/designer" className="btn btn-plain">Go to your studio</Link>{!s.payouts && pay && <Link href="/designer/payouts" className="btn btn-plain">Set up payouts while you wait</Link>}</div>
           </>
         ) : (
@@ -76,8 +78,9 @@ async function Setup({ searchParams }: PageProps<"/offer-design/start">) {
             {changes && <Notice className="mb-8" title="We looked at your profile and need one change">{changes}</Notice>}
             <StepHeading step={at}>{TITLE[at]}</StepHeading>
             {HINT[at] && <p className="mt-4 max-w-prose">{HINT[at]}</p>}
+            {at !== "you" && page && <SchoolNote study={page.studio.study} className="mt-6" />}
             <div className="mt-8">
-              {at === "you" && <StudioForm setup studio={page?.studio} kinds={await specialisations()} place={d ? undefined : await getPlace()} />}
+              {at === "you" && <StudioForm setup studying={!!one(q.study)} studio={page?.studio} kinds={await specialisations()} place={d ? undefined : await getPlace()} />}
               {at === "services" && page && <Services key={page.services.length} first list={page.services} />}
               {at === "work" && page && <Portfolio key={page.work.length} first list={page.work} />}
               {((at === "services" && s.services > 0) || (at === "work" && s.work > 0)) && <p className="mt-9"><Link href={`/offer-design/start?step=${after(at)}`} className="btn btn-go">Go on</Link></p>}
@@ -101,11 +104,12 @@ function Check({ page: { studio: s, services, work }, email, confirmed }: { page
         {pics.length > 0 && <div className="mb-6 grid h-44 grid-flow-col gap-2 sm:h-56">{pics.slice(0, 3).map((w) => <span key={w.id} className="relative overflow-hidden rounded-picture bg-bed"><Image src={w.image!} alt={w.title} fill loading="eager" unoptimized className="object-cover" /></span>)}</div>}
         <h2 className="text-2xl">{s.displayName}</h2>
         <p className="mt-1.5 font-text text-xl leading-snug">{s.headline}</p>
+        {s.study?.confirmed && <p className="mt-2 text-sm"><Studies s={s.study} /></p>}
         <p className="mt-2 text-sm">{s.suburb}, {s.state}. {AVAILABLE[s.availability]}. Projects from {moneyShort(s.minimumProjectCents)}.</p>
         <ul className="mt-5 border-t border-line text-sm">{services.map((x) => <li key={x.id} className="flex justify-between gap-6 border-b border-line py-3"><b>{x.title}</b><span className="figures whitespace-nowrap">{moneyShort(x.priceCents)}{x.pricing === "hourly" && " an hour"}</span></li>)}</ul>
         {pics.length < work.length && <p className="mt-4 text-sm text-ash">{work.length - pics.length === 1 ? "One more piece is" : `${work.length - pics.length} more pieces are`} shown as a link.</p>}
       </div>
-      <p className="mt-5 max-w-prose text-sm">By sending this you confirm the work shown is yours to show.</p>
+      <p className="mt-5 max-w-prose text-sm">By sending this you confirm that the work shown is yours to show, and that you are 18 or older.</p>
       {!confirmed && <Notice className="mt-7" title="Confirm your email first"><ConfirmFirst email={email} /></Notice>}
       <div className="mt-7"><SendForReview disabled={!confirmed} /></div>
     </>

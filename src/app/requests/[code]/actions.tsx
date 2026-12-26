@@ -7,12 +7,12 @@ import { approve, askSomeoneElse, closeBrief, hire, invite, requestChanges } fro
 import { printProject } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { count, moneyShort } from "@/lib/format";
-import { DemoTag, Rating } from "@/ui/bits";
+import { DemoTag, Rating, Studies } from "@/ui/bits";
 import { Form, FormMessage, Submit, TextArea } from "@/ui/form";
 
-export type Option = { id: string; slug: string; name: string; headline: string; place: string; free: string; from: number; isDemo: boolean; ratingSum: number; ratingCount: number; fits: boolean; pictures: string[] };
+export type Option = { id: string; slug: string; name: string; headline: string; place: string; free: string; from: number; isDemo: boolean; ratingSum: number; ratingCount: number; fits: boolean; pictures: string[]; student: { course: string; school: string } | null };
 
-/** Tick the people you want to hear from. Those who do this kind of work come first. */
+/** Tick the people you want to hear from. Those who do this kind of work come first, and students first among them. */
 export function ChooseDesigners({ code, options, room, nobody }: { code: string; options: Option[]; room: number; /** The kind of work, when no designer lists it. */ nobody: string | null }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [all, setAll] = useState(!options.some((o) => o.fits));
@@ -31,6 +31,7 @@ export function ChooseDesigners({ code, options, room, nobody }: { code: string;
                 <div className="min-w-0">
                   <label htmlFor={`d-${o.id}`} className="text-lg font-extrabold tracking-tight">{o.name}</label> {o.isDemo && <span className="align-middle"><DemoTag /></span>}
                   <p className="font-text text-lg leading-snug">{o.headline}</p>
+                  {o.student && <p className="mt-1 text-sm"><Studies s={o.student} /></p>}
                   <p className="mt-1 text-sm text-ash">{o.place}. {o.free}. Projects from {moneyShort(o.from)}. <Rating sum={o.ratingSum} count={o.ratingCount} />. <Link href={`/designers/${o.slug}`} target="_blank" className="link">See their work<span className="sr-only"> (opens in a new tab)</span></Link></p>
                 </div>
                 <div aria-hidden className="col-start-2 grid grid-cols-3 gap-1.5 sm:col-start-3">{o.pictures.map((s) => <span key={s} className="relative aspect-square overflow-hidden rounded-picture bg-bed"><Image src={s} alt="" fill sizes="6rem" className="object-cover" /></span>)}</div>
@@ -42,7 +43,7 @@ export function ChooseDesigners({ code, options, room, nobody }: { code: string;
       {!all && options.length > shown.length && <button type="button" className="btn-quiet mt-1 text-sm" onClick={() => setAll(true)}>Show {count(options.length - shown.length, "designer")} who mostly do other work</button>}
       <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
         <Submit busy="Sending" disabled={!picked.length}>{picked.length ? `Send to ${count(picked.length, "designer")}` : "Send"}</Submit>
-        <p className="text-sm text-ash">{full ? `That is the most you can ask for one brief.` : `Pick up to ${room}. Three is usually enough to compare.`}{nobody && ` Nobody lists ${nobody.toLowerCase()} yet, so this is everyone.`}</p>
+        <p className="text-sm text-ash">{full ? `That is the most you can ask for one brief.` : `Pick up to ${room}. Three is usually enough to compare.`}{shown.some((o) => o.student) && " Students are listed first, to help them get their first paid jobs."}{nobody && ` Nobody lists ${nobody.toLowerCase()} yet, so this is everyone.`}</p>
       </div>
       <FormMessage />
     </Form>

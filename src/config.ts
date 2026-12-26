@@ -12,6 +12,8 @@ export const POLICY = {
   daysToCheck: 3,
   /** Extra days after the latest expected arrival before we treat a posted parcel as delivered. */
   daysPastArrival: 5,
+  /** Days a confirmed school address keeps a designer at the top of the list before we ask again. */
+  studentDays: 365,
   /** Days a customer has to review a delivered design before it counts as approved. */
   designReviewDays: 7,
   /** How many makers we ask before putting an order on the waiting list. */
@@ -39,6 +41,14 @@ export const LEGAL: { reviewed: boolean; name: string; abn: string; address: str
   law: "",
   updated: "2026-12-24",
 };
+
+/**
+ * The least an adult casual employee in Australia has to be paid an hour: the National Minimum Wage of $26.44 and 25% on
+ * top. Shown to designers beside what their own price comes to. Nobody here has to charge it, because they work for
+ * themselves. It changes every 1 July and stops showing by itself once `until` has passed.
+ * https://www.fairwork.gov.au/tools-and-resources/fact-sheets/minimum-workplace-entitlements/minimum-wages
+ */
+export const CASUAL_WAGE = { cents: 3305, until: "2027-06-30" } as const;
 
 /** Why a maker passes on a job. The customer never sees which one. */
 export const DECLINE_REASONS = ["Too busy right now", "Out of this material or colour", "Printer is out of action", "I do not think this will print well", "This should not be printed", "Something else"] as const;

@@ -1,13 +1,17 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
 import { getFile, ownsFile } from "../files/service";
+import { limit } from "../limits";
 import { freeSlug } from "./makers";
+import { sendSchoolLink, STUDENT, STUDYING, studyColumns, type Study } from "./students";
 
 const { designers: D, designerSpecialisations: DS, designerServices: SV, portfolioItems: PI } = schema;
 export type Designer = typeof D.$inferSelect;
-export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headline" | "bio" | "yearsExperience" | "software" | "hourlyRateCents" | "minimumProjectCents" | "availability" | "suburb" | "state" | "postcode" | "links"> & { specialisationIds: string[] };
+export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headline" | "bio" | "yearsExperience" | "software" | "hourlyRateCents" | "minimumProjectCents" | "availability" | "suburb" | "state" | "postcode" | "links"> & { specialisationIds: string[]; /** Where they study, if they do. */ study?: Study | null };
+
+const TOO_MANY_LINKS = "You have asked for a lot of links today. Please try again tomorrow.";
 
 /** Only plain web links, so a profile cannot carry a script or a tracking scheme. */
 export function cleanLinks(links: { label: string; url: string }[]) {
@@ -20,15 +24,27 @@ export function cleanLinks(links: { label: string; url: string }[]) {
 
 export async function saveDesignerProfile(userId: string, i: DesignerProfile): Promise<Designer> {
   if (!i.specialisationIds.length) throw new Refused("Choose at least one thing you do.");
-  const { specialisationIds, ...rest } = i;
-  const values = { ...rest, links: cleanLinks(i.links) };
+  const { specialisationIds, study = null, ...rest } = i;
+  // Every new address gets an email, so this must not become a way to write to strangers.
+  const [seen] = await db.select({ email: D.schoolEmail }).from(D).where(eq(D.userId, userId)), wanted = studyColumns(undefined, study).schoolEmail;
+  if (wanted && wanted !== seen?.email) await limit(`school:${userId}`, 5, 86_400, TOO_MANY_LINKS);
   return db.transaction(async (tx) => {
-    const [existing] = await tx.select().from(D).where(eq(D.userId, userId));
+    const [existing] = await tx.select().from(D).where(eq(D.userId, userId)).for("update");
+    const values = { ...rest, ...studyColumns(existing, study), links: cleanLinks(i.links) };
     const [d] = existing ? await tx.update(D).set(values).where(eq(D.id, existing.id)).returning() : await tx.insert(D).values({ ...values, userId, slug: await freeSlug(D, i.displayName, tx) }).returning();
     await tx.delete(DS).where(eq(DS.designerId, d.id));
     await tx.insert(DS).values([...new Set(specialisationIds)].map((specialisationId) => ({ designerId: d.id, specialisationId })));
+    if (d.schoolEmail && d.schoolEmail !== existing?.schoolEmail) await sendSchoolLink(tx, d);
     return d;
   });
+}
+
+/** They lost the email, or it never came. */
+export async function askSchoolAgain(userId: string): Promise<void> {
+  const d = await own(userId);
+  if (!d.schoolEmail) throw new Refused("Add your school email to your profile first.");
+  await limit(`school:${userId}`, 5, 86_400, TOO_MANY_LINKS);
+  await sendSchoolLink(db, d);
 }
 
 async function own(userId: string): Promise<Designer> {
@@ -82,12 +98,18 @@ export async function detailsOf(designerIds: string[]) {
   return { specs, services, portfolio };
 }
 
-/** Designers taking work. Ranked by fit first, then by availability, then by earned reviews. */
+/** What a visitor may see. The school address is not in it, so no page can show it by mistake. */
+const { course: _c, school: _s, schoolEmail: _e, schoolConfirmedAt: _a, ...OPEN } = getTableColumns(D);
+
+/**
+ * Designers taking work: students first, then by how soon they can start, then by earned reviews. The page says that
+ * students come first, because an order that is not explained looks like a verdict on the work.
+ */
 export async function listDesigners(f: { specialisationId?: string | null; state?: State | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
-  const rows = await db.select().from(D).where(and(
+  const rows = await db.select({ ...OPEN, student: STUDENT }).from(D).where(and(
     eq(D.status, "active"), isNull(D.pausedAt), f.includeDemo ? undefined : eq(D.isDemo, false), f.state ? eq(D.state, f.state) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
     f.specialisationId ? sql`exists (select 1 from designer_specialisations ds where ds.designer_id = ${D.id} and ds.specialisation_id = ${f.specialisationId})` : undefined,
-  )).orderBy(sql`${D.availability}`, sql`case when ${D.ratingCount} > 0 then ${D.ratingSum}::float8 / ${D.ratingCount} else 0 end desc`, D.createdAt).limit(f.limit ?? 40);
+  )).orderBy(sql`${STUDYING} desc`, sql`${D.availability}`, sql`case when ${D.ratingCount} > 0 then ${D.ratingSum}::float8 / ${D.ratingCount} else 0 end desc`, D.createdAt).limit(f.limit ?? 40);
   const { specs, services, portfolio } = await detailsOf(rows.map((r) => r.id));
   return rows.map((r) => ({ ...r, specs: specs.filter((s) => s.designerId === r.id), services: services.filter((s) => s.designerId === r.id), portfolio: portfolio.filter((p) => p.designerId === r.id) }));
 }

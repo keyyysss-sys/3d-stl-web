@@ -31,6 +31,7 @@ export async function closeAccount(email: string, go: boolean): Promise<{ stops:
     browsers.add(r.browser);
   }
   if (me) for (const r of await db.selectDistinct({ browser: Q.visitorId }).from(Q).where(eq(Q.userId, me))) browsers.add(r.browser);
+  if (me) for (const r of await db.select({ email: De.schoolEmail }).from(De).where(and(eq(De.userId, me), isNotNull(De.schoolEmail)))) written.add(r.email!);
 
   const did: string[] = [], note = (n: number | null, say: (n: number) => string) => { if (n) did.push(say(n)); };
   const open = await db.select({ code: R.code, userId: R.userId, visitorId: R.visitorId }).from(R).where(and(theirs(R), eq(R.status, "open")));
@@ -72,11 +73,11 @@ async function closeUser(tx: Conn, me: string, note: (n: number | null, say: (n:
     await tx.update(schema.printers).set({ status: "retired" }).where(eq(schema.printers.makerId, maker.id));
     note(1, () => "Take down their workshop and forget its address. Its name and ABN stay with the jobs they were paid for");
   }
-  const [designer] = await tx.update(De).set({ status: "draft", headline: "", bio: "", links: [] }).where(eq(De.userId, me)).returning({ id: De.id });
+  const [designer] = await tx.update(De).set({ status: "draft", headline: "", bio: "", links: [], course: null, school: null, schoolEmail: null, schoolConfirmedAt: null }).where(eq(De.userId, me)).returning({ id: De.id });
   if (designer) {
     await tx.update(schema.designerServices).set({ active: false }).where(eq(schema.designerServices.designerId, designer.id));
     await tx.delete(schema.portfolioItems).where(eq(schema.portfolioItems.designerId, designer.id));
-    note(1, () => "Take down their designer page and portfolio. The name stays with the projects they were paid for");
+    note(1, () => "Take down their designer page and portfolio, and forget where they study. The name stays with the projects they were paid for");
   }
 
   // What nothing else points at goes with the next daily tidy-up that finds it old enough.

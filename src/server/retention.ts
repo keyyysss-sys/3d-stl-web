@@ -53,6 +53,10 @@ export async function forgetUnused(now = new Date()): Promise<{ checkouts: numbe
       files += rows.length;
     }
 
+    // A school address that was never confirmed, or whose year ran out long enough ago that nobody is coming back to it.
+    await tx.execute(sql`update designers set course = null, school = null, school_email = null, school_confirmed_at = null
+      where (school_confirmed_at is null and school_email is not null and updated_at < ${old}) or school_confirmed_at < ${daysAgo(POLICY.studentDays + POLICY.keepUnusedDays)}`);
+
     // What an email said is only needed while someone might ask about it. That it was sent stays on record.
     await tx.execute(sql`update emails set html = '', text_body = ${`Removed after ${POLICY.keepEmailDays} days.`} where html <> '' and created_at < ${daysAgo(POLICY.keepEmailDays)}`);
     await tx.execute(sql`delete from webhook_events where processed_at < ${daysAgo(POLICY.keepUnusedDays)}`);
