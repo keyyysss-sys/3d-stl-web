@@ -34,6 +34,33 @@ You need a machine that runs Docker, a domain, and HTTPS in front. Four processo
 
 Without Docker, the same steps are `npm ci`, `npm run setup`, `npm run build` and `npm start`, with `npm run build:worker` and `npm run start:worker` for the worker. They read their settings from the environment, or from `.env.local`.
 
+## With the site on Netlify
+
+Netlify can build the site and serve its pages. It cannot run the marketplace, because three parts have to live somewhere else:
+
+| Part | Why not on Netlify |
+| --- | --- |
+| The worker. It prices uploads, sends email, offers orders to makers, keeps deadlines and pays people | It runs all the time, and OrcaSlicer alone is 640 MB. A function there [may be 250 MB at most and stops after 60 seconds](https://docs.netlify.com/build/functions/configuration/), or [15 minutes in the background](https://docs.netlify.com/build/functions/background-functions/) |
+| The files | Nothing that a function writes to disk is kept. They need a [bucket](INTEGRATIONS.md#file-storage) |
+| The database | Any Postgres 16 will do, as long as the site and the worker can both reach it over the internet. An address that goes through a pooler works |
+
+So you need a machine for the worker either way, and that machine can run everything. **The short way is to leave Netlify out and do [the first deploy](#the-first-deploy) above.** If you want the site on Netlify all the same:
+
+1. Make the database and the bucket.
+2. On the machine for the worker, fill in `.env` as above, with that database in `DATABASE_URL` and the `S3_…` settings. Then start the worker by itself. It prepares the database first.
+
+   ```bash
+   docker compose -f compose.worker.yaml up --build -d
+   ```
+
+3. Give the Netlify project the same settings, `AUTH_SECRET` included, and add `VISITOR_ADDRESS_HEADER=x-nf-client-connection-ip`. Without that one, all visitors share one rate limit. Give them to **production only**: Netlify also builds a copy of the site for every pull request, and with these settings that copy would work on real orders.
+4. Deploy again. Until everything the site needs is there, each page says what is missing.
+5. Choose where the functions run. [Netlify starts in Ohio](https://docs.netlify.com/build/functions/configuration/). A page asks the database several things in turn, so with the database in Sydney every page would cross the Pacific several times. What people type passes through there too. The privacy page already says that some of the companies we use handle details in the United States.
+
+When you update, do the worker's machine first, because that is what brings the database up to date. The old site works with the new database, and not the other way round. Netlify puts a new version of the site online by itself after every merge, so turn that off or be quick.
+
+What we tried: the build on Netlify, and on one machine the site with its database behind a pooler, its files in a bucket and the worker apart. We have not seen the site take an order on Netlify itself, so buy something there yourself before you open.
+
 ## Before real customers
 
 - [ ] The walk-through in [INTEGRATIONS.md](INTEGRATIONS.md#stripe) passes in Stripe's test mode
@@ -64,7 +91,7 @@ To go back, start the images from before. That works as long as the new version'
 ## Growing
 
 - **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`). Each server remembers lists of designs and makers for a few minutes, so a change can show on one before another.
-- **More slicing:** add workers. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time.
+- **More slicing:** add workers, each on a machine of its own with `compose.worker.yaml`. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time.
 - **Database connections:** each site server and each worker uses up to ten.
 - **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
 
@@ -122,7 +149,10 @@ Point an uptime checker at the first. Compose does not open the worker's port to
 | An order was paid for months ago and is still open | Somebody stopped halfway | Finish it or refund it. Stripe lets an Australian business hold customers' money for [90 days](https://docs.stripe.com/connect/account-balances) |
 | The database was restarted, or dropped out for a moment | Updates, or a move to another machine | Nothing. The site and the worker connect again by themselves within about a second. Background work that was cut off in the middle starts again after 15 minutes |
 | Emails say "held" | Resend is not connected | Connect it, then send the ones that still matter from **System** |
-| People are told they tried too often, all at once | The site thinks they are one person | Check `TRUSTED_PROXIES` and the proxy's `X-Forwarded-For` |
+| People are told they tried too often, all at once | The site thinks they are one person | Check `TRUSTED_PROXIES` and the proxy's `X-Forwarded-For`, or `VISITOR_ADDRESS_HEADER` if you set it |
+| Every page says "not open yet" | A setting is missing | The page names it. Set it where the site runs, then deploy again |
+| Big files and the 3D view do not open, small ones do | The bucket does not allow browsers to fetch files | Its CORS rule needs `GET` as well |
+| "self-signed certificate in certificate chain" in the log | The database signs with a certificate of its own | Download it from your provider and add `sslrootcert=/path/to/it.crt` to `DATABASE_URL` |
 | Uploads stop with "interrupted" | The bucket does not allow browsers to send files | Its CORS rule, in [INTEGRATIONS.md](INTEGRATIONS.md#file-storage) |
 
 Refund from the order's staff page, never from Stripe. That way the maker's share comes back too.
