@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx";
 import { moneyShort } from "@/lib/format";
 import { hobby } from "@/lib/hobbies";
 import { matStyle } from "@/lib/mats";
+import { whole } from "@/lib/typed";
 import { designers, specialisations } from "@/server/public";
 import { PageHead, Rating, Studies } from "@/ui/bits";
 import { NameTag } from "@/ui/name-tag";
@@ -23,7 +24,7 @@ export default function Page({ searchParams }: PageProps<"/designers">) {
 async function Directory({ params }: { params: PageProps<"/designers">["searchParams"] }) {
   const p = await params, q = one(p.q), kinds = await specialisations();
   const kind = kinds.find((k) => k.id === one(p.for)) ?? null, into = hobby(one(p.into));
-  const n = Math.min(480, Math.max(PAGE, Number(one(p.show)) || 0)), found = await designers({ specialisationId: kind?.id, into: into?.id, limit: n + 1 }), list = found.slice(0, n);
+  const n = whole(one(p.show), PAGE, 480), found = await designers({ specialisationId: kind?.id, into: into?.id, limit: n + 1 }), list = found.slice(0, n);
   const students = list.filter((d) => d.student), others = list.filter((d) => !d.student);
   const brief = (id?: string) => `/brief?${new URLSearchParams({ ...(id && { ask: id }), ...(kind && { for: kind.id }), ...(q && { q }) })}`;
   return (

@@ -1,4 +1,4 @@
-import { box, cast, codeIn, emailedLink, expect, test, wellMade } from "./kit";
+import { box, cast, codeIn, emailedLink, expect, rows, test, wellMade } from "./kit";
 
 const PHOTO = "public/renders/spur-gear-24.webp";
 
@@ -101,6 +101,15 @@ test("E, F, G: a broken part is redrawn by a designer, approved, paid for and se
   await c.sees("Waiting for a maker to accept");
 
   await expect.poll(async () => { await d.goto("/designer/payouts"); return d.page.getByRole("main").innerText(); }, { timeout: 30_000 }).toContain("Dryer timer gear");
+
+  // However long they talk, the newest messages show first and the very first can still be read.
+  await rows("insert into messages (id, thread_id, sender, body, created_at) select gen_random_uuid(), t.id, 'customer', 'Note ' || n, now() + n * interval '1 ms' from threads t join design_requests r on r.id = t.request_id, generate_series(1, 500) n where r.code = $1", [code]);
+  await c.goto(`/requests/${code}`);
+  await expect(c.text("Note 500", true)).toBeVisible();
+  await expect(c.text("Is the grub screw on the side of the hub?")).toHaveCount(0);
+  await c.link("Show earlier messages").click();
+  await expect(c.text("Is the grub screw on the side of the hub?")).toBeVisible();
+  await expect(c.link("Show newer messages")).toBeVisible();
 });
 
 test("a designer can pass on a brief, nobody else can read it, and the customer asks somebody else", async ({ open }, info) => {

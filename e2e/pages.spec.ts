@@ -42,6 +42,34 @@ test("an address that goes nowhere says so", async ({ open }) => {
   await wellMade(p.page, "not found");
 });
 
+test("an address with odd numbers or characters in it still opens a page", async ({ open }) => {
+  const p = await open("visitor");
+  for (const path of ["/designs?page=1e300", "/designs?page=1.3", "/designs?page=Infinity", "/designers?show=60.5", "/printers?show=30.5"]) {
+    await p.goto(path);
+    await expect(p.page.getByRole("heading", { level: 1 }).filter({ visible: true }).first(), path).toBeVisible();
+    await expect(p.page.getByText("Something broke on our side"), path).toHaveCount(0);
+  }
+  // The same words as for any code we do not know.
+  for (const code of ["P-NOBODY1", "a%00b"]) for (const [path, says] of [[`/orders/${code}`, "We cannot open that order here"], [`/requests/${code}`, "We cannot open that brief here"], [`/o/${code}/key`, "We cannot open that order here"]]) {
+    await p.goto(path);
+    await p.sees(says);
+  }
+});
+
+test("a suburb box asks once somebody stops typing, and Enter does not wait for the list", async ({ open }) => {
+  const p = await open("visitor"), box = p.page.getByRole("combobox", { name: /suburb/i }).filter({ visible: true }).first(), asked: string[] = [];
+  p.page.on("request", (r) => { if (r.url().includes("/api/localities?q=")) asked.push(new URL(r.url()).searchParams.get("q")!); });
+  await p.goto("/printers");
+  await box.click();
+  await box.pressSequentially("brunswick", { delay: 100 });
+  await expect(p.page.getByRole("option").filter({ visible: true }).first()).toContainText("Brunswick");
+  expect(asked).toEqual(["brunswick"]);
+  // The list still answers "brunswick" at this point.
+  await box.pressSequentially(" east");
+  await box.press("Enter");
+  await p.sees("Who prints near Brunswick East?");
+});
+
 test("the main menu works on a small screen and by keyboard", async ({ open }, info) => {
   const p = await open("visitor");
   await p.goto("/");

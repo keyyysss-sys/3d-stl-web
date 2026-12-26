@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { decideRefund, payAgain, refund, refundedByHand, resendRefund } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
 import { count, money } from "@/lib/format";
+import { whole } from "@/lib/typed";
 import type { OrderStatus } from "@/server/orders/state";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Status, type Tone } from "@/ui/bits";
@@ -51,7 +52,7 @@ const TONE: Partial<Record<OrderStatus, Tone>> = { accepted: "on", printing: "on
 export const OrderStatusTag = ({ status, late }: { status: OrderStatus; late?: boolean }) => late ? <Status tone="problem">Late</Status> : <Status tone={TONE[status] ?? "wait"}>{status === "finding_maker" ? "Waiting for a maker" : status === "needs_customer" ? "Customer to decide" : STATUS_LABEL[status]}</Status>;
 export const Actions = ({ children }: { children: ReactNode }) => <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">{children}</div>;
 export const viewOf = <V extends Record<string, string>>(views: V, v: string | null, fallback: keyof V & string): keyof V & string => (v && Object.hasOwn(views, v) ? v : fallback);
-export const pageOf = (v: string | null) => Math.min(500, Math.max(1, Math.floor(Number(v)) || 1));
+export const pageOf = (v: string | null) => whole(v, 1, 500);
 /** Where a maker or designer stands with us. */
 export const ProviderStatus = ({ status, paused }: { status: "draft" | "pending_review" | "active" | "suspended"; paused: boolean }) =>
   status === "active" ? <Status tone={paused ? "wait" : "on"}>{paused ? "Paused by them" : "Live"}</Status> : <Status tone={status === "suspended" ? "problem" : status === "draft" ? "off" : "wait"}>{status === "suspended" ? "Suspended" : status === "draft" ? "Still setting up" : "To check"}</Status>;

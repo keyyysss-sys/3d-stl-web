@@ -103,7 +103,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
                 <h2 className="text-xl">Messages with {talk.name}</h2>
                 {v.asked.filter((a) => a !== talk && a.thread && (hired ? a === hired || a.thread.last : a.thread.last || waiting.includes(a) || quotes.includes(a))).map((a) => <Link key={a.id} scroll={false} className="link text-sm" href={`/requests/${r.code}?chat=${a.slug}#messages`}>{a.name}{a.thread!.unread && " (new)"}</Link>)}
               </div>
-              <Thread threadId={talk.thread.id} empty={`Nothing yet. ${talk.name} may ask about sizes or fit here, and you can too.`} />
+              <Thread here={`/requests/${r.code}?chat=${talk.slug}`} page={q.messages} threadId={talk.thread.id} empty={`Nothing yet. ${talk.name} may ask about sizes or fit here, and you can too.`} />
             </section>
           )}
         </div>

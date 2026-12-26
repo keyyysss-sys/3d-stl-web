@@ -15,13 +15,13 @@ const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyse
 
 const cover = sql<string | null>`(select f.id from design_request_files rf join files f on f.id = rf.file_id where rf.request_id = ${R.id} and f.content_type like 'image/%' and f.content_type <> 'image/heic' order by f.created_at limit 1)`;
 
-/** Prints that are paid for and not finished yet. */
+/** Prints that are paid for and not finished yet. The ones that wait for their customer come first, so a long list never leaves those out. */
 export async function printsUnderWay(v: Viewer) {
   const rows = await db.select({
     code: O.code, title: O.title, status: O.status, delivery: O.delivery, totalCents: O.totalCents, dispatchBy: O.dispatchBy, arriveFrom: O.arriveFrom, arriveTo: O.arriveTo, carrier: O.carrier, trackingNumber: O.trackingNumber, trackingUrl: O.trackingUrl,
     placedAt: O.placedAt, deliveredAt: O.deliveredAt, maker: M.displayName, byHand: sql<boolean>`coalesce(${Q.basis} = 'manual', false)`, problem: sql<boolean>`exists (select 1 from refunds r where r.order_id = ${O.id} and r.status in ('requested','approved','processing'))`, ...LOOK,
   }).from(O).leftJoin(M, eq(M.id, O.makerId)).leftJoin(Q, eq(Q.id, O.quoteId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(A, eq(A.fileId, Q.modelFileId))
-    .where(and(theirOrders(v), eq(O.kind, "print"), notInArray(O.status, ["awaiting_payment", "completed", "cancelled", "refunded"]))).orderBy(sql`${O.arriveTo} asc nulls last`, desc(O.placedAt)).limit(60);
+    .where(and(theirOrders(v), eq(O.kind, "print"), notInArray(O.status, ["awaiting_payment", "completed", "cancelled", "refunded"]))).orderBy(sql`${O.status} in ('needs_customer', 'ready', 'delivered') desc`, sql`${O.arriveTo} asc nulls last`, desc(O.placedAt)).limit(60);
   return rows.map(withLook);
 }
 export type PrintUnderWay = Awaited<ReturnType<typeof printsUnderWay>>[number];

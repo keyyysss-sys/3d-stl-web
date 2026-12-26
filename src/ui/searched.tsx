@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { noNul } from "@/lib/typed";
 
 const ELSEWHERE = {
   designs: ["/designs", "look through designs"], upload: ["/upload", "upload a file"], brief: ["/brief", "have it designed"], fix: ["/brief/fix", "have a part remade"], printers: ["/printers", "find a maker"], designers: ["/designers", "find a designer"],
@@ -17,4 +18,4 @@ export function Searched({ q, here }: { q: string; here: keyof typeof ELSEWHERE 
   );
 }
 /** One value from the address bar, trimmed, or nothing. */
-export const one = (v: string | string[] | undefined, max = 300) => (Array.isArray(v) ? v[0] : v)?.trim().slice(0, max) || null;
+export const one = (v: string | string[] | undefined, max = 300) => noNul((Array.isArray(v) ? v[0] : v) ?? "").trim().slice(0, max) || null;

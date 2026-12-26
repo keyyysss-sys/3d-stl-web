@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { Refused } from "../errors";
@@ -40,11 +40,14 @@ export async function sideOf(viewer: ThreadViewer, threadId: string) {
   return { ...c, side, /** Why it is over, if it is. */ ended: moved || away ? `${why}, so this conversation has ended.` : null };
 }
 
-export async function readThread(viewer: ThreadViewer, threadId: string) {
-  const c = await sideOf(viewer, threadId);
-  const rows = await db.select().from(M).where(eq(M.threadId, threadId)).orderBy(asc(M.createdAt)).limit(500);
+const AT_ONCE = 500;
+/** The newest messages, oldest of them first. Page 2 is the ones before those, and so on back to the very first. */
+export async function readThread(viewer: ThreadViewer, threadId: string, asked = 1) {
+  const c = await sideOf(viewer, threadId), total = await db.$count(M, eq(M.threadId, threadId));
+  const page = Math.max(1, Math.min(asked, Math.ceil(total / AT_ONCE))), skip = (page - 1) * AT_ONCE;
+  const rows = (await db.select().from(M).where(eq(M.threadId, threadId)).orderBy(desc(M.createdAt), desc(M.id)).limit(AT_ONCE).offset(skip)).reverse();
   const files = rows.length ? await db.select({ messageId: schema.messageFiles.messageId, id: schema.files.id, filename: schema.files.filename, contentType: schema.files.contentType, bytes: schema.files.bytes }).from(schema.messageFiles).innerJoin(schema.files, eq(schema.files.id, schema.messageFiles.fileId)).where(inArray(schema.messageFiles.messageId, rows.map((r) => r.id))) : [];
-  return { ...c, messages: rows.map((r) => ({ id: r.id, sender: r.sender, body: r.body, at: r.createdAt, mine: (r.sender === "customer") === (c.side === "customer") && c.side !== "staff", files: files.filter((f) => f.messageId === r.id) })) };
+  return { ...c, page, total, /** Which message of them all the page starts with. */ first: total - skip - rows.length + 1, messages: rows.map((r) => ({ id: r.id, sender: r.sender, body: r.body, at: r.createdAt, mine: (r.sender === "customer") === (c.side === "customer") && c.side !== "staff", files: files.filter((f) => f.messageId === r.id) })) };
 }
 
 export async function markRead(viewer: ThreadViewer, threadId: string): Promise<void> {
@@ -80,6 +83,8 @@ export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { b
 }
 
 /** Conversations for a signed-in person, on either side, newest first. A maker who lost the job cannot open its page, so theirs goes from the list. */
+/** How many conversations the list shows, newest first. */
+export const LISTED = 100;
 export async function inbox(userId: string) {
   const { rows } = await db.execute<{ id: string; title: string; code: string; kind: string; side: string; other: string; other_slug: string | null; last_at: Date; preview: string | null; unread: boolean }>(sql`
     select t.id, coalesce(o.title, r.title) as title, coalesce(o.code, r.code) as code, case when o.id is null then 'request' else 'order' end as kind,
@@ -90,7 +95,7 @@ export async function inbox(userId: string) {
     from threads t left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id left join makers m on m.id = t.maker_id left join designers d on d.id = t.designer_id
     left join lateral (select body from messages where thread_id = t.id order by created_at desc limit 1) lm on true
     where (o.user_id = ${userId} or r.user_id = ${userId} or (m.user_id = ${userId} and not ${movedOn("t")}) or d.user_id = ${userId}) and t.last_message_at is not null
-    order by last_at desc limit 100`);
+    order by last_at desc limit ${LISTED}`);
   return rows;
 }
 

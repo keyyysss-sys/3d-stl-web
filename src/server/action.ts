@@ -3,6 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { describeError } from "../lib/describe-error";
 import { HOBBY_IDS, MOST_HOBBIES } from "../lib/hobbies";
+import { noNul } from "../lib/typed";
 import { Refused } from "./errors";
 import { NotAllowed } from "./orders/state";
 
@@ -31,10 +32,11 @@ export function explain(e: unknown): State {
   return { error: "Something went wrong on our side and nothing was changed. Please try again." };
 }
 
+const tidy = (v: unknown) => (typeof v === "string" ? noNul(v) : v);
 /** Reads a form with a zod shape. A field declared as an array collects every value with that name. */
 export function read<T extends z.ZodRawShape>(form: FormData, shape: T): z.infer<z.ZodObject<T>> {
   const raw: Record<string, unknown> = {};
-  for (const [k, type] of Object.entries(shape)) raw[k] = type instanceof z.ZodArray ? form.getAll(k).filter((v) => v !== "") : (form.get(k) ?? undefined);
+  for (const [k, type] of Object.entries(shape)) raw[k] = type instanceof z.ZodArray ? form.getAll(k).map(tidy).filter((v) => v !== "") : (tidy(form.get(k)) ?? undefined);
   return z.object(shape).parse(raw);
 }
 
@@ -58,7 +60,7 @@ export const f = {
   maybeId: () => z.preprocess(blank, z.uuid().optional()).transform((v) => v ?? null),
   ids: () => z.array(z.uuid()).max(30),
   list: (max = 30) => z.array(z.string().max(80)).max(max),
-  json: <T extends z.ZodType>(type: T) => z.preprocess((v) => { try { return JSON.parse(String(v)); } catch { return undefined; } }, type),
+  json: <T extends z.ZodType>(type: T) => z.preprocess((v) => { try { return JSON.parse(String(v), (_, x) => tidy(x)); } catch { return undefined; } }, type),
 } as const;
 
 /** Which hobbies somebody ticked. Anything we do not list is refused, so it can always be shown. */

@@ -35,7 +35,7 @@ function milestones(v: DesignerProjectView): Step[] {
   return all.map(([was, is, on, done], i) => { const past = done && (at === -1 || i < at); return { label: past ? was : is, at: past ? on : null, state: past ? "done" : i === at ? "now" : "next" }; });
 }
 
-async function Project({ params }: PageProps<"/designer/projects/[code]">) {
+async function Project({ params, searchParams }: PageProps<"/designer/projects/[code]">) {
   const { code } = await params, { userId } = await requireUser(`/designer/projects/${code}`);
   const v = await designerProject(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
@@ -78,7 +78,7 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
           {v.threadId && (v.filesOpen || v.talked) && (
             <section id="messages" className="mt-12 scroll-mt-6">
               <h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">Messages with {b.customer}</h2>
-              <Thread threadId={v.threadId} empty={`Nothing yet. Ask ${b.customer} here if you need a size or another photo.`} />
+              <Thread here={`/designer/projects/${o.code}`} page={(await searchParams).messages} threadId={v.threadId} empty={`Nothing yet. Ask ${b.customer} here if you need a size or another photo.`} />
             </section>
           )}
         </div>

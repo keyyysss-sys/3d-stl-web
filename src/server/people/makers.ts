@@ -1,4 +1,4 @@
-import { and, arrayContains, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, arrayContains, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { km } from "../../lib/format";
 import { uuidv7 } from "../../lib/ids";
 import { db, schema, type Conn } from "../db";
@@ -166,13 +166,15 @@ export async function whoPrints(includeDemo: boolean): Promise<"open" | "resting
 }
 
 export type MakerFilter = { from?: { lat: number; lng: number } | null; materialId?: string | null; modelId?: string | null; method?: "ship" | "collect" | null; state?: State | null; /** A hobby they share. */ into?: string | null; includeDemo: boolean; limit?: number };
+/** A live maker who is not resting and has a printer we have checked. `extra` says more about that printer. */
+export const makerTakesWork = (includeDemo: boolean, extra = sql``) => and(eq(M.status, "active"), isNull(M.pausedAt), includeDemo ? undefined : eq(M.isDemo, false),
+  sql`exists (select 1 from printers p left join printer_materials pm on pm.printer_id = p.id and pm.in_stock where p.maker_id = ${M.id} and p.status = 'active' and p.verification = 'verified' ${extra})`);
+
 /** The public directory: live makers only, nearest first when we know where the visitor is. */
 export async function listMakers(f: MakerFilter) {
   const distance = f.from ? sql<number | null>`distance_km(${f.from.lat}, ${f.from.lng}, ${M.publicLat}, ${M.publicLng})` : sql<number | null>`null::float8`;
-  const has = (extra: ReturnType<typeof sql>) => sql`exists (select 1 from printers p left join printer_materials pm on pm.printer_id = p.id and pm.in_stock where p.maker_id = ${M.id} and p.status = 'active' and p.verification = 'verified' ${extra})`;
   const rows = await db.select({ ...PUBLIC_MAKER, distanceKm: distance }).from(M).where(and(
-    eq(M.status, "active"), sql`${M.pausedAt} is null`, f.includeDemo ? undefined : eq(M.isDemo, false), f.method === "ship" ? eq(M.offersShipping, true) : f.method === "collect" ? eq(M.offersCollection, true) : undefined, f.state ? eq(M.state, f.state) : undefined, f.into ? arrayContains(M.into, [f.into]) : undefined,
-    has(sql`${f.materialId ? sql`and pm.material_id = ${f.materialId}` : sql``} ${f.modelId ? sql`and p.model_id = ${f.modelId}` : sql``}`),
+    makerTakesWork(f.includeDemo, sql`${f.materialId ? sql`and pm.material_id = ${f.materialId}` : sql``} ${f.modelId ? sql`and p.model_id = ${f.modelId}` : sql``}`), f.method === "ship" ? eq(M.offersShipping, true) : f.method === "collect" ? eq(M.offersCollection, true) : undefined, f.state ? eq(M.state, f.state) : undefined, f.into ? arrayContains(M.into, [f.into]) : undefined,
   )).orderBy(f.from ? distance : M.createdAt).limit(f.limit ?? 40);
   const printers = await printersOf(rows.map((r) => r.id), true);
   return rows.map((r) => ({ ...r, distanceKm: r.distanceKm === null ? null : Number(r.distanceKm), printers: printers.filter((p) => p.makerId === r.id) }));

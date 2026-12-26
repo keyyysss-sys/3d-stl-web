@@ -24,7 +24,7 @@ export default function Page(p: PageProps<"/designer/requests/[code]">) {
   return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Brief {...p} /></Suspense>;
 }
 
-async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
+async function Brief({ params, searchParams }: PageProps<"/designer/requests/[code]">) {
   const { code } = await params, { userId } = await requireUser(`/designer/requests/${code}`);
   const v = await designerBrief(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
@@ -45,7 +45,7 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
           {v.threadId && (v.filesOpen || v.talked) && (
             <section id="messages" className="mt-14 scroll-mt-6 border-t-2 border-ink pt-5">
               <h2 className="mb-5 text-xl">Messages with {b.customer}</h2>
-              <Thread threadId={v.threadId} empty={v.state === "hired" ? "Nothing yet." : `Nothing yet. If a size or a photo is missing, ask ${b.customer} here before you quote.`} />
+              <Thread here={`/designer/requests/${b.code}`} page={(await searchParams).messages} threadId={v.threadId} empty={v.state === "hired" ? "Nothing yet." : `Nothing yet. If a size or a photo is missing, ask ${b.customer} here before you quote.`} />
             </section>
           )}
         </div>

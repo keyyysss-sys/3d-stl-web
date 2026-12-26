@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { noNul } from "../../lib/typed";
 import { db, schema } from "../db";
 import type { State } from "../delivery/calendar";
 import { env } from "../env";
@@ -11,7 +12,7 @@ export type Place = Point & { suburb: string; state: State; postcode: string };
 
 /** Suburbs by name or postcode, best match first. */
 export async function searchPlaces(q: string, limit = 8): Promise<Place[]> {
-  const text = q.trim().toLowerCase().replace(/[%_\\]/g, "");
+  const text = noNul(q).trim().toLowerCase().replace(/[%_\\]/g, "");
   if (text.length < 2) return [];
   const [, name, state, code] = /^(.*?)(?:[\s,]+(nsw|vic|qld|sa|wa|tas|nt|act))?(?:[\s,]+(\d{4}))?$/.exec(text) ?? [];
   const l = schema.localities;

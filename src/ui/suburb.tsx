@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { useForm } from "./form";
 
@@ -18,23 +18,10 @@ export function SuburbField({ name = "place", label = "Suburb or postcode", hide
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(-1);
   const [note, setNote] = useState("");
-  const typed = useRef(false);
+  const typed = useRef(false), box = useRef<HTMLInputElement>(null);
+  /** Set while what they typed has no list yet, so the one on screen, if any, answers something else. */
+  const ask = useRef<{ now: () => void; drop: () => void } | null>(null);
   const error = useForm().state.fields?.[name];
-
-  useEffect(() => {
-    if (!typed.current || text.trim().length < 2) return;
-    const stop = new AbortController();
-    const wait = setTimeout(async () => {
-      const r = await fetch(`/api/localities?q=${encodeURIComponent(text)}`, { signal: stop.signal }).catch(() => null);
-      if (!r?.ok) return;
-      const found = (await r.json()) as Suburb[];
-      setList(found);
-      setAt(found.length ? 0 : -1);
-      setOpen(true);
-      setNote(found.length ? "" : "No suburb matches that. Check the spelling or try the postcode.");
-    }, 140);
-    return () => { clearTimeout(wait); stop.abort(); };
-  }, [text]);
 
   const pick = (s: Suburb) => {
     typed.current = false;
@@ -43,6 +30,30 @@ export function SuburbField({ name = "place", label = "Suburb or postcode", hide
     setNote("");
     onPick?.(s);
   };
+  const take = useEffectEvent(pick);
+
+  useEffect(() => {
+    if (!typed.current || text.trim().length < 2) return;
+    const stop = new AbortController();
+    let first = false, sent = false;
+    const look = async () => {
+      sent = true;
+      const found = await fetch(`/api/localities?q=${encodeURIComponent(text)}`, { signal: stop.signal }).then((r) => (r.ok ? (r.json() as Promise<Suburb[]>) : null)).catch(() => null);
+      if (stop.signal.aborted) return;
+      if (!found) { first = sent = false; setNote("We could not look that up. Please try again."); return; }
+      ask.current = null;
+      if (first && found.length) return take(found[0]);
+      setList(found);
+      setAt(found.length ? 0 : -1);
+      setOpen(document.activeElement === box.current);
+      setNote(found.length ? "" : "No suburb matches that. Check the spelling or try the postcode.");
+    };
+    // Long enough that somebody typing is asked about once, when they stop.
+    const wait = setTimeout(look, 300), drop = () => { clearTimeout(wait); stop.abort(); ask.current = null; };
+    ask.current = { drop, now: () => { first = true; clearTimeout(wait); if (!sent) void look(); } };
+    return drop;
+  }, [text]);
+
   const here = () => {
     setNote("Finding your suburb");
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
@@ -60,14 +71,17 @@ export function SuburbField({ name = "place", label = "Suburb or postcode", hide
       {hint && <p className="-mt-0.5 mb-2 text-sm text-ash">{hint}</p>}
       <div className="relative">
         <input
-          id={id} name={name} value={text} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && at >= 0 ? `${id}-${at}` : undefined}
+          ref={box} id={id} name={name} value={text} role="combobox" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && at >= 0 ? `${id}-${at}` : undefined}
           aria-invalid={error ? true : undefined} aria-describedby={note || error ? `${id}-note` : undefined} autoComplete="off" spellCheck={false} placeholder={placeholder} autoFocus={autoFocus} className={cx("input", small && "input-sm")}
           onChange={(e) => { typed.current = true; setText(e.target.value); if (e.target.value.trim().length < 2) { setOpen(false); setList([]); } }}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={(e) => {
+            // Quicker than the list: they get the first match for what they typed, never for what they had typed before.
+            if (e.key === "Enter" && ask.current) { e.preventDefault(); ask.current.now(); return; }
             if (!open || !list.length) return;
-            if (e.key === "ArrowDown") { e.preventDefault(); setAt((n) => (n + 1) % list.length); }
-            else if (e.key === "ArrowUp") { e.preventDefault(); setAt((n) => (n - 1 + list.length) % list.length); }
+            // They are choosing from what they see, so it stays as it is.
+            if (e.key === "ArrowDown") { e.preventDefault(); ask.current?.drop(); setAt((n) => (n + 1) % list.length); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); ask.current?.drop(); setAt((n) => (n - 1 + list.length) % list.length); }
             else if (e.key === "Enter" && at >= 0) { e.preventDefault(); pick(list[at]); }
             else if (e.key === "Escape") setOpen(false);
           }}

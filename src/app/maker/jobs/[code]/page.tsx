@@ -33,7 +33,7 @@ const GONE: Record<string, string> = {
 /** A price they worked out themselves is never passed on. */
 const wentOn = (how: string, handPriced: boolean) => `${GONE[how]}${!handPriced && ["declined", "expired", "cancelled_by_maker"].includes(how) ? ", so it went to another maker" : ""}.`;
 
-async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
+async function Job({ params, searchParams }: PageProps<"/maker/jobs/[code]">) {
   const { code } = await params, { userId } = await requireUser(`/maker/jobs/${code}`);
   const v = await makerJob(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
@@ -79,7 +79,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
           {(v.file || v.talked) && (
             <section id="messages" className="mt-12 scroll-mt-6">
               <h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">Messages with {v.customer}</h2>
-              {v.threadId ? <Thread threadId={v.threadId} empty={v.problem ? "Nothing yet." : `Nothing yet. Tell ${v.customer} if something about the file worries you before you print it.`} /> : <p className="text-ash">You can message {v.customer} once you accept.</p>}
+              {v.threadId ? <Thread here={`/maker/jobs/${o.code}`} page={(await searchParams).messages} threadId={v.threadId} empty={v.problem ? "Nothing yet." : `Nothing yet. Tell ${v.customer} if something about the file worries you before you print it.`} /> : <p className="text-ash">You can message {v.customer} once you accept.</p>}
             </section>
           )}
         </div>

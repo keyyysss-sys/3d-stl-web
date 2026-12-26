@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { codeOf } from "../../lib/typed";
 import { SENT_BACK, SETUP_PAGE, SUSPENDED, WORK_PAGE } from "../../ui/words";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
@@ -21,7 +22,7 @@ export const firstName = (full: string) => full.trim().split(/\s+/)[0];
 /** Until a maker accepts, what they were promised is on the offer, not yet on the order. */
 const shareOf = (status: string, totalCents: number, agreed: number, back: number) => split({ status, totalCents, platformFeeCents: totalCents - agreed }, back);
 
-/** Every job this maker holds or has been asked to take, with just enough to decide what to do next. */
+/** Every job this maker holds or has been asked to take, with just enough to decide what to do next. Finished ones come last, so they are what a long list leaves out. */
 export async function makerJobs(maker: MakerRow) {
   const rows = await db.select({
     offer: A.status, respondBy: A.respondBy, agreed: A.earningsCents, totalCents: O.totalCents, back: refundedOn, distanceKm: A.distanceKm, askedAt: A.createdAt,
@@ -30,7 +31,7 @@ export async function makerJobs(maker: MakerRow) {
     unread: sql<boolean>`coalesce(${T.lastMessageAt} > coalesce(${T.providerReadAt}, 'epoch'), false)`, paid: X.status,
   }).from(A).innerJoin(O, eq(O.id, A.orderId)).innerJoin(Q, eq(Q.id, O.quoteId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).innerJoin(schema.printers, eq(schema.printers.id, A.printerId))
     .leftJoin(schema.slices, eq(schema.slices.id, A.sliceId)).leftJoin(schema.designs, eq(schema.designs.id, Q.designId)).leftJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, Q.modelFileId)).leftJoin(T, and(eq(T.orderId, O.id), eq(T.makerId, A.makerId))).leftJoin(X, eq(X.orderId, O.id))
-    .where(and(eq(A.makerId, maker.id), or(eq(A.status, "offered"), and(inArray(A.status, ["accepted", "fulfilled"]), eq(O.makerId, maker.id))))).orderBy(desc(O.updatedAt)).limit(300);
+    .where(and(eq(A.makerId, maker.id), or(eq(A.status, "offered"), and(inArray(A.status, ["accepted", "fulfilled"]), eq(O.makerId, maker.id))))).orderBy(sql`${O.status} in ('completed', 'refunded', 'cancelled')`, desc(O.updatedAt)).limit(300);
   const jobs = rows.map(withLook).map(({ name, shipTo, agreed, totalCents, back, ...r }) => ({ ...r, earningsCents: shareOf(r.status, totalCents, agreed, back).providerCents, customer: firstName(name), going: r.delivery === "ship" && shipTo ? `${shipTo.suburb}, ${shipTo.state}` : null }));
   const soonest = (a: (typeof jobs)[number], b: (typeof jobs)[number]) => (a.dispatchBy ?? "9").localeCompare(b.dispatchBy ?? "9");
   const held = jobs.filter((j) => j.offer !== "offered");
@@ -57,7 +58,7 @@ export async function makerWaiting(maker: MakerRow) {
 export async function makerJob(userId: string, code: string) {
   const maker = await makerForUser(db, userId);
   const [row] = maker ? await db.select({ a: A, o: O, q: Q, material: schema.materials.name, printer: schema.printers, model: schema.printerModels }).from(A).innerJoin(O, eq(O.id, A.orderId)).innerJoin(Q, eq(Q.id, O.quoteId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId))
-    .innerJoin(schema.printers, eq(schema.printers.id, A.printerId)).innerJoin(schema.printerModels, eq(schema.printerModels.id, schema.printers.modelId)).where(and(eq(O.code, code.toUpperCase()), eq(A.makerId, maker.id))).orderBy(desc(A.attempt)).limit(1) : [];
+    .innerJoin(schema.printers, eq(schema.printers.id, A.printerId)).innerJoin(schema.printerModels, eq(schema.printerModels.id, schema.printers.modelId)).where(and(eq(O.code, codeOf(code)), eq(A.makerId, maker.id))).orderBy(desc(A.attempt)).limit(1) : [];
   if (!maker || !row) throw new Refused("We could not find that job.", 404);
   const { a, o, q, material, printer, model } = row;
   const mine = o.makerId === maker.id && ["accepted", "fulfilled"].includes(a.status), offered = a.status === "offered" && o.status === "finding_maker";
@@ -107,7 +108,7 @@ export async function handQuotes(maker: MakerRow) {
     title: Q.title, status: Q.status, quantity: Q.quantity, colour: Q.colour, quality: Q.quality, strength: Q.strength, problem: Q.problem, delivery: Q.delivery, suburb: Q.destSuburb, state: Q.destState, chosen: sql<boolean>`${Q.printerId} = ${MQ.printerId}`, listed: onOffer(Q.designId),
     material: schema.materials.name, fileId: schema.files.id, filename: schema.files.filename, meshId: An.meshFileId, x: An.sizeX, y: An.sizeY, z: An.sizeZ,
   }).from(MQ).innerJoin(Q, eq(Q.id, MQ.quoteId)).innerJoin(schema.printers, eq(schema.printers.id, MQ.printerId)).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).innerJoin(schema.files, eq(schema.files.id, Q.modelFileId)).leftJoin(An, eq(An.fileId, Q.modelFileId))
-    .where(eq(schema.printers.makerId, maker.id)).orderBy(desc(MQ.createdAt)).limit(60);
+    .where(eq(schema.printers.makerId, maker.id)).orderBy(sql`(${MQ.answeredAt} is null and ${MQ.declinedAt} is null and ${Q.status} = 'manual_requested' and ${Q.expiresAt} > now()) desc`, desc(MQ.createdAt)).limit(60);
   const all = rows.map((r) => ({ ...r, size: r.x ? ([r.x, r.y!, r.z!] as [number, number, number]) : null }));
   return { open: all.filter((r) => maker.status === "active" && !r.answeredAt && !r.declinedAt && r.status === "manual_requested" && r.until > new Date() && r.listed), past: all.filter((r) => r.answeredAt || r.declinedAt).map((r) => ({ ...r, ranOut: !!r.answeredAt && Math.min(+r.until, +heldUntil(r.answeredAt)) <= Date.now() })) };
 }

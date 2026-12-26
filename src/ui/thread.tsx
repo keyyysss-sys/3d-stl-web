@@ -1,19 +1,23 @@
+import Link from "next/link";
 import { after } from "next/server";
 import { cx } from "@/lib/cx";
 import { fileSize, when } from "@/lib/format";
+import { whole } from "@/lib/typed";
 import { getViewer } from "@/server/auth/viewer";
 import { markRead, readThread } from "@/server/messages/service";
 import { Composer } from "./composer";
+import { one } from "./searched";
 
-/** A conversation between the two people on a job. Kept with the job, so nothing is agreed out of sight. */
-export async function Thread({ threadId, empty }: { threadId: string; empty: string }) {
+/** A conversation between the two people on a job. Kept with the job, so nothing is agreed out of sight. `here` is the address of the page it is on, and `page` is how far back that address says to go. */
+export async function Thread({ threadId, empty, here, page }: { threadId: string; empty: string; here: string; page: string | string[] | undefined }) {
   const v = await getViewer();
-  const t = await readThread(v, threadId);
+  const t = await readThread(v, threadId, whole(one(page), 1, 500)), some = t.messages.length, back = (n: number) => `${here}${here.includes("?") ? "&" : "?"}messages=${n}#messages`;
   after(() => markRead(v, threadId).catch(() => {}));
   const customer = ("customerName" in t.subject ? t.subject.customerName : t.subject.name).split(" ")[0] || "the customer";
   return (
     <div>
-      {t.messages.length ? (
+      {some < t.total && <p className="mb-6 text-sm">{t.page === 1 ? `Only the newest ${some} of ${t.total} messages are here.` : `Messages ${t.first} to ${t.first + some - 1} of ${t.total}.`}{t.first > 1 && <> <Link href={back(t.page + 1)} className="link font-bold">Show earlier messages</Link></>}</p>}
+      {some ? (
         <ol className="grid gap-5">
           {t.messages.map((m) => (
             <li key={m.id} className={cx("max-w-[34rem] border-l-[3px] pl-4", m.mine ? "border-line" : "border-ink")}>
@@ -35,8 +39,10 @@ export async function Thread({ threadId, empty }: { threadId: string; empty: str
           ))}
         </ol>
       ) : !t.ended && <p className="text-ash">{empty}</p>}
-      {t.ended && <p className={cx("text-ash", t.messages.length > 0 && "mt-6")}>{t.ended}</p>}
-      {t.side !== "staff" && !t.ended && <Composer key={t.messages.length} threadId={threadId} to={t.side === "customer" ? t.provider.name : customer} />}
+      {t.ended && <p className={cx("text-ash", some > 0 && "mt-6")}>{t.ended}</p>}
+      {/* A new message goes at the end, so it is written where the end is. */}
+      {t.page > 1 ? <p className="mt-6 text-sm"><Link href={back(t.page - 1)} className="link font-bold">Show newer messages</Link></p>
+        : t.side !== "staff" && !t.ended && <Composer key={t.total} threadId={threadId} to={t.side === "customer" ? t.provider.name : customer} />}
     </div>
   );
 }

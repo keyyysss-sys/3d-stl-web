@@ -101,13 +101,16 @@ export async function detailsOf(designerIds: string[]) {
 /** What a visitor may see. The school address is not in it, so no page can show it by mistake. */
 const { course: _c, school: _s, schoolEmail: _e, schoolConfirmedAt: _a, ...OPEN } = getTableColumns(D);
 
+/** A live designer who is not resting. */
+export const designerTakesWork = (includeDemo: boolean) => and(eq(D.status, "active"), isNull(D.pausedAt), includeDemo ? undefined : eq(D.isDemo, false));
+
 /**
  * Designers taking work: students first, then by how soon they can start, then by earned reviews. The page says that
  * students come first, because an order that is not explained looks like a verdict on the work.
  */
-export async function listDesigners(f: { specialisationId?: string | null; state?: State | null; into?: string | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
+export async function listDesigners(f: { slug?: string; specialisationId?: string | null; state?: State | null; into?: string | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
   const rows = await db.select({ ...OPEN, student: STUDENT }).from(D).where(and(
-    eq(D.status, "active"), isNull(D.pausedAt), f.includeDemo ? undefined : eq(D.isDemo, false), f.state ? eq(D.state, f.state) : undefined, f.into ? arrayContains(D.into, [f.into]) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
+    designerTakesWork(f.includeDemo), f.slug === undefined ? undefined : eq(D.slug, f.slug), f.state ? eq(D.state, f.state) : undefined, f.into ? arrayContains(D.into, [f.into]) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
     f.specialisationId ? sql`exists (select 1 from designer_specialisations ds where ds.designer_id = ${D.id} and ds.specialisation_id = ${f.specialisationId})` : undefined,
   )).orderBy(sql`${STUDYING} desc`, sql`${D.availability}`, sql`case when ${D.ratingCount} > 0 then ${D.ratingSum}::float8 / ${D.ratingCount} else 0 end desc`, D.createdAt).limit(f.limit ?? 40);
   const { specs, services, portfolio } = await detailsOf(rows.map((r) => r.id));

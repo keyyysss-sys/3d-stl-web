@@ -2,6 +2,7 @@ import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { date, money } from "../../lib/format";
 import { humanCode, uuidv7 } from "../../lib/ids";
+import { codeOf } from "../../lib/typed";
 import { db, schema, type Tx } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
@@ -113,9 +114,8 @@ export async function inviteDesigners(viewer: ReqViewer, code: string, designerI
 
 type ReqViewer = Viewer & { orderKeys?: Record<string, string> };
 
-export async function getRequestFor(viewer: ReqViewer, code: string): Promise<DesignRequest> {
-  const [r] = await db.select().from(Req).where(eq(Req.code, code.toUpperCase()));
-  const key = viewer.orderKeys?.[code.toUpperCase()];
+export async function getRequestFor(viewer: ReqViewer, typed: string): Promise<DesignRequest> {
+  const code = codeOf(typed), [r] = await db.select().from(Req).where(eq(Req.code, code)), key = viewer.orderKeys?.[code];
   if (!r || !((viewer.userId && r.userId === viewer.userId) || (viewer.visitorId && r.visitorId === viewer.visitorId) || (key && tokenMatches(r, key)) || viewer.staff)) throw new Refused("We could not find that brief. Open it in the browser you wrote it in or from its private link, or sign in.", 404);
   return r;
 }
@@ -127,7 +127,7 @@ export async function designerForUser(userId: string) {
 /** A designer can read a brief only if the customer sent it to them. */
 export async function getRequestForDesigner(userId: string, code: string) {
   const designer = await designerForUser(userId);
-  const [row] = designer ? await db.select({ r: Req, i: Inv }).from(Req).innerJoin(Inv, and(eq(Inv.requestId, Req.id), eq(Inv.designerId, designer.id))).where(eq(Req.code, code.toUpperCase())) : [];
+  const [row] = designer ? await db.select({ r: Req, i: Inv }).from(Req).innerJoin(Inv, and(eq(Inv.requestId, Req.id), eq(Inv.designerId, designer.id))).where(eq(Req.code, codeOf(code))) : [];
   if (!designer || !row) throw new Refused("We could not find that brief.", 404);
   return { designer, request: row.r, invite: row.i };
 }
@@ -214,7 +214,7 @@ export async function closeRequest(viewer: ReqViewer, code: string): Promise<voi
 }
 
 async function projectOrder(tx: Tx, code: string) {
-  const [found] = await tx.select({ id: O.id }).from(O).where(and(eq(O.code, code.toUpperCase()), eq(O.kind, "design")));
+  const [found] = await tx.select({ id: O.id }).from(O).where(and(eq(O.code, codeOf(code)), eq(O.kind, "design")));
   if (!found) throw new Refused("We could not find that project.", 404);
   const o = await lockOrder(tx, found.id);
   const [row] = await tx.select({ p: Proj, r: Req, prop: Prop }).from(Proj).innerJoin(Req, eq(Req.id, Proj.requestId)).innerJoin(Prop, eq(Prop.id, Proj.proposalId)).where(eq(Proj.id, o.projectId!));

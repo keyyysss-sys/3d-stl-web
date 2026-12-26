@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, or, sql, type SQL } from "drizzle-orm";
+import { codeOf } from "../../lib/typed";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
 import { Refused } from "../errors";
@@ -52,9 +53,8 @@ export async function move(tx: Conn, o: Order, to: OrderStatus, by: { actor: Act
 }
 
 /** Customers see their own orders: by account, or by the link we emailed, which sets a cookie. */
-export async function getOrderFor(viewer: Viewer, code: string): Promise<Order> {
-  const [o] = await db.select().from(O).where(eq(O.code, code.toUpperCase()));
-  const key = viewer.orderKeys?.[code.toUpperCase()];
+export async function getOrderFor(viewer: Viewer, typed: string): Promise<Order> {
+  const code = codeOf(typed), [o] = await db.select().from(O).where(eq(O.code, code)), key = viewer.orderKeys?.[code];
   const allowed = o && ((viewer.userId && o.userId === viewer.userId) || (viewer.visitorId && o.visitorId === viewer.visitorId) || (key && tokenMatches(o, key)) || viewer.staff);
   if (!allowed) throw new Refused("We could not find that order. Open it from the link in your email, or sign in.", 404);
   return o;

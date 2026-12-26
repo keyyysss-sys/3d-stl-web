@@ -4,6 +4,7 @@ import { Fragment, Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { asTitle, HOBBIES, hobby } from "@/lib/hobbies";
+import { whole } from "@/lib/typed";
 import { categories, designs } from "@/server/public";
 import { PageHead } from "@/ui/bits";
 import { DesignCard, PricesNote } from "@/ui/design-card";
@@ -19,7 +20,7 @@ export default function Page({ searchParams }: PageProps<"/designs">) {
 
 async function Catalogue({ params }: { params: PageProps<"/designs">["searchParams"] }) {
   const p = await params;
-  const asked = one(p.q), words = one(p.words) ?? asked, page = Math.max(1, Number(one(p.page)) || 1);
+  const asked = one(p.q), words = one(p.words) ?? asked, page = whole(one(p.page), 1, 500);
   const cats = await categories();
   const cat = cats.find((c) => c.id === one(p.in)), into = hobby(one(p.into));
   const { items, total } = await designs({ q: words, categoryId: cat?.id, into: into?.id, limit: PER_PAGE, offset: (page - 1) * PER_PAGE });

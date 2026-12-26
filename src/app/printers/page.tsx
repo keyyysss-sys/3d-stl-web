@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
 import { asTitle, HOBBIES, hobby } from "@/lib/hobbies";
+import { whole } from "@/lib/typed";
 import { getPlace } from "@/server/place";
 import { anybody, makers, materials, near, printerModels } from "@/server/public";
 import { BuildSpace } from "@/ui/build-space";
@@ -26,7 +27,7 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
   const p = await params, q = one(p.q), place = await getPlace(), from = near(place);
   const [mats, models, everyone, there] = await Promise.all([materials(), printerModels(), makers({ from, limit: 500 }), anybody()]);
   const material = mats.find((m) => m.id === one(p.material)) ?? null, model = models.find((m) => m.id === one(p.model)) ?? null, into = hobby(one(p.into));
-  const method = (["ship", "collect"] as const).find((m) => m === one(p.by)) ?? null, n = Math.min(500, Math.max(PAGE, Number(one(p.show)) || 0));
+  const method = (["ship", "collect"] as const).find((m) => m === one(p.by)) ?? null, n = whole(one(p.show), PAGE, 500);
   const list = material || model || method || into ? await makers({ from, materialId: material?.id, modelId: model?.id, method, into: into?.id, limit: 500 }) : everyone;
   const having = (id: string) => everyone.filter((m) => m.printers.some((x) => x.modelId === id)).length;
   const to = (x: Record<string, string | null>) => {

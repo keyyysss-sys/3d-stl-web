@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { HOBBIES, type Hobby } from "../lib/hobbies";
 import { fromPrices, workedExamples, type FromPrice } from "./catalogue/prices";
 import { categoryCounts, getListing, listDesigns, type Listing } from "./catalogue/service";
@@ -8,8 +8,8 @@ import { db, schema } from "./db";
 import type { State } from "./delivery/calendar";
 import { demoVisible } from "./matching/query";
 import { modelChoices } from "./orders/maker-view";
-import { listDesigners } from "./people/designers";
-import { listMakers, PUBLIC_MAKER, printersOf, whoPrints } from "./people/makers";
+import { designerTakesWork, listDesigners } from "./people/designers";
+import { listMakers, makerTakesWork, PUBLIC_MAKER, printersOf, whoPrints } from "./people/makers";
 import { reviewsFor } from "./reviews/service";
 
 /** Pages everyone sees the same are read from here and kept for a minute, so a busy day does not reach the database. */
@@ -150,7 +150,7 @@ export async function designer(slug: string) {
   "use cache";
   cacheLife("minutes");
   cacheTag("designers");
-  const d = (await listDesigners({ includeDemo: demoVisible(), limit: 500 })).find((x) => x.slug === slug);
+  const [d] = await listDesigners({ slug, includeDemo: demoVisible() });
   if (!d) return null;
   const [reviews, [done]] = await Promise.all([reviewsFor({ designerId: d.id }), db.select(HELPED).from(schema.orders).where(and(eq(schema.orders.designerId, d.id), eq(schema.orders.status, "completed")))]);
   return { ...d, reviews, finished: done.n, helped: done.people };
@@ -161,13 +161,13 @@ export async function hobbies(): Promise<(Hobby & { designs: number; makers: num
   "use cache";
   cacheLife("minutes");
   cacheTag("designs", "makers", "designers");
-  const D = schema.designs, id = sql<string>`unnest(${D.into})`;
-  const [ds, ms, gs] = await Promise.all([
-    db.select({ id, n: sql<number>`count(*)::int` }).from(D).where(eq(D.status, "published")).groupBy(id),
-    listMakers({ includeDemo: demoVisible(), limit: 5000 }), listDesigners({ includeDemo: demoVisible(), limit: 5000 }),
-  ]);
-  const into = (people: { into: string[] }[], h: string) => people.filter((p) => p.into.includes(h)).length;
-  return HOBBIES.map((h) => ({ ...h, designs: ds.find((d) => d.id === h.id)?.n ?? 0, makers: into(ms, h.id), designers: into(gs, h.id) })).filter((h) => h.designs + h.makers + h.designers > 0);
+  const { designs: D, makers: M, designers: G } = schema;
+  const each = async (T: typeof D | typeof M | typeof G, where?: SQL) => {
+    const id = sql<string>`unnest(${T.into})`, rows = await db.select({ id, n: sql<number>`count(distinct ${T.id})::int` }).from(T).where(where).groupBy(id);
+    return (h: string) => rows.find((r) => r.id === h)?.n ?? 0;
+  };
+  const [ds, ms, gs] = await Promise.all([each(D, eq(D.status, "published")), each(M, makerTakesWork(demoVisible())), each(G, designerTakesWork(demoVisible()))]);
+  return HOBBIES.map((h) => ({ ...h, designs: ds(h.id), makers: ms(h.id), designers: gs(h.id) })).filter((h) => h.designs + h.makers + h.designers > 0);
 }
 
 /** Services designers have added most recently. */

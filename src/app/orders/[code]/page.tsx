@@ -44,7 +44,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
   if (v.requestCode) redirect(`/requests/${v.requestCode}`);
   // Whoever is making it, or the person we are asking right now.
   const who = v.maker ?? v.asked, turn = v.part?.meshId && v.part.size && !v.part.image;
-  const o = v.order, fresh = one((await searchParams).new) === "1", busy = !["completed", "cancelled", "refunded"].includes(o.status);
+  const o = v.order, q = await searchParams, fresh = one(q.new) === "1", at = { here: `/orders/${o.code}`, page: q.messages }, busy = !["completed", "cancelled", "refunded"].includes(o.status);
   return (
     <div className="wrap pb-20">
       {/* Choosing the first maker takes a second or two, so look again soon until there is a name to show. */}
@@ -67,9 +67,9 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           {v.can.review && <Section title={`How did ${v.maker!.name} do?`}><ReviewForm code={o.code} /></Section>}
           {v.review && <Section title="Your review"><p><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></Section>}
           {o.placedAt && (v.threadId || !(["cancelled", "refunded"].includes(o.status) || v.stuck?.why === "theirs")) && <Section id="messages" title={v.maker ? `Messages with ${v.maker.name}` : "Messages"}>
-            {v.threadId ? <Thread threadId={v.threadId} empty="Nothing yet. Ask about fit, finish or timing here, and it stays with your order." /> : <p className="text-ash">You can message the maker as soon as one accepts the job.</p>}
+            {v.threadId ? <Thread {...at} threadId={v.threadId} empty="Nothing yet. Ask about fit, finish or timing here, and it stays with your order." /> : <p className="text-ash">You can message the maker as soon as one accepts the job.</p>}
           </Section>}
-          {v.earlier.map((t) => <details key={t.id} open={t.unread} className="mt-8"><summary className="link w-fit cursor-pointer text-sm">Earlier messages with {t.name}</summary><div className="mt-5"><Thread threadId={t.id} empty="" /></div></details>)}
+          {v.earlier.map((t) => <details key={t.id} open={t.unread || !!q.messages} className="mt-8"><summary className="link w-fit cursor-pointer text-sm">Earlier messages with {t.name}</summary><div className="mt-5"><Thread {...at} threadId={t.id} empty="" /></div></details>)}
           <Section title="What has happened">
             <ol className="border-t border-line">{v.events.map((e) => <li key={e.id} className="grid gap-x-6 border-b border-line py-3 text-sm sm:grid-cols-[9rem_1fr]"><time className="figures text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time><span>{e.message}</span></li>)}</ol>
           </Section>
