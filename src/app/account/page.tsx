@@ -95,7 +95,7 @@ type Ask = { key: string; look: Look; title: string; say: ReactNode; act: string
 
 function printAsk(o: PrintUnderWay): Ask[] {
   const a = { key: o.code, look: o.look, title: o.title, href: `/orders/${o.code}` };
-  if (o.status === "needs_customer") return [{ ...a, say: `Nobody nearby can print it for ${money(o.totalCents)}. Wait for someone, or get your money back.`, act: "Decide" }];
+  if (o.status === "needs_customer") return [{ ...a, say: o.byHand ? "The maker who worked out the price has not taken it. You can have your money back." : `Nobody nearby can print it for ${money(o.totalCents)}. Wait for someone, or get your money back.`, act: "Decide" }];
   if (o.status === "ready") return [{ ...a, say: `${o.maker} has it ready for you.`, act: "See where to collect" }];
   if (o.status === "delivered" && !o.problem) return [{ ...a, say: <>Check it over{o.deliveredAt && <> by {when(new Date(o.deliveredAt.getTime() + POLICY.daysToCheck * 86_400_000))}</>}. After that {o.maker} is paid.</>, act: "Check it" }];
   return [];

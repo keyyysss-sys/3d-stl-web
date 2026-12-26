@@ -10,6 +10,8 @@ import { assertMove, AT_WORK, NotAllowed, type Actor, type OrderStatus } from ".
 export type Order = typeof schema.orders.$inferSelect;
 export type Assignment = typeof schema.assignments.$inferSelect;
 export const O = schema.orders;
+/** Where it is going, for finding the nearest maker. */
+export const pointOf = (o: Pick<Order, "destLat" | "destLng">) => (o.destLat !== null && o.destLng !== null ? { lat: o.destLat, lng: o.destLng } : null);
 
 /** Guest links are derived, not stored, so a database leak does not open anyone's order. */
 export const orderToken = (id: string) => createHmac("sha256", env().AUTH_SECRET).update(`order:${id}`).digest("base64url").slice(0, 32);

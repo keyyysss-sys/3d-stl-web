@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { schema, type Conn } from "../db";
 import { enqueue } from "../jobs/queue";
@@ -61,9 +61,8 @@ export async function searchAgain(tx: Conn, job: Order[], by: Parameters<typeof 
     if (o.status === "finding_maker") await logEvent(tx, o.id, { actor: by.actor, userId: by.userId, to: "finding_maker", message: by.message });
     else await move(tx, o, "finding_maker", by, { makerId: null, printerId: null });
   }
-  await tx.update(schema.waitlist).set({ notifiedAt: new Date() }).where(and(inArray(schema.waitlist.orderId, job.map((o) => o.id)), isNull(schema.waitlist.notifiedAt)));
   await askAround(tx, job[0]);
 }
 
 /** Books the search for a maker. One search covers everything in the parcel, and it is safe to repeat. */
-export const askAround = (tx: Conn, o: Order) => enqueue(tx, "order.offer", { orderId: o.id }, { dedupeKey: `offer:${o.parcelId ?? o.id}` });
+export const askAround = (tx: Conn, o: Pick<Order, "id" | "parcelId">) => enqueue(tx, "order.offer", { orderId: o.id }, { dedupeKey: `offer:${o.parcelId ?? o.id}` });

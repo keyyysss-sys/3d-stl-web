@@ -8,8 +8,9 @@ import { finishOrder, openRefund, refundedSoFar } from "../payments/service";
 import { canPartRefund, refundOwed } from "../payments/split";
 import { hasOpenProblem, liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "./core";
 import { resume } from "./finish";
-import { comesBack, jobOf, leaveParcel, titles } from "./parcel";
+import { askAround, comesBack, jobOf, leaveParcel, searchAgain, titles } from "./parcel";
 import { canMove, CUSTOMER_CAN_CANCEL } from "./state";
+import { whyStuck } from "./stuck";
 
 type By = { userId: string | null };
 
@@ -40,12 +41,23 @@ export async function cancelOrder(orderId: string, by: By): Promise<void> {
   });
 }
 
+/** Others would cost more, and the customer would rather wait. We look again straight away, because days may have gone by since we last did. */
 export async function keepWaiting(orderId: string, by: By): Promise<void> {
   await db.transaction(async (tx) => {
-    for (const o of await jobOf(tx, await lockOrder(tx, orderId))) {
-      await move(tx, o, "waitlisted", { actor: "customer", userId: by.userId, message: "You chose to wait for a maker at your price." });
-      await tx.insert(schema.waitlist).values({ email: o.email, orderId: o.id, suburb: o.shipTo?.suburb, lat: o.destLat, lng: o.destLng });
-    }
+    const o = await lockOrder(tx, orderId), stuck = await whyStuck(tx, o);
+    if (stuck && "maker" in stuck) throw new Refused(`This price was worked out by hand, so only ${stuck.maker} can print it. There is nobody to wait for.`, 409);
+    for (const x of await jobOf(tx, o)) await move(tx, x, "waitlisted", { actor: "customer", userId: by.userId, message: "You chose to wait for a maker at your price." });
+    await askAround(tx, o);
+  });
+}
+
+/** The maker whose price it was has not taken it, and the customer would rather ask them again than have their money back. */
+export async function askMakerAgain(orderId: string, by: By): Promise<void> {
+  await db.transaction(async (tx) => {
+    const o = await lockOrder(tx, orderId), stuck = await whyStuck(tx, o);
+    if (stuck?.why === "theirs") throw new Refused(`${stuck.maker} said no to this, so asking again would not help. Cancel it for a full refund, then ask other makers for a price.`, 409);
+    if (stuck?.why !== "slow") throw new Refused("This order just changed. Refresh and try again.", 409);
+    await searchAgain(tx, [o], { actor: "customer", userId: by.userId, message: `You asked ${stuck.maker} again.` });
   });
 }
 

@@ -6,6 +6,7 @@ import { refundsOf } from "../orders/core";
 import { modelChoices, ratesOf } from "../orders/maker-view";
 import { comesBack, jobOf } from "../orders/parcel";
 import type { OrderStatus } from "../orders/state";
+import { whyStuck } from "../orders/stuck";
 import { canPartRefund, refundedOn, refundNeedsUs, split } from "../payments/split";
 import { detailsOf } from "../people/designers";
 import { printersOf } from "../people/makers";
@@ -94,12 +95,13 @@ export async function staffOrder(code: string) {
     jobOf(db, o),
   ]);
   const paid = payment.find((p) => ["succeeded", "partially_refunded", "refunded"].includes(p.status)) ?? payment[0] ?? null;
-  const [messages, disputes] = await Promise.all([
+  const [stuck, messages, disputes] = await Promise.all([
+    whyStuck(db, o),
     threads.length ? db.select({ id: schema.messages.id, at: schema.messages.createdAt, sender: schema.messages.sender, body: schema.messages.body, files: sql<{ id: string; name: string }[]>`coalesce((select json_agg(json_build_object('id', f.id, 'name', f.filename)) from message_files mf join files f on f.id = mf.file_id where mf.message_id = ${schema.messages.id}), '[]'::json)` }).from(schema.messages).where(inArray(schema.messages.threadId, threads.map((t) => t.id))).orderBy(asc(schema.messages.createdAt)).limit(200) : [],
     paid ? db.select().from(Di).where(eq(Di.paymentId, paid.id)).orderBy(desc(Di.createdAt)) : [],
   ]);
   const refunded = refunds.filter((r) => r.status === "succeeded").reduce((n, r) => n + r.amountCents, 0);
-  return { order: o, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages, disputes, account: account ?? null, siblings, parcel: siblings.filter((x) => o.parcelId && x.parcelId === o.parcelId), prints: job.length, share: split(o, refunded), refundedCents: refunded, leftCents: comesBack(o, job) - refunded, partOk: canPartRefund(o) };
+  return { order: o, stuck, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages, disputes, account: account ?? null, siblings, parcel: siblings.filter((x) => o.parcelId && x.parcelId === o.parcelId), prints: job.length, share: split(o, refunded), refundedCents: refunded, leftCents: comesBack(o, job) - refunded, partOk: canPartRefund(o) };
 }
 export type StaffOrder = NonNullable<Awaited<ReturnType<typeof staffOrder>>>;
 

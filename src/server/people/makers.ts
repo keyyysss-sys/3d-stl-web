@@ -5,8 +5,7 @@ import { db, schema, type Conn } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
 import { distanceKm, publicPoint, suburbPoint, type Point } from "../geo";
-import { enqueue } from "../jobs/queue";
-import { withdrawOffers } from "../orders/assign";
+import { lookAtWaiting, withdrawOffers } from "../orders/assign";
 import { makerForUser } from "../orders/core";
 
 const { makers: M, printers: P, printerMaterials: PM } = schema;
@@ -93,7 +92,7 @@ export async function savePrinter(userId: string, printerId: string | null, i: P
       [{ id }] = await tx.insert(P).values({ ...values, makerId: maker.id, verification: "pending" }).returning({ id: P.id });
     }
     await tx.insert(PM).values(materials.map((m) => ({ ...m, printerId: id! })));
-    await enqueue(tx, "waitlist.check", { makerId: maker.id }, { dedupeKey: "waitlist" });
+    await lookAtWaiting(tx);
     return { id: id!, checking };
   });
 }
@@ -128,7 +127,7 @@ export async function setMakerPaused(userId: string, paused: boolean): Promise<{
     if (!maker) throw new Refused("We could not find your maker profile.", 404);
     await tx.update(M).set({ pausedAt: paused ? new Date() : null }).where(eq(M.id, maker.id));
     if (paused) return { handedBack: await withdrawOffers(tx, { makerId: maker.id }) };
-    await enqueue(tx, "waitlist.check", { makerId: maker.id }, { dedupeKey: "waitlist" });
+    await lookAtWaiting(tx);
     return { handedBack: 0 };
   });
 }
@@ -138,9 +137,9 @@ export async function setPrinterStatus(userId: string, printerId: string, status
     const maker = await makerForUser(tx, userId);
     const [p] = maker ? await tx.update(P).set({ status }).where(and(eq(P.id, printerId), eq(P.makerId, maker.id))).returning() : [];
     if (!p) throw new Refused("We could not find that printer.", 404);
-    if (status !== "active") return { handedBack: await withdrawOffers(tx, { printerId }) };
-    await enqueue(tx, "waitlist.check", { makerId: maker!.id }, { dedupeKey: "waitlist" });
-    return { handedBack: 0 };
+    const handedBack = status === "active" ? 0 : await withdrawOffers(tx, { printerId });
+    await lookAtWaiting(tx);
+    return { handedBack };
   });
 }
 

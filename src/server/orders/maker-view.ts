@@ -59,7 +59,7 @@ export async function makerJob(userId: string, code: string) {
   if (!maker || !row) throw new Refused("We could not find that job.", 404);
   const { a, o, q, material, printer, model } = row;
   const mine = o.makerId === maker.id && ["accepted", "fulfilled"].includes(a.status), offered = a.status === "offered" && o.status === "finding_maker";
-  if (!mine && !offered) return { gone: true as const, code: o.code, title: o.title, how: a.status };
+  if (!mine && !offered) return { gone: true as const, code: o.code, title: o.title, how: a.status, handPriced: q.basis === "manual" };
   const S = schema.slices, P = schema.slicerProfiles;
   const [[slice], [file], [an], [design], events, [thread], [transfer], [review], problem, [{ back }], parcel, job] = await Promise.all([
     a.sliceId ? db.select().from(S).where(eq(S.id, a.sliceId)) : [],
@@ -90,7 +90,7 @@ export async function makerJob(userId: string, code: string) {
     printer: { name: printer.nickname, model: `${model.manufacturer} ${model.model}` }, /** Null once they can no longer open it. */ file: open ? file : null, design: q.designId ? design : null,
     slice: slice?.status === "done" ? { printSeconds: slice.printSeconds!, grams: slice.filamentGrams!, layers: slice.layers, version: slice.slicerVersion, warnings: slice.warnings, projectFileId: open ? slice.projectFileId : null, machine: named(slice.machineProfileId), process: named(slice.processProfileId), filament: named(slice.filamentProfileId), settings: slice.settings } : null,
     // Only what has happened since it reached this maker, starting with the line saved in the same moment. Who was asked before them is not their business.
-    events: historyFor(events.filter((e) => e.createdAt >= a.createdAt), firstName(o.customerName)), threadId: thread?.id ?? null, talked: !!thread?.last,
+    events: historyFor(events.filter((e) => e.createdAt >= a.createdAt && !(e.actor === "system" && e.toStatus === "finding_maker")), firstName(o.customerName)), threadId: thread?.id ?? null, talked: !!thread?.last,
     transfer: transfer ? { status: transfer.status, amountCents: transfer.amountCents, sentCents: transfer.sentCents, reason: transfer.blockedReason, paidAt: transfer.paidAt } : null,
     review: review?.status === "published" ? { rating: review.rating, body: review.body } : null, problem,
   };

@@ -15,7 +15,7 @@ export type JobPayloads = {
   "payment.balance": Record<string, never>;
   "webhook.process": { eventId: string };
   "design.sync": { sourceId: string };
-  "waitlist.check": { makerId: string };
+  "waitlist.check": Record<string, never>;
   "data.tidy": Record<string, never>;
   "storage.remove": { key: string };
 };

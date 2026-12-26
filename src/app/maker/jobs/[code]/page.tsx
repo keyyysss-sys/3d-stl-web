@@ -26,15 +26,17 @@ export default function Page(p: PageProps<"/maker/jobs/[code]">) {
 }
 
 const GONE: Record<string, string> = {
-  declined: "You passed on this one, so it went to another maker.", expired: "The time to answer ran out, so it went to another maker.", withdrawn: "This job was taken back, because you paused or the customer cancelled.",
-  cancelled_by_maker: "You handed this one back, so it went to another maker.", offered: "The customer cancelled this order before you answered.", accepted: "This job is no longer with you.", fulfilled: "This job is no longer with you.",
+  declined: "You passed on this one", expired: "The time to answer ran out", cancelled_by_maker: "You handed this one back", withdrawn: "This job was taken back, because you paused or the customer cancelled",
+  offered: "The customer cancelled this order before you answered", accepted: "This job is no longer with you", fulfilled: "This job is no longer with you",
 };
+/** A price they worked out themselves is never passed on. */
+const wentOn = (how: string, handPriced: boolean) => `${GONE[how]}${!handPriced && ["declined", "expired", "cancelled_by_maker"].includes(how) ? ", so it went to another maker" : ""}.`;
 
 async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
   const { code } = await params, { userId } = await requireUser(`/maker/jobs/${code}`);
   const v = await makerJob(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
-  if (v.gone) return <div className="max-w-2xl py-12"><h1 className="text-2xl">{v.title}</h1><p className="mt-3 text-lg">{GONE[v.how]}</p><Link href="/maker" className="btn btn-plain mt-7">Back to your jobs</Link></div>;
+  if (v.gone) return <div className="max-w-2xl py-12"><h1 className="text-2xl">{v.title}</h1><p className="mt-3 text-lg">{wentOn(v.how, v.handPriced)}</p><Link href="/maker" className="btn btn-plain mt-7">Back to your jobs</Link></div>;
   const { order: o, part: p, slice: s } = v, make = `${p.quantity} × ${p.material}`, toMake = ["finding_maker", "accepted", "printing"].includes(o.status);
   return (
     <>
@@ -90,7 +92,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
           )}
           <div className="mt-9"><Docket lines={[{ label: "The customer paid", cents: o.totalCents, note: o.postageCents ? `Includes ${money(o.postageCents)} for ${o.postageLabel.toLowerCase()}` : o.delivery === "collect" ? "Collection, so no postage" : o.postageLabel }, ...(v.backCents ? [{ label: "Refunded to them", cents: -v.backCents }] : []), ...(v.earningsCents ? [{ label: "Our commission", cents: -v.commissionCents }] : [])]} totalCents={v.earningsCents} totalLabel="You earn" /></div>
           {v.transfer && <PayLine t={v.transfer} page="maker" />}
-          {!v.offered && ["accepted", "printing"].includes(o.status) && <div className="mt-7"><GiveUp id={o.id} prints={v.prints} /></div>}
+          {!v.offered && ["accepted", "printing"].includes(o.status) && <div className="mt-7"><GiveUp id={o.id} prints={v.prints} handPriced={p.handPriced} /></div>}
           {v.review && <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">Their review</h2><p className="mt-2"><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></div>}
           <div className="mt-9 border-t-2 border-ink pt-5"><h2 className="text-lg">What has happened</h2><ol className="mt-3 grid gap-3 text-sm">{v.events.map((e) => <li key={e.id}><time className="figures block text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time>{e.message}</li>)}</ol></div>
         </aside>
@@ -125,7 +127,7 @@ function Now({ v }: { v: MakerJobView }) {
   if (v.offered) return say(several ? `Take ${v.prints === 2 ? "both prints" : `all ${v.prints} prints`} for ${money(v.altogetherCents)}?` : `Take this job for ${money(v.earningsCents)}?`, <>
     {several && <p className="mb-2">{v.customer} wants {titles(all)} posted in one parcel, so you take {v.prints === 2 ? "both or neither" : "all of them or none"}.</p>}
     <p>{several ? "They fit your printers" : `It fits your ${v.printer.name}`} and you list the material as in stock. {by && <>{v.customer} was told {several ? "they" : "it"} would be {collect ? "ready" : "posted"} by <b>{dayLong(o.dispatchBy!)}</b>. If your queue makes that later, we tell them the new date when you accept.</>}</p>
-    <p className="mt-2">Answer by <b>{when(v.respondBy)}</b>, or {several ? "they go" : "it goes"} to another maker.</p>
+    <p className="mt-2">Answer by <b>{when(v.respondBy)}</b>{v.part.handPriced ? `. You worked this price out yourself, so nobody else can take it. If you cannot, ${v.customer} can have their money back.` : `, or ${several ? "they go" : "it goes"} to another maker.`}</p>
   </>, <Answer id={o.id} prints={v.prints} />);
   const whole = several && <>This covers everything in the parcel: {titles(all)}. </>;
   switch (o.status) {

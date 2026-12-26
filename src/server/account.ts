@@ -15,7 +15,7 @@ const cover = sql<string | null>`(select f.id from design_request_files rf join 
 export async function printsUnderWay(userId: string) {
   const rows = await db.select({
     code: O.code, title: O.title, status: O.status, delivery: O.delivery, totalCents: O.totalCents, dispatchBy: O.dispatchBy, arriveFrom: O.arriveFrom, arriveTo: O.arriveTo, carrier: O.carrier, trackingNumber: O.trackingNumber, trackingUrl: O.trackingUrl,
-    placedAt: O.placedAt, deliveredAt: O.deliveredAt, maker: M.displayName, problem: sql<boolean>`exists (select 1 from refunds r where r.order_id = ${O.id} and r.status in ('requested','approved','processing'))`, ...LOOK,
+    placedAt: O.placedAt, deliveredAt: O.deliveredAt, maker: M.displayName, byHand: sql<boolean>`coalesce(${Q.basis} = 'manual', false)`, problem: sql<boolean>`exists (select 1 from refunds r where r.order_id = ${O.id} and r.status in ('requested','approved','processing'))`, ...LOOK,
   }).from(O).leftJoin(M, eq(M.id, O.makerId)).leftJoin(Q, eq(Q.id, O.quoteId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(A, eq(A.fileId, Q.modelFileId))
     .where(and(eq(O.userId, userId), eq(O.kind, "print"), notInArray(O.status, ["awaiting_payment", "completed", "cancelled", "refunded"]))).orderBy(sql`${O.arriveTo} asc nulls last`, desc(O.placedAt)).limit(60);
   return rows.map(withLook);

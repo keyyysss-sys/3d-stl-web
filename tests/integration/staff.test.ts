@@ -106,7 +106,7 @@ describe("staff on an order", () => {
     expect(await order()).toMatchObject({ status: "accepted", makerId: b.id });
   });
 
-  it("stops asking after a full round, and starts again only when staff say so", async () => {
+  it("leaves the same makers alone after a full round, until staff say so", async () => {
     const a = await maker("Coburg Prints", "coburg vic");
     const { o } = await bought(stripe);
     // Six offers nobody answered, all more than a day ago.
@@ -116,10 +116,11 @@ describe("staff on an order", () => {
     }
     await db.execute(sql`update assignments set created_at = created_at - interval '3 days'`);
     await db.update(schema.orders).set({ status: "waitlisted" });
-    expect(await checkWaitlist()).toBe(0);
     const before = (await emails()).length;
+    await checkWaitlist();
     await drain();
     expect((await emails()).length).toBe(before);
+    expect((await db.select().from(schema.assignments)).every((r) => r.status === "expired")).toBe(true);
 
     await admin.lookAgain(await support(), o.id);
     await drain();

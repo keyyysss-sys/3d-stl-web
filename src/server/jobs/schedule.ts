@@ -1,7 +1,7 @@
 import { and, eq, gt, inArray, isNotNull, lt } from "drizzle-orm";
 import { db, schema } from "../db";
 import { sliceAhead } from "../catalogue/prices";
-import { findForgotten } from "../orders/assign";
+import { findForgotten, lookAtWaiting } from "../orders/assign";
 import { closeCheckout } from "../orders/checkout";
 import { remindUnfinished } from "../orders/unfinished";
 import { paymentMode } from "../payments/driver";
@@ -12,7 +12,7 @@ import { enqueue, releaseStale } from "./queue";
 export async function tick(now = new Date()): Promise<void> {
   await releaseStale();
 
-  const { checkouts: C, designSources: S, designSyncRuns: Run, orders: O } = schema;
+  const { checkouts: C, designSources: S, designSyncRuns: Run } = schema;
   // Payment pages nobody finished. Stripe also expires its own; this covers the case where its message never arrives.
   for (const c of await db.select({ id: C.id }).from(C).where(and(eq(C.status, "open"), lt(C.expiresAt, new Date(now.getTime() - 10 * 60_000)))).limit(50)) await closeCheckout(c.id, "The payment page expired.").catch(() => {});
 
@@ -21,9 +21,8 @@ export async function tick(now = new Date()): Promise<void> {
     if (!recent) await enqueue(db, "design.sync", { sourceId: s.id }, { dedupeKey: `sync:${s.id}`, maxAttempts: 3, background: true });
   }
 
-  // A new hour also means freed capacity, so look at the waiting list again.
-  const [waiting] = await db.select({ id: O.id }).from(O).where(eq(O.status, "waitlisted")).limit(1);
-  if (waiting && now.getMinutes() === 0) await enqueue(db, "waitlist.check", { makerId: "" }, { dedupeKey: "waitlist" });
+  // Work gets finished without anybody saying so, so look at whoever is waiting for a maker again every hour.
+  if (now.getMinutes() === 0) await lookAtWaiting(db);
 
   // Nobody should have to notice that a paid order has gone quiet.
   await findForgotten(now);

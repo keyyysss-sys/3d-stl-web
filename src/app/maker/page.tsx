@@ -31,7 +31,7 @@ async function Jobs({ searchParams }: PageProps<"/maker">) {
       <KeepFresh seconds={30} />
       <h1 className="sr-only">Jobs</h1>
       <div className="mt-8 grid gap-3">
-        {one(q.declined) && <Notice>That job has gone to the next maker. Nothing else for you to do.</Notice>}
+        {one(q.declined) && <Notice>You passed on that job. Nothing else for you to do.</Notice>}
         {m.status === "draft" && <Notice title="You are not live yet">Finish your set-up and send it to us for checking. <Link href="/sell/start" className="link font-bold">Carry on setting up</Link></Notice>}
         {m.status === "pending_review" && <Notice title="We are checking your details">We look at every new maker and printer by hand. Your first jobs will show up here once you are live.</Notice>}
         {m.status === "suspended" && <Suspended userId={userId} kind="maker" />}

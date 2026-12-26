@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { cancel, orderAgain, received, reportOrder, review, wait } from "@/app/actions/orders";
+import { askAgain, cancel, orderAgain, received, reportOrder, review, wait } from "@/app/actions/orders";
 import { Form, FormMessage, SelectField, Submit, TextArea } from "@/ui/form";
 
 const Code = ({ code }: { code: string }) => <input type="hidden" name="code" value={code} />;
@@ -12,12 +12,15 @@ export function ReceivedButton({ code, label }: { code: string; label: string })
 export function WaitButton({ code }: { code: string }) {
   return <Form action={wait} quiet><Code code={code} /><Submit busy="Saving">Wait for a maker</Submit><FormMessage /></Form>;
 }
+export function AskThemButton({ code, maker }: { code: string; maker: string }) {
+  return <Form action={askAgain} quiet><Code code={code} /><Submit busy="Asking">{`Ask ${maker} again`}</Submit><FormMessage /></Form>;
+}
 export function AgainButton({ code, label = "Order this again", look = "quiet" }: { code: string; label?: string; look?: "quiet" | "go" }) {
   return <Form action={orderAgain} quiet><Code code={code} /><Submit look={look} className={look === "quiet" ? "text-sm" : undefined} busy="Pricing">{label}</Submit><FormMessage /></Form>;
 }
-export function CancelButton({ code, total, stays }: { code: string; total: string; /** What does not come back, and why. */ stays?: string }) {
+export function CancelButton({ code, total, stays, look = "quiet" }: { code: string; total: string; /** What does not come back, and why. */ stays?: string; /** Louder when it is one of the things the page asks them to choose from. */ look?: "quiet" | "plain" | "go" }) {
   const [sure, setSure] = useState(false);
-  if (!sure) return <button type="button" className="btn-quiet text-sm" onClick={() => setSure(true)}>Cancel this order</button>;
+  if (!sure) return <button type="button" className={look === "quiet" ? "btn-quiet text-sm" : `btn btn-${look}`} onClick={() => setSure(true)}>{look === "quiet" ? "Cancel this order" : `Get ${total} back`}</button>;
   return (
     <Form action={cancel} quiet className="border-l-[6px] border-ink bg-road p-4 text-sm">
       <Code code={code} />

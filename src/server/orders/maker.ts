@@ -10,6 +10,7 @@ import { closeOffer } from "./assign";
 import { lockOrder, makerForUser, move, orderForMaker, orderLink, type Assignment, type Order } from "./core";
 import { scheduleFinish } from "./finish";
 import { askAround, jobOf, titles } from "./parcel";
+import { andNext } from "./stuck";
 
 const A = schema.assignments;
 
@@ -84,17 +85,17 @@ export async function declineOrder(userId: string, orderId: string, reason: stri
       return;
     }
     // The customer is told it moved on. The reason is for the maker's record and for staff.
-    await closeOffer(tx, job, "declined", { actor: "maker", userId, reason, message: `${maker.displayName} could not take this one, so we are asking the next nearest maker.` });
+    await closeOffer(tx, job, "declined", { actor: "maker", userId, reason, message: `${maker.displayName} could not take this one${await andNext(tx, job[0])}.` });
   });
 }
 
 /** A maker who already said yes has to pull out. Everything in the parcel goes back to the search. */
 export async function giveUpOrder(userId: string, orderId: string, reason: string): Promise<void> {
   await db.transaction(async (tx) => {
-    const { order, maker } = await orderForMaker(tx, userId, orderId);
+    const { order, maker } = await orderForMaker(tx, userId, orderId), next = await andNext(tx, order);
     for (const o of await jobOf(tx, order)) {
       await tx.update(A).set({ status: "cancelled_by_maker", respondedAt: new Date(), reason }).where(and(eq(A.orderId, o.id), eq(A.status, "accepted")));
-      await move(tx, o, "finding_maker", { actor: "maker", userId, message: `${maker.displayName} can no longer print this, so we are asking the next nearest maker. Your price stays the same.` }, { makerId: null, printerId: null });
+      await move(tx, o, "finding_maker", { actor: "maker", userId, message: `${maker.displayName} can no longer print this${next && `${next}. Your price stays the same`}.` }, { makerId: null, printerId: null });
     }
     await askAround(tx, order);
   });

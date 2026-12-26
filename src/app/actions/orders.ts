@@ -10,7 +10,7 @@ import { Refused } from "@/server/errors";
 import { limit } from "@/server/limits";
 import { sendMessage } from "@/server/messages/service";
 import { getOrderFor } from "@/server/orders/core";
-import { cancelOrder, confirmReceived, DESIGN_PROBLEMS, keepWaiting, PROBLEMS, reportProblem } from "@/server/orders/customer";
+import { askMakerAgain, cancelOrder, confirmReceived, DESIGN_PROBLEMS, keepWaiting, PROBLEMS, reportProblem } from "@/server/orders/customer";
 import { getPlace } from "@/server/place";
 import { pickUp, stopReminding } from "@/server/orders/unfinished";
 import { repeatQuote } from "@/server/quotes/service";
@@ -32,6 +32,7 @@ const change = (fn: (m: Awaited<ReturnType<typeof mine>>, form: FormData) => Pro
 
 const cancelIt = change(async ({ order, by }) => { await cancelOrder(order.id, by); });
 const waitForIt = change(async ({ order, by }) => { await keepWaiting(order.id, by); });
+const askThemAgain = change(async ({ order, by }) => { await askMakerAgain(order.id, by); });
 const gotIt = change(async ({ order, by }) => { await confirmReceived(order.id, by); });
 const problem = change(async ({ order, by }, form) => {
   const i = read(form, { problem: f.pick([...PROBLEMS, ...DESIGN_PROBLEMS], "Choose what went wrong."), detail: f.text("a short description", 2000, 10) });
@@ -44,6 +45,7 @@ const rate = change(async ({ v, order }, form) => {
 
 export async function cancel(s: State, form: FormData) { return cancelIt(s, form); }
 export async function wait(s: State, form: FormData) { return waitForIt(s, form); }
+export async function askAgain(s: State, form: FormData) { return askThemAgain(s, form); }
 export async function received(s: State, form: FormData) { return gotIt(s, form); }
 export async function reportOrder(s: State, form: FormData) { return problem(s, form); }
 export async function review(s: State, form: FormData) { return rate(s, form); }

@@ -8,11 +8,12 @@ import { Refused } from "../errors";
 import { getFile } from "../files/service";
 import { enqueue } from "../jobs/queue";
 import { originalOf, resizedCopy } from "../mesh/resize";
-import { moveJobOn, onHold, withdrawOffers } from "../orders/assign";
+import { lookAtWaiting, moveJobOn, onHold, withdrawOffers } from "../orders/assign";
 import { hasOpenProblem, lockOrder, logEvent, move, refundsOf, site, userEmail } from "../orders/core";
 import { decideRefund, stopWork } from "../orders/customer";
 import { resume } from "../orders/finish";
 import { askAround, jobOf, leaveParcel } from "../orders/parcel";
+import { whyStuck } from "../orders/stuck";
 import { payNow } from "../payments/queue";
 import { clawBack, finishOrder, openRefund, refundedSoFar, sendRefundAgain, settleByHand, tellProvider } from "../payments/service";
 import { canPartRefund } from "../payments/split";
@@ -45,6 +46,7 @@ export async function reviewProvider(s: Staff, kind: "maker" | "designer", id: s
     if (!p) throw new Refused("This profile has already been reviewed.", 409);
     const who = await userEmail(tx, p.userId);
     const page = d.approve ? (kind === "maker" ? "/maker" : "/designer") : SETUP_PAGE[kind];
+    if (d.approve && kind === "maker") await lookAtWaiting(tx);
     await audit(tx, s, `${kind}.${d.approve ? "approved" : "returned"}`, p.name, d.note);
     await notify(tx, p.userId, { title: d.approve ? "Your profile is live" : SENT_BACK, body: d.note, href: page });
     await sendEmail(tx, {
@@ -66,7 +68,7 @@ export async function reviewPrinter(s: Staff, id: string, d: Decision): Promise<
     await audit(tx, s, `printer.${d.approve ? "verified" : "rejected"}`, `${m.displayName}: ${p.nickname}`, d.note);
     await notify(tx, m.userId, { title: d.approve ? `${p.nickname} has been checked` : notApproved(p.nickname), body: d.note, href: "/maker/printers" });
     await sendEmail(tx, { kind: "provider-reviewed", to: who.email, dedupeKey: `printer-reviewed:${id}:${Date.now()}`, subject: d.approve ? `${p.nickname} can take orders` : notApproved(p.nickname), body: [d.approve ? "We checked its details and it can now be matched with orders." : d.note], action: { label: "See your printers", url: site("/maker/printers") } });
-    if (d.approve) await enqueue(tx, "waitlist.check", { makerId: m.id }, { dedupeKey: "waitlist" });
+    if (d.approve) await lookAtWaiting(tx);
   });
 }
 
@@ -77,7 +79,11 @@ export async function setSuspended(s: Staff, kind: "maker" | "designer", id: str
     const table = kind === "maker" ? schema.makers : schema.designers;
     const [p] = await tx.update(table).set({ status: suspended ? "suspended" : "pending_review" }).where(and(eq(table.id, id), suspended ? ne(table.status, "suspended") : eq(table.status, "suspended"))).returning({ userId: table.userId, name: table.displayName });
     if (!p) throw new Refused("Nothing to change.", 409);
-    if (suspended && kind === "maker") await withdrawOffers(tx, { makerId: id });
+    if (suspended && kind === "maker") {
+      await withdrawOffers(tx, { makerId: id });
+      // Anybody still waiting for this maker's own price should hear that there is no point.
+      await lookAtWaiting(tx);
+    }
     await audit(tx, s, `${kind}.${suspended ? "suspended" : "unsuspended"}`, p.name, note);
     const title = suspended ? SUSPENDED[kind] : "You are no longer suspended", who = await userEmail(tx, p.userId);
     await notify(tx, p.userId, { title, body: note, href: WORK_PAGE[kind] });
@@ -239,6 +245,8 @@ export async function lookAgain(s: Staff, orderId: string): Promise<void> {
     const o = await lockOrder(tx, orderId);
     if (o.kind !== "print" || !["finding_maker", "needs_customer", "waitlisted", "accepted", "printing"].includes(o.status)) throw new Refused("This order can no longer move to another maker.", 409);
     if (await onHold(tx, await jobOf(tx, o))) throw new Refused("Someone reported this file. Decide that first.", 409);
+    const stuck = await whyStuck(tx, o);
+    if (stuck?.why === "theirs") throw new Refused(`${stuck.maker} worked this price out by hand and cannot take it, so nobody else can. The customer can cancel it, or an administrator can refund it.`, 409);
     await moveJobOn(tx, o, s.id);
     await audit(tx, s, "order.rematched", o.code);
   });

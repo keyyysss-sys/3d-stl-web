@@ -8,6 +8,7 @@ import { forCustomer } from "../quotes/view";
 import { getOrderFor, liveAssignment, O, refundsOf, type Order } from "./core";
 import { comesBack, jobOf } from "./parcel";
 import { CUSTOMER_CAN_CANCEL } from "./state";
+import { whyStuck } from "./stuck";
 
 type Reader = Viewer & { orderKeys?: Record<string, string> };
 
@@ -34,8 +35,9 @@ export async function orderView(viewer: Reader, code: string) {
   const [stock] = q?.shown && q.q.colour && (o.printerId ?? q.q.printerId) ? await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, (o.printerId ?? q.q.printerId)!), eq(schema.printerMaterials.materialId, q.q.materialId))) : [];
   const hex = stock?.colours.find((c) => c.name === q!.q.colour)?.hex;
   const going = o.delivery === "collect" && ["accepted", "printing", "ready"].includes(o.status) && maker;
-  const openRefund = refunds.some((r) => ["requested", "approved", "processing"].includes(r.status)), owed = refunds.some((r) => r.owed);
+  const openRefund = refunds.some((r) => ["requested", "approved", "processing"].includes(r.status)), owed = refunds.some((r) => r.owed), stuck = await whyStuck(db, o);
   return {
+    /** Why nobody is making it. */ stuck, /** One maker worked out the price, so nobody else can take it. */ byHand: q?.q.basis === "manual",
     order: { id: o.id, code: o.code, kind: o.kind, status: o.status, title: o.title, totalCents: o.totalCents, delivery: o.delivery, shipTo: o.shipTo, dispatchBy: o.dispatchBy, arriveFrom: o.arriveFrom, arriveTo: o.arriveTo, carrier: o.carrier, trackingNumber: o.trackingNumber, trackingUrl: o.trackingUrl, placedAt: o.placedAt, dispatchedAt: o.dispatchedAt, deliveredAt: o.deliveredAt, completedAt: o.completedAt, email: o.email, hasAccount: !!o.userId },
     price: forCustomer(o.price), requestCode: request?.code ?? null,
     /** Other prints that travel, or travelled, in the same parcel. */
@@ -56,7 +58,7 @@ export async function orderView(viewer: Reader, code: string) {
     simulated: payment?.provider === "simulated", testMode: payment?.provider === "stripe" && payment.status !== "pending" && !payment.livemode,
     checkBy: o.deliveredAt ? new Date(o.deliveredAt.getTime() + POLICY.daysToCheck * 86_400_000) : null,
     can: {
-      cancel: CUSTOMER_CAN_CANCEL.includes(o.status), wait: o.status === "needs_customer",
+      cancel: CUSTOMER_CAN_CANCEL.includes(o.status), wait: stuck?.why === "price", askAgain: stuck?.why === "slow",
       confirm: ["ready", "dispatched", "delivered"].includes(o.status) && !openRefund && !owed,
       report: ["printing", "ready", "dispatched", "delivered", "completed"].includes(o.status) && !openRefund,
       review: ["delivered", "completed"].includes(o.status) && !review && !!o.makerId, again: !!q && !(q.q.designId && !q.slug) && o.status !== "awaiting_payment",

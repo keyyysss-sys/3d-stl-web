@@ -22,7 +22,7 @@ import { Thread } from "@/ui/thread";
 import { Viewer } from "@/ui/viewer";
 import { Seen } from "@/ui/seen";
 import { plain } from "@/ui/words";
-import { AgainButton, CancelButton, ProblemForm, ReceivedButton, ReviewForm, WaitButton } from "./actions";
+import { AgainButton, AskThemButton, CancelButton, ProblemForm, ReceivedButton, ReviewForm, WaitButton } from "./actions";
 
 export const metadata: Metadata = { title: "Your order", robots: { index: false }, referrer: "no-referrer" };
 
@@ -62,7 +62,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           {o.placedAt && <Steps className="mt-9" steps={printSteps(o, v.events)} />}
           {v.can.review && <Section title={`How did ${v.maker!.name} do?`}><ReviewForm code={o.code} /></Section>}
           {v.review && <Section title="Your review"><p><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></Section>}
-          {o.placedAt && (v.threadId || !["cancelled", "refunded"].includes(o.status)) && <Section id="messages" title={v.maker ? `Messages with ${v.maker.name}` : "Messages"}>
+          {o.placedAt && (v.threadId || !(["cancelled", "refunded"].includes(o.status) || v.stuck?.why === "theirs")) && <Section id="messages" title={v.maker ? `Messages with ${v.maker.name}` : "Messages"}>
             {v.threadId ? <Thread threadId={v.threadId} empty="Nothing yet. Ask about fit, finish or timing here, and it stays with your order." /> : <p className="text-ash">You can message the maker as soon as one accepts the job.</p>}
           </Section>}
           {v.earlier.map((t) => <details key={t.id} open={t.unread} className="mt-8"><summary className="link w-fit cursor-pointer text-sm">Earlier messages with {t.name}</summary><div className="mt-5"><Thread threadId={t.id} empty="" /></div></details>)}
@@ -86,7 +86,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           {o.shipTo && <address className="mt-8 text-sm not-italic"><b>Posting to</b><br />{o.shipTo.name}<br />{o.shipTo.line1}{o.shipTo.line2 && <>, {o.shipTo.line2}</>}<br />{o.shipTo.suburb} {o.shipTo.state} {o.shipTo.postcode}</address>}
           <div className="mt-8 grid justify-items-start gap-1">
             {v.can.again && o.placedAt && <AgainButton code={o.code} />}
-            {v.can.cancel && <CancelButton code={o.code} total={money(v.cancelCents)} stays={v.cancelCents < o.totalCents ? `The ${money(o.totalCents - v.cancelCents)} postage stays with ${titles(v.parcel)}, still to be posted.` : undefined} />}
+            {v.can.cancel && !v.stuck && <Cancel v={v} />}
             {v.can.report && <ProblemForm code={o.code} />}
           </div>
           {!o.hasAccount && !viewer.user && <p className="mt-8 border-t border-line pt-5 text-sm">Want to see this on another device? <Link className="link" href={`/sign-up?next=${encodeURIComponent(`/orders/${o.code}`)}`}>Create an account</Link> and this order moves into it.</p>}
@@ -100,20 +100,30 @@ function Section({ title, id, children }: { title: string; id?: string; children
   return <section id={id} className="mt-12 scroll-mt-6"><h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">{title}</h2>{children}</section>;
 }
 
+const Cancel = ({ v, look }: { v: OrderView; look?: "plain" | "go" }) => <CancelButton code={v.order.code} total={money(v.cancelCents)} stays={v.cancelCents < v.order.totalCents ? `The ${money(v.order.totalCents - v.cancelCents)} postage stays with ${titles(v.parcel)}, still to be posted.` : undefined} look={look} />;
+const Either = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-start gap-4">{children}</div>;
+
 /** One headline for where the order is, one line on what happens next, and the one thing to do if there is one. */
 function Now({ v }: { v: OrderView }) {
   const o = v.order, who = v.maker?.name, owed = v.refunds.find((r) => r.status === "failed"), back = v.refunds.findLast((r) => r.status === "succeeded");
   const say = (title: string, body: ReactNode, action?: ReactNode) => <><h2 id="now" className="text-2xl">{title}</h2><div className="mt-3 max-w-prose">{body}</div>{action && <div className="mt-6">{action}</div>}</>;
   const by = o.dispatchBy && <>{o.delivery === "collect" ? "Ready to collect" : "Posted"} by <b>{dayLong(o.dispatchBy)}</b>{o.delivery === "ship" && o.arriveFrom && o.arriveTo && <>, arriving <b>{dayRange(o.arriveFrom, o.arriveTo)}</b></>}.</>;
   // One maker has to be able to make everything in a parcel, so fewer prints are easier to place.
+  const tell = emailLive() ? "We email you when we have asked somebody." : "This page says so when we have asked somebody.";
   const fewer = v.parcel.length > 0 && <p className="mt-2">It goes in one parcel with {titles(v.parcel)}, so one maker has to be able to print it all. If you cancel one of them, we ask again for the rest.</p>;
+  switch (v.stuck?.why) {
+    case "price": return say("Nobody can take this at your price", <><p>The nearest makers cannot do this job for what you paid. You can wait for one who can, or cancel and get your money back.</p>{fewer}</>, <Either><WaitButton code={o.code} /><Cancel v={v} look="plain" /></Either>);
+    case "nobody": return say("On the waiting list", <><p>No maker can take this right now. We look again every hour, and whenever somebody comes back online. {tell} You can cancel for a full refund at any time.</p>{fewer}</>, <Cancel v={v} />);
+    case "asked": return say("On the waiting list", <><p>We asked {v.stuck.asked} makers and none of them could take it. We keep offering it to others as they come free, and our team can see that you are waiting. {tell} You can cancel for a full refund at any time.</p>{fewer}</>, <Cancel v={v} />);
+    case "theirs": return say(`${v.stuck.maker} cannot print this`, "They worked the price out themselves, so we cannot give the job to somebody else. Cancel it and you get all your money back. Then you can order it again and ask other makers for a price.", <Cancel v={v} look="go" />);
+    case "slow": return say(`${v.stuck.maker} has not taken this`, "They worked the price out themselves, so we cannot give the job to somebody else. You can ask them again, or cancel and get all your money back.", <Either><AskThemButton code={o.code} maker={v.stuck.maker} /><Cancel v={v} look="plain" /></Either>);
+    case "away": return say(`${v.stuck.maker} is away`, `They worked the price out themselves, so we cannot give the job to somebody else. We ask them as soon as they are back. ${tell} You can cancel for a full refund at any time.`, <Cancel v={v} />);
+  }
   switch (o.status) {
     case "awaiting_payment": return say("Not paid yet", "This order starts once it is paid. If you closed the payment page, you can go back to it from here.", <AgainButton code={o.code} label="Go back and pay" look="go" />);
     case "finding_maker": return say("Waiting for a maker to accept", v.asked
-      ? <><p>We asked <b>{v.asked.name}</b> in {v.asked.suburb}, {v.asked.state}. They have until {when(v.asked.respondBy)} to answer. If they cannot take it, it goes to the next nearest maker{emailLive() ? " and we email you" : ", and this page says who"}.</p>{by && <p className="mt-2">{by}</p>}</>
-      : `We are asking the nearest maker now. If they cannot take it, it goes to the next one${emailLive() ? " and we email you" : ", and this page says who"}.`);
-    case "needs_customer": return say("Nobody can take this at your price", <><p>The nearest makers cannot do this job for what you paid. You can wait for one who can, or cancel and get your money back.</p>{fewer}</>, <div className="flex flex-wrap items-start gap-4"><WaitButton code={o.code} /></div>);
-    case "waitlisted": return say("On the waiting list", <><p>No maker can take this right now. We check whenever someone comes back online{emailLive() ? ", and email you as soon as one accepts" : ". This page changes as soon as one accepts"}. You can cancel for a full refund at any time.</p>{fewer}</>);
+      ? <><p>We asked <b>{v.asked.name}</b> in {v.asked.suburb}, {v.asked.state}. They have until {when(v.asked.respondBy)} to answer. {v.byHand ? "The price is theirs, so nobody else can take it. If they cannot either, you can have all your money back." : `If they cannot take it, it goes to the next nearest maker${emailLive() ? " and we email you" : ", and this page says who"}.`}</p>{by && <p className="mt-2">{by}</p>}</>
+      : v.byHand ? "We are asking the maker who worked out the price now." : `We are asking the nearest maker now. If they cannot take it, it goes to the next one${emailLive() ? " and we email you" : ", and this page says who"}.`);
     case "accepted": return say(`${who} has your order`, <><p>It is in their queue. {by}</p>{v.pickup && <Pickup {...v.pickup} soon />}</>);
     case "printing": return say("Being printed now", <><p>{who} started your print. {by}</p>{v.pickup && <Pickup {...v.pickup} soon />}</>);
     case "ready": return say("Ready to collect", v.pickup && <Pickup {...v.pickup} />, v.can.confirm && <ReceivedButton code={o.code} label="I have collected it" />);
