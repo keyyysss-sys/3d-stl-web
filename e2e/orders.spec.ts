@@ -203,8 +203,10 @@ test("two prints from one maker share one payment, one parcel and one postage", 
   const d = await open("the customer on another device");
   await d.goto(await emailedLink(email, /are on their way/));
   await d.sees("On its way");
-  const other = d.page.getByText("In the same parcel:").filter({ visible: true }).getByRole("link");
+  const other = d.page.getByText("In the same parcel:").filter({ visible: true }).getByRole("link"), title = await other.innerText();
   await other.click();
+  // Both pages have the same button and tracking number, so wait for the other one's name before pressing anything.
+  await expect(d.page.getByRole("heading", { level: 1, name: title }).filter({ visible: true })).toBeVisible();
   await expect(d.text("TEST00000002")).toBeVisible();
   await d.button("It arrived and it is fine").click();
   await d.sees("Finished");
