@@ -71,7 +71,7 @@ export function Header() {
 
 const COLUMNS: [string, [string, string][]][] = [
   ["Get something made", [["/designs", "Explore designs"], ["/upload", "Upload a 3D file"], ["/brief", "Get something designed"], ["/brief/fix", "Fix or replace a part"]]],
-  ["Work with us", [["/sell", "Sell printing services"], ["/offer-design", "Offer design services"], ["/sell-designs", "List your own designs"]]],
+  ["Work with us", [["/sell", "Sell printing services"], ["/offer-design", "Offer design services"], ["/offer-design#students", "Design work for students"], ["/sell-designs", "List your own designs"]]],
   ["Good to know", [["/how-it-works", "How it works"], ["/printers", "Find a printer"], ["/designers", "Find a designer"], ["/licences", "Design licences"], ["/prohibited", "What we will not print"], ["/terms", "Terms"], ["/privacy", "Privacy"]]],
 ];
 

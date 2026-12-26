@@ -23,7 +23,7 @@ export default function Page() {
       <section className="wrap grid items-center gap-x-16 gap-y-12 pt-12 pb-16 md:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] md:pt-16 md:pb-24">
         <div>
           <h1 className="text-4xl">Print for people near you</h1>
-          <p className="prose mt-6 text-xl">You bring the printer. We bring the jobs, the prices worked out by a real slicer, and the payments. You choose what to take and when to stop.</p>
+          <p className="prose mt-6 text-xl">Somebody close by has a broken part, a good idea or a design they like, and no printer. You have one. We bring the jobs, the prices worked out by a real slicer, and the payments. You choose what to take and when to stop.</p>
           <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3"><Suspense fallback={<Link href="/sell/start" className="btn btn-go">Set up your workshop</Link>}><Start /></Suspense></div>
           <p className="mt-4 text-sm text-ash">Free to join. It helps to have your printer’s model and your filament prices handy.</p>
         </div>
@@ -56,6 +56,7 @@ async function Rest() {
     ["You are paid", `When the customer says it is right, or ${count(POLICY.daysToCheck, "day")} after it arrives if they say nothing. Your balance goes to your bank through Stripe.`],
   ];
   const asks: [string, ReactNode][] = [
+    ["Do I have to be a business?", "No. One printer at home is enough. You do need to be 18 or older, and to know your printer well enough to make a part you would be happy to get yourself."],
     ["What do you take?", `${fee}% of the printing price. We take nothing from postage, and card fees come out of our share. There is no joining or monthly fee.`],
     ["Who sees my address?", "Nobody who is just browsing. Your page shows your suburb and a map point shifted by a few hundred metres. Your street address goes only to someone who has paid for a job you accepted and is collecting it from you."],
     ["What if a print goes wrong?", "Print it again: the price covers one good part. If the customer reports a problem, your money for that job waits while the two of you sort it out. If you cannot agree, we look at the photos and decide."],

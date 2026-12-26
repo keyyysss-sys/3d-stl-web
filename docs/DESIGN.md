@@ -6,6 +6,8 @@ The tokens live in [`src/app/globals.css`](../src/app/globals.css) and the share
 
 People come here to get an object from A to B: from a file, a photo or a broken part to something in their hands. So the site is signposted like an Australian road. White enamel plates with a black line set in from the edge, highway lettering, one yellow, distances in kilometres.
 
+The motto is **"Hobbyists helping hobbyists."** It is large on the home page and small at the bottom of every page, and is not repeated anywhere else. The rest of the site should sound like it instead: one person with a printer or a pencil, helping another. The line under it says what the site does, because plenty of people with a broken part would never call themselves a hobbyist.
+
 It also keeps the site honest. A sign states a place, a distance and a direction. It has no room for "loved by thousands of makers".
 
 The working name is Fettle (to fettle: to trim, mend and put in order). It is set once, in [`src/config.ts`](../src/config.ts), and has not been checked against the trade marks register.
@@ -68,7 +70,7 @@ Each kind of page has its own shape, on purpose.
 
 | Page | What makes it itself |
 | --- | --- |
-| Home | A sign over a full-width picture of real parts, with three ways in: find, upload, have designed |
+| Home | The motto and a sign over a full-width picture of a real part, with three ways in: find, upload, have designed |
 | Designs | Pictures first, on the bed colour, no boxes round them |
 | A design | The picture and the price sign side by side. "Print this design" is the first thing to press |
 | Quote | The part in 3D on the left, the sign with the price and payment beside it. On a phone the sign follows the picture |
@@ -104,6 +106,7 @@ Every screen that loads something has all of these, and they are part of the des
 - **Empty**: an invitation, not an apology.
 - **Switched off**: when a service is not connected, the page says so in plain words.
 - **Demo**: made-up people carry a "Demo" tag everywhere they appear, and have no ratings.
+- **Student**: the word in bold, then the course and the school, in ordinary text. It is not a badge, because it says who somebody is and not how good they are. Wherever students come first, the page says so.
 
 ## Words
 

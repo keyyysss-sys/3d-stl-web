@@ -17,7 +17,7 @@ export default function Page() {
     <>
       <section className="wrap pt-12 pb-12 md:pt-16 md:pb-16">
         <h1 className="text-4xl">Join wherever you are up to</h1>
-        <p className="prose mt-6 text-xl">Some people arrive with a finished 3D file. Others have a snapped bracket and a photo of it. From there it is the same road, and you do not need to know anything about 3D printing.</p>
+        <p className="prose mt-6 text-xl">This is a place for hobbyists to help each other. Some people arrive with a finished 3D file. Others have a snapped bracket and a photo of it. From there it is the same road, and you do not need to know anything about 3D printing.</p>
       </section>
       <section className="bg-road pt-14 pb-16 md:pt-20 md:pb-24" aria-label="From idea to finished part"><div className="wrap"><Suspense fallback={<div className="hold h-[80rem]" />}><Road /></Suspense></div></section>
       <section className="wrap py-16 md:py-24" aria-labelledby="cost"><Suspense fallback={<div className="hold h-96" />}><Costs /></Suspense></section>

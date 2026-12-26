@@ -2,10 +2,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
+import { BRAND } from "@/config";
 import { count, km, moneyShort } from "@/lib/format";
 import { getPlace } from "@/server/place";
 import { categories, designers, designs, makers, near, newServices } from "@/server/public";
-import { DemoTag, Rating } from "@/ui/bits";
+import { DemoTag, Rating, Studies } from "@/ui/bits";
 import { DesignCard, PricesNote } from "@/ui/design-card";
 import { KnobDrawing } from "@/ui/drawing";
 import { UploadButton } from "@/ui/drop";
@@ -39,12 +40,13 @@ const Row = ({ title, detail }: { title: string; detail: ReactNode }) => <><span
 function Hero() {
   return (
     <section className="relative overflow-hidden bg-bed">
-      <div className="absolute inset-y-0 right-0 hidden w-[118%] translate-x-[14%] md:block lg:w-full lg:translate-x-0 xl:w-[max(100%,96rem)]">
+      <div className="absolute inset-y-0 right-0 hidden w-[118%] translate-x-[14%] md:block lg:w-[calc(100%+6rem)] lg:translate-x-24 xl:w-[max(calc(100%+6rem),96rem)]">
         <Image src="/renders/hero-wide.webp" alt="" fill priority quality={85} sizes="(min-width: 52rem) 120vw, 1px" className="object-cover object-[100%_60%]" />
       </div>
       <div className="wrap relative pt-10 pb-0 md:pt-14 md:pb-16 lg:pt-20 lg:pb-24">
-        <h1 className="max-w-[11ch] text-4xl font-extrabold">Someone near you can print that.</h1>
-        <div className="sign mt-7 max-w-[34rem] overflow-hidden p-[3px] md:mt-9">
+        <h1 className="max-w-[11ch] text-4xl font-extrabold">{BRAND.tagline}</h1>
+        <div className="sign mt-6 max-w-[34rem] overflow-hidden p-[3px] md:mt-8">
+          <p className="px-5 pt-4 text-lg leading-snug font-extrabold tracking-tight sm:px-6 sm:pt-5">Someone near you can draw it, fix it or 3D print it.</p>
           <form action="/search" role="search" className="flex gap-2 p-3 sm:p-4">
             <label htmlFor="q" className="sr-only">What do you need?</label>
             <input id="q" name="q" required maxLength={300} placeholder="What do you need?" autoComplete="off" enterKeyHint="search" className="input min-w-0 flex-1" />
@@ -162,18 +164,21 @@ function FixIt() {
 async function People() {
   await io();
   const [people, services] = await Promise.all([designers({ limit: 4 }), newServices(6)]);
-  if (!people.length) return null;
+  const shown = people.slice(0, 3);
+  if (!shown.length) return null;
   return (
     <>
       <section className="wrap" aria-labelledby="people">
         <h2 id="people" className="border-t-2 border-ink pt-14 text-3xl md:pt-20">Designers taking briefs</h2>
+        {shown.some((d) => d.student) && <p className="prose mt-4">We list students first, to help them get their first paid jobs. <Link href="/offer-design#students" className="link">Studying design or engineering?</Link></p>}
         <ul className="mt-8">
-          {people.slice(0, 3).map((d) => (
+          {shown.map((d) => (
             <li key={d.id} className="grid gap-x-8 gap-y-5 border-t border-line py-7 md:grid-cols-[minmax(0,4fr)_minmax(0,6fr)] md:py-9">
               <div>
                 <h3 className="text-xl"><Link href={`/designers/${d.slug}`} className="hover:underline">{d.displayName}</Link> {d.isDemo && <span className="align-middle"><DemoTag /></span>}</h3>
                 <p className="mt-1.5 max-w-sm font-text text-lg leading-snug">{d.headline}</p>
-                <p className="mt-3 text-sm text-ash">{d.suburb}, {d.state}. {AVAILABLE[d.availability]}. <Rating sum={d.ratingSum} count={d.ratingCount} /></p>
+                {d.student && <p className="mt-3 text-sm"><Studies s={d.student} /></p>}
+                <p className={`${d.student ? "mt-0.5" : "mt-3"} text-sm text-ash`}>{d.suburb}, {d.state}. {AVAILABLE[d.availability]}. <Rating sum={d.ratingSum} count={d.ratingCount} /></p>
                 <p className="mt-3 text-sm">{d.services[0] ? <>{d.services[0].title}, <b className="figures">{moneyShort(d.services[0].priceCents)}{d.services[0].pricing === "hourly" ? " an hour" : ""}</b></> : <>Projects from <b className="figures">{moneyShort(d.minimumProjectCents)}</b></>}</p>
               </div>
               <Link href={`/designers/${d.slug}`} tabIndex={-1} aria-hidden className="grid grid-cols-3 gap-2 md:gap-3">
@@ -235,7 +240,7 @@ function Steps() {
 function Join() {
   return (
     <section className="grid border-t-2 border-ink md:grid-cols-2" aria-label="Work with us">
-      {[["/sell", "Own a printer?", "Set your own rates, take the jobs you want and pause whenever you like.", "Sell printing services"], ["/offer-design", "Do you design things?", "Get briefs that match what you do, quote on them, and be paid when the customer approves.", "Offer design services"]].map(([href, title, body, cta], i) => (
+      {[["/sell", "Own a printer?", "Put it to work for somebody nearby. Set your own rates, take the jobs you want and pause whenever you like.", "Sell printing services"], ["/offer-design", "Learning to design?", "Draw something a stranger really needs, and be paid when they approve it. Students are listed first. Hobbyists and professionals are welcome too.", "Offer design services"]].map(([href, title, body, cta], i) => (
         <div key={href} className={`px-[clamp(1rem,4vw,3rem)] py-14 md:py-20 ${i ? "border-t-2 border-ink md:border-t-0 md:border-l-2" : ""}`}>
           <h2 className="text-3xl">{title}</h2>
           <p className="prose mt-4 max-w-md">{body}</p>

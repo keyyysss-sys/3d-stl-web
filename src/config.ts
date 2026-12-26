@@ -2,7 +2,7 @@
 export const BRAND = {
   /** Working name. Not checked against the trade marks register yet. */
   name: "Fettle",
-  tagline: "Find it, fix it, have it made nearby.",
+  tagline: "Hobbyists helping hobbyists.",
 } as const;
 
 export const POLICY = {

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   // Read when the site is built, because most pages are prepared then. Set APP_URL for the build too.
   metadataBase: new URL(process.env.APP_URL ?? "http://localhost:3000"),
   title: { default: `${BRAND.name}: 3D printing by people near you`, template: `%s | ${BRAND.name}` },
-  description: "Order a ready-made design, upload your own 3D file for a price, or have a part designed. Printed by makers across Australia.",
+  description: `${BRAND.tagline} Order a ready-made design, upload your own 3D file for a price, or have a part designed. Printed by makers across Australia.`,
   applicationName: BRAND.name,
   formatDetection: { telephone: false },
   openGraph: { siteName: BRAND.name, locale: "en_AU", type: "website" },
