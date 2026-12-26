@@ -18,7 +18,7 @@ type Who = { name: string; email: string; line1: string; line2: string };
 type Parcel = { prints: QuoteView[]; timing: QuoteView["timing"] };
 
 /** Several prints, one payment. What one maker posts together shares one delivery, so the bag is laid out by parcel. */
-export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Parcel[]; stuck: QuoteView[]; /** In the order the total was worked out. */ payFor: string[]; who: Who; mode: "stripe" | "simulated" | "off"; /** Emails really go out. */ emails: boolean }) {
+export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { parcels: Parcel[]; stuck: QuoteView[]; /** In the order the total was worked out. */ payFor: string[]; who: Who; mode: "stripe" | "simulated" | "off"; /** Emails really go out. */ emails: boolean; signedIn: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -40,6 +40,8 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
   const posted = parcels.filter((p) => p.prints[0].delivery === "ship");
   const to = ready.find((i) => i.destination)?.destination ?? null;
   const spread = new Set(posted.flatMap((p) => p.prints).filter((i) => i.destination).map((i) => suburbText(i.destination!))).size > 1;
+  // Somebody who has ordered before finds everything filled in. Anybody else sees the total first, and is asked who they are when they are ready to pay.
+  const [paying, setPaying] = useState(!!who.name && !!who.email && (!posted.length || !!who.line1));
   const items = ready.reduce((n, i) => n + i.price!.itemsCents, 0), post = ready.reduce((n, i) => n + i.price!.shippingCents, 0);
   const row = (i: QuoteView) => {
     const pic = i.origin.kind === "design" ? pictureOf(i.origin) : null, gone = i.over === "gone";
@@ -66,7 +68,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
   };
   return (
     <>
-      <PageHead title="Your bag">{count(ready.length + stuck.length, "print")}, saved in this browser{who.email ? " and your account" : ""}.</PageHead>
+      <PageHead title="Your bag">{count(ready.length + stuck.length, "print")}, saved in {signedIn ? "your account" : "this browser"}.</PageHead>
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="grid content-start gap-9">
           {parcels.map(({ prints, timing }) => {
@@ -93,17 +95,17 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails }: { parcels: Pa
               {fixable.length ? <Link className="btn btn-go w-full" href={`/quote/${fixable[0].id}`}>Open {fixable[0].title}</Link> : <Link className="btn btn-go w-full" href="/designs">Explore designs</Link>}
             </>}
           {spread && <Notice className="mt-4">Your prints were priced for different suburbs. Paying posts them all to the address below, so check it first.</Notice>}
-          {!ready.length ? null : mode === "off" ? <Notice className="mt-5" title="Payments are not connected yet">This site cannot take orders until its card payments are set up. Your bag is saved.</Notice> : !waiting && (
+          {!ready.length ? null : mode === "off" ? <Notice className="mt-5" title="Payments are not connected yet">This site cannot take orders until its card payments are set up. Your bag is saved.</Notice> : !waiting && (!paying ? <button type="button" className="btn btn-go mt-6 w-full" disabled={!!busy} onClick={() => setPaying(true)}>Check out</button> : (
             <Form action={pay} quiet onError={() => router.refresh()} className="mt-6 grid gap-4">
               {payFor.map((id) => <input key={id} type="hidden" name="quoteIds" value={id} />)}
               <input type="hidden" name="agreed" value={items + post} /><input type="hidden" name="ships" value={posted.length ? "1" : "0"} />
-              <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} />
-              <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={who.email} hint="For your receipt and tracking. No account needed." />
+              <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} autoFocus={!who.name} />
+              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email} hint="For your receipt and tracking. No account needed." />
               {emails && <RemindTick />}
               {posted.length > 0 && <><TextField label="Street address" name="line1" autoComplete="shipping address-line1" defaultValue={who.line1} /><TextField label="Unit or company" name="line2" autoComplete="shipping address-line2" defaultValue={who.line2} optional /><SuburbField label="Suburb" value={to} /></>}
               <div><Submit className="w-full" busy="Opening payment">{`Pay ${money(items + post)}`}</Submit><FormMessage /><p className="mt-3 text-sm text-ash">{mode === "simulated" ? "Test site. No card is asked for and no money moves." : "You pay on Stripe’s secure page. Each maker is paid after your print arrives."}</p></div>
             </Form>
-          )}
+          ))}
         </div>
       </div>
     </>

@@ -19,7 +19,7 @@ const { designRequests: Req, requestInvites: Inv, proposals: Prop, projects: Pro
 export type DesignRequest = typeof Req.$inferSelect;
 
 export type NewRequest = {
-  kind: DesignRequest["kind"]; specialisationId: string; title: string; description: string; name: string; email: string;
+  kind: DesignRequest["kind"]; specialisationId: string; title: string; description: string; name: string; /** Only when we know it already. They are asked for it when they hire somebody. */ email?: string | null;
   whatBroke?: string | null; productModel?: string | null; measurements?: string | null; budgetCents?: number | null; urgency: DesignRequest["urgency"];
   fileIds: string[]; designerIds: string[];
 };
@@ -56,12 +56,28 @@ async function saveRequest(viewer: Viewer, i: NewRequest): Promise<DesignRequest
     const [r] = await tx.insert(Req).values({ ...fields, id, code: humanCode("R"), visitorId: viewer.visitorId!, userId: viewer.userId, accessTokenHash: hashToken(orderToken(id)) }).returning();
     if (fileIds.length) await tx.insert(schema.designRequestFiles).values(fileIds.map((fileId) => ({ requestId: r.id, fileId })));
     if (designerIds.length) await invite(tx, r, designerIds);
-    await sendEmail(tx, {
-      kind: "request-received", to: r.email, dedupeKey: `request-received:${r.id}`, subject: `We have your brief for ${r.title}`,
-      body: [designerIds.length ? `We sent it to ${designerIds.length === 1 ? "the designer" : `the ${designerIds.length} designers`} you chose. We will email you when a quote arrives.` : "It is saved. Choose the designers you would like to ask from the page below.", "You only pay when you accept a quote."],
-      action: { label: "See your brief", url: requestLink(r) },
-    });
+    await received(tx, r, designerIds.length);
     return r;
+  });
+}
+
+/** Also their way back to the brief from another device, so it goes out again if they correct the address. */
+async function received(tx: Tx, r: DesignRequest, asked: number): Promise<void> {
+  if (!r.email) return;
+  await sendEmail(tx, {
+    kind: "request-received", to: r.email, dedupeKey: `request-received:${r.id}:${hashToken(r.email).slice(0, 12)}`, subject: `We have your brief for ${r.title}`,
+    body: [asked ? `We sent it to ${asked === 1 ? "the designer" : `the ${asked} designers`} you chose. We will email you when a quote arrives.` : "It is saved. Choose the designers you would like to ask from the page below.", "You only pay when you accept a quote."],
+    action: { label: "See your brief", url: requestLink(r) },
+  });
+}
+
+/** A customer who would rather be told than look. Nobody has to: every answer is on the brief's own page. */
+export async function writeAbout(viewer: ReqViewer, code: string, email: string): Promise<void> {
+  const r = await getRequestFor({ ...viewer, staff: false }, code);
+  if (r.status === "closed") throw new Refused(CLOSED, 409);
+  await db.transaction(async (tx) => {
+    const [now] = await tx.update(Req).set({ email }).where(eq(Req.id, r.id)).returning();
+    await received(tx, now, await tx.$count(Inv, eq(Inv.requestId, r.id)));
   });
 }
 
@@ -100,7 +116,7 @@ type ReqViewer = Viewer & { orderKeys?: Record<string, string> };
 export async function getRequestFor(viewer: ReqViewer, code: string): Promise<DesignRequest> {
   const [r] = await db.select().from(Req).where(eq(Req.code, code.toUpperCase()));
   const key = viewer.orderKeys?.[code.toUpperCase()];
-  if (!r || !((viewer.userId && r.userId === viewer.userId) || (viewer.visitorId && r.visitorId === viewer.visitorId) || (key && tokenMatches(r, key)) || viewer.staff)) throw new Refused("We could not find that brief. Open it from the link in your email, or sign in.", 404);
+  if (!r || !((viewer.userId && r.userId === viewer.userId) || (viewer.visitorId && r.visitorId === viewer.visitorId) || (key && tokenMatches(r, key)) || viewer.staff)) throw new Refused("We could not find that brief. Open it in the browser you wrote it in or from its private link, or sign in.", 404);
   return r;
 }
 
@@ -138,7 +154,7 @@ export async function submitProposal(userId: string, code: string, i: { priceCen
     await tx.update(Inv).set({ declinedAt: null }).where(and(eq(Inv.requestId, r.id), eq(Inv.designerId, designer.id)));
     const [p] = await tx.insert(Prop).values({ requestId: r.id, designerId: designer.id, ...i }).returning();
     await notify(tx, r.userId, { title: `${designer.displayName} quoted ${money(i.priceCents)}`, body: r.title, href: `/requests/${r.code}` });
-    await sendEmail(tx, { kind: "quote-received", to: r.email, dedupeKey: `quote-received:${p.id}`, subject: `${designer.displayName} quoted ${money(i.priceCents)}`, body: [[["For", r.title], ["Price", money(i.priceCents)], ["Ready in", `${i.deliveryDays} days`], ["Rounds of changes", String(i.revisions)]], i.scope.slice(0, 600)], action: { label: "Compare your quotes", url: requestLink(r) } });
+    if (r.email) await sendEmail(tx, { kind: "quote-received", to: r.email, dedupeKey: `quote-received:${p.id}`, subject: `${designer.displayName} quoted ${money(i.priceCents)}`, body: [[["For", r.title], ["Price", money(i.priceCents)], ["Ready in", `${i.deliveryDays} days`], ["Rounds of changes", String(i.revisions)]], i.scope.slice(0, 600)], action: { label: "Compare your quotes", url: requestLink(r) } });
   });
 }
 
@@ -154,10 +170,11 @@ export async function declineInvite(userId: string, code: string, undo = false):
   });
 }
 
-/** Hiring: agree the scope, then pay. The project starts only once payment is confirmed. */
-export async function acceptProposal(viewer: ReqViewer, code: string, proposalId: string): Promise<{ url: string }> {
-  const r = await getRequestFor(viewer, code);
+/** Hiring: agree the scope, then pay. The project starts only once payment is confirmed. This is the first time we need an email. */
+export async function acceptProposal(viewer: ReqViewer, code: string, proposalId: string, typed?: string | null): Promise<{ url: string }> {
+  const r = await getRequestFor(viewer, code), email = typed || r.email;
   if (r.status === "closed") throw new Refused(CLOSED, 409);
+  if (!email) throw new Refused("Enter your email, so we can send your receipt and tell you when the files are ready.");
   const [p] = await db.select().from(Prop).where(and(eq(Prop.id, proposalId), eq(Prop.requestId, r.id)));
   if (!p || p.status === "withdrawn" || p.status === "declined") throw new Refused("That quote is no longer available.", 409);
   const [existing] = await db.select().from(Proj).where(eq(Proj.requestId, r.id));
@@ -171,10 +188,11 @@ export async function acceptProposal(viewer: ReqViewer, code: string, proposalId
     await tx.update(Prop).set({ status: "accepted" }).where(eq(Prop.id, p.id));
     const values = { requestId: r.id, proposalId: p.id, designerId: p.designerId };
     const [row] = await tx.insert(Proj).values(values).onConflictDoUpdate({ target: Proj.requestId, set: values }).returning();
+    if (email !== r.email) await tx.update(Req).set({ email }).where(eq(Req.id, r.id));
     return row;
   });
   const fee = platformFee(p.priceCents, env().PLATFORM_FEE_BPS);
-  return openCheckout({ userId: viewer.userId ?? r.userId, visitorId: viewer.visitorId ?? r.visitorId }, { name: r.name, email: r.email }, [{
+  return openCheckout({ userId: viewer.userId ?? r.userId, visitorId: viewer.visitorId ?? r.visitorId }, { name: r.name, email }, [{
     kind: "design", title: r.title, projectId: project.id, designerId: p.designerId, totalCents: p.priceCents, platformFeeCents: fee,
     price: { materialCents: 0, machineCents: 0, setupCents: 0, minimumTopUpCents: 0, itemsCents: p.priceCents, shippingCents: 0, shippingLabel: "", shippingSource: "manual", totalCents: p.priceCents, platformFeeCents: fee, earningsCents: p.priceCents - fee, gstIncludedCents: 0, grams: 0, printSeconds: 0 },
     line: { name: `Design work: ${r.title}`, detail: `By ${d.displayName}, ready in ${p.deliveryDays} days, ${p.revisions} rounds of changes`, amountCents: p.priceCents },

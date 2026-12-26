@@ -168,17 +168,21 @@ test("two prints from one maker share one payment, one parcel and one postage", 
   await c.link("Open your bag").click();
   await c.sees("Your bag");
   await expect(c.page.getByRole("region", { name: `Posted from ${near.maker}` }).filter({ visible: true }).getByRole("listitem")).toHaveCount(2);
-  const pays = c.button(/^Pay \$/), toPay = async () => ((await pays.count()) ? cents(await pays.innerText()) : 0);
+  // The total is there before anybody is asked who they are.
+  const toPay = () => line(c, "Total").catch(() => 0);
   expect(post[0]).toBeGreaterThan(0);
   expect(await toPay()).toBe(apart[0] + apart[1] - post[0]);
   const before = await toPay();
   await c.page.getByLabel("Quantity").filter({ visible: true }).first().selectOption("3");
   await expect.poll(toPay, { timeout: 60_000 }).toBeGreaterThan(before);
 
+  await expect(c.page.getByRole("main").getByLabel(/email/i)).toHaveCount(0);
+  await c.button("Check out").click();
   await c.field("Full name").fill("Lee Park");
   await c.field("Email").fill(email);
   await c.field("Street address").fill("2 Test Street");
-  await pays.click();
+  await expect(c.button(/^Pay \$/)).toHaveText(`Pay $${((await toPay()) / 100).toFixed(2)}`);
+  await c.button(/^Pay \$/).click();
   await c.pay(true);
   await c.sees("Thank you. Both are ordered.");
   await expect(c.text(/same parcel as/)).toBeVisible();

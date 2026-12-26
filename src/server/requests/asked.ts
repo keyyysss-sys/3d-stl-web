@@ -48,7 +48,8 @@ export async function tellNobody(conn: Conn, only?: { requestId: string } | { de
   let told = 0;
   for (const asked of Map.groupBy(rows, (x) => x.r.id).values()) {
     const { r } = asked[0], subject = `Nobody has priced ${r.title} yet`, story = whatBecame(asked);
-    const first = await sendEmail(conn, {
+    // Without an address, their page about the brief says the same thing.
+    const first = !!r.email && await sendEmail(conn, {
       kind: "brief-nobody", to: r.email, dedupeKey: `brief-nobody:${r.id}:${asked.length}`, subject,
       body: [story, "You can ask somebody else. Your words and photos go with it, so there is nothing to write again.", ...(asked.some((a) => a.standing === "quiet") ? [`Most people answer within ${count(POLICY.designerDays, "day")}. Anybody who has not can still send you a price.`] : [])],
       action: { label: "Choose somebody else", url: requestLink(r) },

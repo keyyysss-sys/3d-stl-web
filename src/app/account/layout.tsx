@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { signOut } from "@/app/actions/auth";
 import { hats } from "@/server/account";
-import { requireUser } from "@/server/auth/viewer";
+import { getViewer } from "@/server/auth/viewer";
 import { WorkBar } from "@/ui/work-bar";
 
 export const metadata: Metadata = { title: { default: "Your account", template: "%s | Your account" }, robots: { index: false } };
@@ -13,7 +13,15 @@ export default function Layout({ children }: { children: ReactNode }) {
 }
 
 async function Bar() {
-  const { user, userId } = await requireUser("/account"), h = await hats(userId);
+  const { user, userId } = await getViewer();
+  if (!user || !userId) return (
+    <WorkBar
+      label="Your things" name="Your things"
+      action={<p className="flex flex-wrap items-center gap-x-6 text-sm"><Link href="/sign-in?next=/account" className="link py-2 font-bold">Sign in</Link><Link href="/sign-up?next=/account" className="link py-2 font-bold">Create an account</Link></p>}
+      tabs={[{ href: "/account", label: "Orders and projects" }, { href: "/account/saved", label: "Saved" }]}
+    />
+  );
+  const h = await hats(userId);
   return (
     <WorkBar
       label="Your account" name={user.name}

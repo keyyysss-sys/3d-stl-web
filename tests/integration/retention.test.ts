@@ -25,8 +25,8 @@ describe("deleting what nobody needs", () => {
     expect(all.length).toBeGreaterThan(2); // the upload, its mesh and a print project
     expect(await stored(all)).toHaveLength(all.length);
 
-    expect(await forgetUnused(later(POLICY.keepUnusedDays - 1))).toEqual({ checkouts: 0, quotes: 0, files: 0 });
-    expect(await forgetUnused(later(POLICY.keepUnusedDays + 1))).toEqual({ checkouts: 1, quotes: 1, files: all.length });
+    expect(await forgetUnused(later(POLICY.keepUnusedDays - 1))).toEqual({ checkouts: 0, briefs: 0, quotes: 0, files: 0 });
+    expect(await forgetUnused(later(POLICY.keepUnusedDays + 1))).toEqual({ checkouts: 1, briefs: 0, quotes: 1, files: all.length });
     await drain();
     expect((await paths()).size).toBe(0);
     expect(await stored(all)).toEqual([]);

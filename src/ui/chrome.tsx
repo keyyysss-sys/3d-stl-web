@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { io } from "next/cache";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { signOut } from "@/app/actions/auth";
 import { BRAND } from "@/config";
 import { cx } from "@/lib/cx";
-import { unreadNews } from "@/server/account";
+import { unreadNews, waitingHere } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
 import { bagIds } from "@/server/bag";
 import { emailLive } from "@/server/email/outbox";
@@ -18,20 +18,24 @@ export function Plate({ className }: { className?: string }) {
 
 const Count = ({ n, of }: { n: number; of?: string }) => <span className="figures ml-1.5 inline-grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs text-paper">{n}{of && <span className="sr-only"> {of}</span>}</span>;
 
+/** What somebody without an account can come back to in this browser. */
+const here = cache(async () => waitingHere(await getViewer()));
+
 async function Who() {
   const v = await getViewer();
-  const [bag, news] = await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0]);
+  const [bag, news, guest] = await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0, here()]);
+  const n = v.user ? news : guest.answers;
   return (
     <>
-      <Link href={v.user ? "/account" : "/sign-in"} className={cx("py-1 text-sm font-bold whitespace-nowrap hover:underline", !news && "hidden sm:inline")}>{v.user ? "Account" : "Sign in"}{news > 0 && <Count n={news} of="new" />}</Link>
+      <Link href={v.user || guest.any ? "/account" : "/sign-in"} className={cx("py-1 text-sm font-bold whitespace-nowrap hover:underline", !n && !guest.any && "hidden sm:inline")}>{v.user ? "Account" : guest.any ? "Your things" : "Sign in"}{n > 0 && <Count n={n} of={v.user ? "new" : "waiting for you"} />}</Link>
       <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag{bag.length > 0 && <Count n={bag.length} />}</Link>
     </>
   );
 }
 
 async function MenuFoot() {
-  const { user } = await getViewer();
-  if (!user) return <><Link href="/sign-in" className="py-2 underline">Sign in</Link><Link href="/sign-up" className="py-2 underline">Create an account</Link></>;
+  const [{ user }, guest] = await Promise.all([getViewer(), here()]);
+  if (!user) return <>{guest.any && <Link href="/account" className="py-2 underline">Your things</Link>}<Link href="/sign-in" className="py-2 underline">Sign in</Link><Link href="/sign-up" className="py-2 underline">Create an account</Link></>;
   return (
     <>
       <Link href="/account" className="py-2 underline">Your account</Link>

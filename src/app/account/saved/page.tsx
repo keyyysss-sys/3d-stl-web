@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { moneyShort } from "@/lib/format";
 import { savedThings } from "@/server/account";
-import { requireUser } from "@/server/auth/viewer";
+import { getViewer } from "@/server/auth/viewer";
 import { DemoTag, Empty, Status } from "@/ui/bits";
 import { DesignCard, PricesNote } from "@/ui/design-card";
 import { SaveButton } from "@/ui/save-button";
@@ -17,7 +17,7 @@ export default function Page() {
 }
 
 async function Saved() {
-  const { designs, designers, printers } = await savedThings((await requireUser("/account/saved")).userId);
+  const { designs, designers, printers } = await savedThings(await getViewer());
   const some = designs.length + designers.length + printers.length > 0;
   return (
     <>

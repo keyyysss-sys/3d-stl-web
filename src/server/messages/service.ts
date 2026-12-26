@@ -74,7 +74,8 @@ export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { b
     const to = toCustomer ? c.subject.email : (await userEmail(tx, c.provider.userId)).email;
     const inApp = toCustomer ? (c.order ? `/orders/${c.order.code}` : `/requests/${c.request!.code}`) : c.order ? `/maker/jobs/${c.order.code}` : `/designer/requests/${c.request!.code}`;
     await notify(tx, toCustomer ? c.subject.userId : c.provider.userId, { title: `${from} sent you a message`, body: body.slice(0, 140), href: `${inApp}#messages` });
-    await sendEmail(tx, { kind: "new-message", to, orderId: c.order?.id, dedupeKey: `new-message:${threadId}:${toCustomer ? "c" : "p"}:${slot}`, subject: `${from} sent you a message about ${c.subject.title}`, body: [body ? body.slice(0, 600) : "They sent you a file."], action: { label: "Reply", url: toCustomer ? (c.order ? orderLink(c.order) : requestLink(c.request!)) : site(inApp) } });
+    // Somebody who has not told us their email finds it on the page about their brief.
+    if (to) await sendEmail(tx, { kind: "new-message", to, orderId: c.order?.id, dedupeKey: `new-message:${threadId}:${toCustomer ? "c" : "p"}:${slot}`, subject: `${from} sent you a message about ${c.subject.title}`, body: [body ? body.slice(0, 600) : "They sent you a file."], action: { label: "Reply", url: toCustomer ? (c.order ? orderLink(c.order) : requestLink(c.request!)) : site(inApp) } });
   });
 }
 

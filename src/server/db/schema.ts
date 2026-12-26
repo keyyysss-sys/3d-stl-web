@@ -825,7 +825,7 @@ export const quotes = pgTable(
     price: jsonb("price").$type<PriceBreakdown>(),
     timing: jsonb("timing").$type<Timing>(),
     problem: text("problem"),
-    /** For a price worked out by hand: where to send it, and what the customer said about the part. */
+    /** For a price worked out by hand: what the customer said about the part, and where to write if they want to hear about it. */
     askEmail: text("ask_email"),
     askNote: text("ask_note").notNull().default(""),
     /** Set while the quote is in the customer's bag. Kept in the database so a bag survives closing the browser and signing in. */
@@ -984,6 +984,7 @@ export const orders = pgTable(
     index("orders_checkout_idx").on(t.checkoutId),
     index("orders_parcel_idx").on(t.parcelId).where(sql`${t.parcelId} is not null`),
     index("orders_user_idx").on(t.userId, t.createdAt),
+    index("orders_visitor_idx").on(t.visitorId),
     index("orders_email_idx").on(sql`lower(${t.email})`),
     index("orders_maker_idx").on(t.makerId, t.status),
     index("orders_printer_idx").on(t.printerId, t.status),
@@ -1195,7 +1196,8 @@ export const designRequests = pgTable(
     visitorId: text("visitor_id").notNull(),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     accessTokenHash: text("access_token_hash").notNull(),
-    email: text("email").notNull(),
+    /** Unknown until they hire somebody, have an account, or ask us to write. Asking for it earlier would only be in the way. */
+    email: text("email"),
     name: text("name").notNull(),
     kind: requestKind("kind").notNull(),
     specialisationId: text("specialisation_id").notNull().references(() => specialisations.id, { onDelete: "restrict" }),
@@ -1401,7 +1403,9 @@ export const savedItems = pgTable(
   "saved_items",
   {
     id: id(),
-    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** Somebody without an account. It becomes theirs when they sign in. */
+    visitorId: text("visitor_id"),
     designId: uuid("design_id").references(() => designs.id, { onDelete: "cascade" }),
     designerId: uuid("designer_id").references(() => designers.id, { onDelete: "cascade" }),
     printerId: uuid("printer_id").references(() => printers.id, { onDelete: "cascade" }),
@@ -1411,6 +1415,11 @@ export const savedItems = pgTable(
     uniqueIndex("saved_design_uq").on(t.userId, t.designId).where(sql`${t.designId} is not null`),
     uniqueIndex("saved_designer_uq").on(t.userId, t.designerId).where(sql`${t.designerId} is not null`),
     uniqueIndex("saved_printer_uq").on(t.userId, t.printerId).where(sql`${t.printerId} is not null`),
+    uniqueIndex("saved_visitor_design_uq").on(t.visitorId, t.designId).where(sql`${t.designId} is not null`),
+    uniqueIndex("saved_visitor_designer_uq").on(t.visitorId, t.designerId).where(sql`${t.designerId} is not null`),
+    uniqueIndex("saved_visitor_printer_uq").on(t.visitorId, t.printerId).where(sql`${t.printerId} is not null`),
+    index("saved_visitor_idx").on(t.visitorId),
+    check("saved_one_owner", sql`num_nonnulls(${t.userId}, ${t.visitorId}) = 1`),
     check("saved_one_subject", sql`num_nonnulls(${t.designId}, ${t.designerId}, ${t.printerId}) = 1`),
   ],
 );

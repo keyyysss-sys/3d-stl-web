@@ -4,14 +4,14 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { attempt, explain, f, read, type State } from "@/server/action";
-import { clientIp, getViewer, requireUser } from "@/server/auth/viewer";
+import { clientIp, getViewer } from "@/server/auth/viewer";
 import { setInBag } from "@/server/bag";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
 import { limit } from "@/server/limits";
 import { checkoutQuotes } from "@/server/orders/checkout";
 import { getPlace, setPlace } from "@/server/place";
-import { chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
+import { chooseManualQuote, requestManualQuote, writeAboutPrice } from "@/server/quotes/manual";
 import { createQuote, getQuote, setUnits, updateQuote, type QuotePatch } from "@/server/quotes/service";
 import { quoteView, type QuoteView } from "@/server/quotes/view";
 import { toggleSaved } from "@/server/saved";
@@ -104,12 +104,22 @@ export async function toggleBag(id: string, inBag: boolean): Promise<State> {
 
 export async function askMakers(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const i = read(form, { quoteId: f.id(), email: f.email(), note: f.maybe(1000) });
+    const i = read(form, { quoteId: f.id(), note: f.maybe(1000) });
     const v = await getViewer();
     await limit(`ask:${v.visitorId}`, 10, 86_400);
-    await requestManualQuote(v, i.quoteId, { email: i.email, note: i.note ?? "" });
+    await limit(`ask:${await clientIp()}`, 30, 86_400);
+    await requestManualQuote(v, i.quoteId, { email: v.user?.email, note: i.note ?? "" });
     await track(v.visitorId, "quote_manual", journeyOf(await getQuote(v, i.quoteId)), i.quoteId);
     refresh();
+  });
+}
+
+/** Somebody without an account would like an email when a maker answers. */
+export async function tellMePrice(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const i = read(form, { quoteId: f.id(), email: f.email() });
+    await limit(`tell:${await clientIp()}`, 20, 3600);
+    await writeAboutPrice(await getViewer(), i.quoteId, i.email);
   });
 }
 
@@ -146,9 +156,10 @@ export async function pay(_: State, form: FormData): Promise<State> {
 
 export async function toggleSave(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const i = read(form, { kind: f.pick(["design", "designer", "printer"]), id: f.id(), back: f.text("page", 300) });
-    const { userId } = await requireUser(/^\/(?![/\\])/.test(i.back) ? i.back : "/account");
-    const saved = await toggleSaved(userId, { kind: i.kind, id: i.id });
+    const i = read(form, { kind: f.pick(["design", "designer", "printer"]), id: f.id() });
+    const v = await getViewer();
+    await limit(`save:${v.userId ?? v.visitorId}`, 300, 3600);
+    const saved = await toggleSaved(v, { kind: i.kind, id: i.id });
     refresh();
     return saved ? "Saved" : "Removed";
   });

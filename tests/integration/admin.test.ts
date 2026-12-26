@@ -130,8 +130,8 @@ describe("small things", () => {
   });
   it("saves and unsaves, and records steps without personal data", async () => {
     const m = await maker("Coburg Prints", "coburg vic"), u = await user("Sam");
-    expect(await toggleSaved(u.id, { kind: "printer", id: m.printerId })).toBe(true);
-    expect(await toggleSaved(u.id, { kind: "printer", id: m.printerId })).toBe(false);
+    expect(await toggleSaved({ userId: u.id, visitorId: null }, { kind: "printer", id: m.printerId })).toBe(true);
+    expect(await toggleSaved({ userId: u.id, visitorId: null }, { kind: "printer", id: m.printerId })).toBe(false);
     await track(visitor().visitorId, "landing", "none");
     expect(Object.keys((await db.select().from(schema.funnelEvents))[0]).sort()).toEqual(["createdAt", "event", "id", "journey", "quoteId", "visitorId"]);
   });

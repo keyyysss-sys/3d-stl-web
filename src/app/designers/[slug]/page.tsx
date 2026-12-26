@@ -30,7 +30,7 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
   await io();
   const d = await designer(slug);
   if (!d) notFound();
-  const saved = await isSaved((await getViewer()).userId, { kind: "designer", id: d.id });
+  const saved = await isSaved(await getViewer(), { kind: "designer", id: d.id });
   const seen = d.portfolio.filter((w) => w.imagePath || w.imageFileId), linked = d.portfolio.filter((w) => !w.imagePath && !w.imageFileId);
   // With three or more, the second and third stack beside the first.
   const beside = seen.length > 2, ask = `/brief?ask=${d.id}`;

@@ -8,7 +8,7 @@ import { printProject } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { count, moneyShort } from "@/lib/format";
 import { DemoTag, Rating, Studies } from "@/ui/bits";
-import { Form, FormMessage, Submit, TextArea } from "@/ui/form";
+import { Form, FormMessage, Submit, TextArea, TextField } from "@/ui/form";
 
 export type Option = { id: string; slug: string; name: string; headline: string; place: string; free: string; from: number; isDemo: boolean; ratingSum: number; ratingCount: number; fits: boolean; pictures: string[]; student: { course: string; school: string } | null };
 
@@ -50,8 +50,17 @@ export function ChooseDesigners({ code, options, room, nobody }: { code: string;
   );
 }
 
-export function HireButton({ code, proposalId, label, first }: { code: string; proposalId: string; label: string; first: boolean }) {
-  return <Form action={hire} quiet><input type="hidden" name="code" value={code} /><input type="hidden" name="proposalId" value={proposalId} /><Submit look={first ? "go" : "plain"} className="w-full" busy="Opening payment">{label}</Submit><FormMessage /></Form>;
+/** Hiring is the checkout of a design project, so this is where we ask for an email, unless we know it. */
+export function HireButton({ code, proposalId, name, price, first, email }: { code: string; proposalId: string; name: string; price: string; first: boolean; email: string | null }) {
+  const [asking, setAsking] = useState(false), label = `Hire ${name} for ${price}`, look = first ? "go" : "plain";
+  if (!email && !asking) return <button type="button" className={cx("btn w-full", `btn-${look}`)} onClick={() => setAsking(true)}>{label}</button>;
+  return (
+    <Form action={hire} quiet>
+      <input type="hidden" name="code" value={code} /><input type="hidden" name="proposalId" value={proposalId} />
+      {!email && <TextField className="mb-4" label="Email" name="email" type="email" autoComplete="email" inputMode="email" autoFocus required hint={`For your receipt, and to tell you when the files are ready. ${name} does not see it.`} />}
+      <Submit look={look} className="w-full" busy="Opening payment">{email ? label : `Continue to pay ${price}`}</Submit><FormMessage />
+    </Form>
+  );
 }
 
 /** Approving pays the designer, so it asks which file and says what will happen. */

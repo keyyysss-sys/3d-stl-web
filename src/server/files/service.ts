@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
@@ -127,13 +127,17 @@ export async function storeDerived(i: { data: Uint8Array; filename: string; cont
   return row;
 }
 
-/** When someone signs in, what they did anonymously in this browser becomes theirs. */
+/** When someone signs in, what they did anonymously in this browser becomes theirs. From then on we also know where to write about it. */
 export async function claimVisitorWork(conn: Conn, visitorId: string, userId: string): Promise<void> {
-  const { files, quotes, orders, checkouts, designRequests } = schema;
+  const { files, quotes, orders, checkouts, designRequests, savedItems: S } = schema;
+  const email = sql`(select u.email from users u where u.id = ${userId})`;
   await conn.update(files).set({ ownerId: userId }).where(and(eq(files.visitorId, visitorId), isNull(files.ownerId)));
-  await conn.update(quotes).set({ userId }).where(and(eq(quotes.visitorId, visitorId), isNull(quotes.userId)));
+  await conn.update(quotes).set({ userId, askEmail: sql`case when ${quotes.status} = 'manual_requested' then coalesce(${quotes.askEmail}, ${email}) else ${quotes.askEmail} end` }).where(and(eq(quotes.visitorId, visitorId), isNull(quotes.userId)));
   await conn.update(checkouts).set({ userId }).where(and(eq(checkouts.visitorId, visitorId), isNull(checkouts.userId)));
   await conn.update(orders).set({ userId }).where(and(eq(orders.visitorId, visitorId), isNull(orders.userId)));
-  await conn.update(designRequests).set({ userId }).where(and(eq(designRequests.visitorId, visitorId), isNull(designRequests.userId)));
+  await conn.update(designRequests).set({ userId, email: sql`coalesce(${designRequests.email}, ${email})` }).where(and(eq(designRequests.visitorId, visitorId), isNull(designRequests.userId)));
+  // What they had saved both here and in their account is kept once.
+  await conn.delete(S).where(and(eq(S.visitorId, visitorId), sql`exists (select 1 from saved_items o where o.user_id = ${userId} and (o.design_id, o.designer_id, o.printer_id) is not distinct from (${S.designId}, ${S.designerId}, ${S.printerId}))`));
+  await conn.update(S).set({ userId, visitorId: null }).where(eq(S.visitorId, visitorId));
 }
 

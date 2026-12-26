@@ -1,18 +1,20 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
-import { count, date, day, dayMonth, dayRange, money, when } from "@/lib/format";
-import { briefsUnderWay, markSeen, news, pastOrders, printsUnderWay, unusedPrices, type BriefUnderWay, type PastOrder, type PrintUnderWay, type UnusedPrice } from "@/server/account";
+import { count, date, day, dayMonth, dayRange, money, moneyShort, when } from "@/lib/format";
+import { briefsUnderWay, markSeen, news, pastOrders, printsUnderWay, unusedPrices, waitingHere, type BriefUnderWay, type PastOrder, type PrintUnderWay, type UnusedPrice } from "@/server/account";
 import type { Look } from "@/server/look";
-import { requireUser } from "@/server/auth/viewer";
+import { getViewer } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { AgainButton } from "@/app/orders/[code]/actions";
 import { Notice, Status } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Tile } from "@/ui/look";
+import { ForgetMe } from "./forget-me";
 import { ResendButton } from "@/ui/resend-button";
 import { one } from "@/ui/searched";
 import { plain } from "@/ui/words";
@@ -22,20 +24,22 @@ export default function Page(p: PageProps<"/account">) {
 }
 
 async function Home({ searchParams }: PageProps<"/account">) {
-  const q = await searchParams, { user, userId } = await requireUser("/account"), all = one(q.all) === "1";
-  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(userId), briefsUnderWay(userId), unusedPrices(userId), pastOrders(userId, all ? 200 : 8), news(userId)]);
+  const q = await searchParams, v = await getViewer(), { user, userId } = v, all = one(q.all) === "1";
+  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(v), briefsUnderWay(v), unusedPrices(v), pastOrders(v, all ? 200 : 8), userId ? news(userId) : []]);
   after(() => markSeen(userId));
   const asks = [...prints.flatMap(printAsk), ...briefs.flatMap(briefAsk), ...prices.flatMap(priceAsk)];
   const quiet = new Set(asks.map((a) => a.key)), rest = <T extends { code?: string; id?: string }>(list: T[]) => list.filter((x) => !quiet.has((x.code ?? x.id)!));
   const coming = rest(prints), drawing = rest(briefs), unused = rest(prices);
   const nothing = !prints.length && !briefs.length && !prices.length && !past.orders.length;
+  if (!user && nothing) redirect((await waitingHere(v)).any ? "/account/saved" : "/sign-in?next=/account");
   return (
     <>
       {(coming.length > 0 || drawing.length > 0) && <KeepFresh seconds={45} />}
       <h1 className="sr-only">Orders and projects</h1>
       <div className="mt-8 grid gap-3">
-        {one(q.confirmed) === "1" && <Notice title="Your email is confirmed">Anything you ordered or asked for with {user.email} before you had an account is on this page too.</Notice>}
-        {!user.emailVerified && <Notice title="Confirm your email">{emailLive() ? <>Open the link we sent to {user.email}. Orders you made with it before you had an account will then show up here.<ResendButton /></> : <>Orders you made with {user.email} before you had an account show up here once it is confirmed. This test site does not send email, so someone with staff access has to open the link for you.</>}</Notice>}
+        {!user && <p className="max-w-prose">We keep this list for you in this browser. To see it on your other devices too, <Link href="/sign-up?next=/account" className="link">create an account</Link> and it moves there with you.</p>}
+        {user && one(q.confirmed) === "1" && <Notice title="Your email is confirmed">Anything you ordered or asked for with {user.email} before you had an account is on this page too.</Notice>}
+        {user && !user.emailVerified && <Notice title="Confirm your email">{emailLive() ? <>Open the link we sent to {user.email}. Orders you made with it before you had an account will then show up here.<ResendButton /></> : <>Orders you made with {user.email} before you had an account show up here once it is confirmed. This test site does not send email, so someone with staff access has to open the link for you.</>}</Notice>}
       </div>
       {nothing ? <Fresh /> : (
         <div className={cx("mt-10 grid gap-x-14 gap-y-14", latest.length > 0 && "lg:grid-cols-[minmax(0,1fr)_19rem]")}>
@@ -70,6 +74,7 @@ async function Home({ searchParams }: PageProps<"/account">) {
             )}
             {unused.length > 0 && <Prices list={unused} />}
             {past.orders.length > 0 && <Past list={past.orders} more={past.more} />}
+            {!user && <ForgetMe />}
           </div>
           {latest.length > 0 && (
             <section aria-labelledby="latest" className="lg:border-l lg:border-line lg:pl-9">
@@ -104,7 +109,7 @@ function briefAsk(b: BriefUnderWay): Ask[] {
   const a = { key: b.code, look: { src: b.image, tint: null, size: null, own: true }, title: b.title, href: `/requests/${b.code}` };
   if (b.stage === "delivered") return [{ ...a, say: `${b.designer} sent files for you to check.`, act: "Check the files" }];
   if (b.stage) return [];
-  if (b.quotes) return [{ ...a, say: `${count(b.quotes, "quote")}${b.lowest ? `, from ${money(b.lowest)}` : ""}.`, act: b.quotes > 1 ? "Compare quotes" : "Read the quote" }];
+  if (b.quotes) return [{ ...a, say: `${count(b.quotes, "quote")}${b.lowest ? `, from ${moneyShort(b.lowest)}` : ""}.`, act: b.quotes > 1 ? "Compare quotes" : "Read the quote" }];
   if (b.asked) return [];
   return [{ ...a, say: b.tried ? `${b.tried === 1 ? "The designer you asked has" : "The designers you asked have"} not given you a price. You can ask somebody else.` : "Nobody has seen this yet. Choose who should give you a price.", act: b.tried ? "Ask somebody else" : "Choose designers", href: `${a.href}?choose=1` }];
 }

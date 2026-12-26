@@ -1,4 +1,4 @@
-import { box, cast, codeIn, expect, test } from "./kit";
+import { box, cast, codeIn, emailedLink, expect, test, wellMade } from "./kit";
 
 test("B: a dropped STL gets its price from a real slicer run, and the price follows the choices", async ({ open }, info) => {
   const { near } = cast(info.project.name), c = await open("customer"), phone = info.project.name === "phone";
@@ -60,9 +60,16 @@ test("B: a file the slicer cannot price goes to people, and one of their prices 
   await c.page.waitForURL(/\/quote\//);
   await c.suburb(/Where is it going/, near.suburb);
   await expect(c.heading("This one needs a person")).toBeVisible({ timeout: 60_000 });
-  await c.field("Email").fill(`cover-${info.project.name}@example.test`);
+  await expect(c.page.getByRole("main").getByLabel(/email/i)).toHaveCount(0);
   await c.button("Ask makers for a price").click();
   await c.sees("Waiting for makers to answer");
+  // Being told is there for whoever wants it.
+  const email = `cover-${info.project.name}@example.test`;
+  await c.button("Email me when somebody answers").click();
+  await c.field(/^Email/).fill(email);
+  await wellMade(c.page, "asking to be told about a price");
+  await c.button("Write to me").click();
+  await expect(c.text(`We have kept ${email}, but this test site does not send email.`)).toBeVisible();
   const id = /\/quote\/([\w-]+)/.exec(c.page.url())![1];
 
   await m.signIn(near.login, "/maker/quotes");
@@ -73,13 +80,13 @@ test("B: a file the slicer cannot price goes to people, and one of their prices 
   await m.button("Send this price").click();
   await m.sees("Prices you have given");
 
+  expect(await emailedLink(email, /can print open cover/)).toContain(`/q/${id}/`);
   await c.goto(`/quote/${id}`);
   await c.sees(/^1 maker has given you a price/);
   await c.button(`Choose ${near.maker}`).click();
   await expect(c.text(/looked at your part and gave you this price/)).toBeVisible();
   await c.button("Order this print").click();
-  // They left their email when they asked, so it is already there.
-  await expect(c.field("Email")).toHaveValue(`cover-${info.project.name}@example.test`);
+  await expect(c.field("Email")).toHaveValue(email);
   await c.field("Full name").fill("Tia Shaw");
   await c.field("Street address").fill("4 Test Street");
   await expect(c.button("Pay $21.50")).toBeVisible();

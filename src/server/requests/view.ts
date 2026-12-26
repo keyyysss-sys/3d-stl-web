@@ -3,7 +3,7 @@ import { POLICY } from "../../config";
 import { db, schema } from "../db";
 import type { Viewer } from "../files/service";
 import { formatFromName } from "../mesh/types";
-import { refundsOf } from "../orders/core";
+import { refundsOf, requestLink } from "../orders/core";
 import { detailsOf } from "../people/designers";
 import { inPlay, standing } from "./asked";
 import { getRequestFor, MAX_INVITES } from "./service";
@@ -47,7 +47,7 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
   const agreed = project && live ? proposals.find((p) => p.id === project.proposalId) ?? null : null;
   const openProblem = refunds.some((x) => x.owed || ["requested", "approved", "processing"].includes(x.status));
   return {
-    request: { code: r.code, kind: r.kind, title: r.title, description: r.description, name: r.name, email: r.email, whatBroke: r.whatBroke, productModel: r.productModel, measurements: r.measurements, budgetCents: r.budgetCents, urgency: r.urgency, status: r.status, at: r.createdAt, specialisationId: r.specialisationId, specialisation: kind.name },
+    request: { code: r.code, /** Opens this page for anyone who has it, so it goes to nobody but them. */ link: requestLink(r), kind: r.kind, title: r.title, description: r.description, name: r.name, email: r.email, whatBroke: r.whatBroke, productModel: r.productModel, measurements: r.measurements, budgetCents: r.budgetCents, urgency: r.urgency, status: r.status, at: r.createdAt, specialisationId: r.specialisationId, specialisation: kind.name },
     files,
     asked: invited.map(({ d, standing: s, at }) => ({
       id: d.id, name: d.displayName, slug: d.slug, headline: d.headline, suburb: d.suburb, state: d.state, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, standing: s, at,

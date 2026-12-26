@@ -5,12 +5,12 @@ import { Choices, Form, MoneyField, SelectField, Submit, TextArea, TextField } f
 import { FilesField } from "./drop";
 import { KIND, URGENCY } from "./words";
 
-type Props = { fix?: boolean; words: string | null; specialisationId: string | null; kinds: { id: string; name: string }[]; ask: { id: string; name: string } | null; service: string | null; who: { name: string; email: string } | null };
+type Props = { fix?: boolean; words: string | null; specialisationId: string | null; kinds: { id: string; name: string }[]; ask: { id: string; name: string } | null; service: string | null; /** What to call them, when we know. */ name: string | null };
 
 const short = (q: string) => { const s = q.replace(/\s+/g, " ").replace(/^(i|we)\s+(need|want|would like|'d like|am looking for)\s+(somebody|someone|a person)?\s*(to)?\s*/i, "").replace(/[.?!]+$/, "").slice(0, 88); return s ? s[0].toUpperCase() + s.slice(1) : ""; };
 
-/** One page, no account. Only what a designer needs to give a price. */
-export function BriefForm({ fix, words, specialisationId, kinds, ask, service, who }: Props) {
+/** One page, no account and no email. Only what a designer needs to give a price. */
+export function BriefForm({ fix, words, specialisationId, kinds, ask, service, name }: Props) {
   return (
     <Form action={sendBrief} className="grid gap-7">
       {ask && <input type="hidden" name="designerIds" value={ask.id} />}
@@ -40,10 +40,7 @@ export function BriefForm({ fix, words, specialisationId, kinds, ask, service, w
       <div className="grid gap-7 sm:grid-cols-2">
         <SelectField label="When do you need it?" name="urgency" defaultValue="month" hint="Some designers charge more for a rush." options={Object.entries(URGENCY).map(([value, label]) => ({ value, label }))} />
         <MoneyField label="Rough budget" name="budgetCents" optional hint="For the design work. Printing is priced separately." />
-      </div>
-      <div className="grid gap-7 border-t-2 border-ink pt-7 sm:grid-cols-2">
-        <TextField label="Your name" name="name" autoComplete="name" defaultValue={who?.name} hint="Designers see your first name only." />
-        <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={who?.email} hint="Where quotes go. Designers do not see it." />
+        <TextField label="Your first name" name="name" autoComplete="given-name" defaultValue={name ?? ""} hint="So designers know what to call you." />
       </div>
       <div>
         <Submit busy="Saving your brief" className="w-full sm:w-auto">{ask ? `Send to ${ask.name}` : "Choose who to ask"}</Submit>

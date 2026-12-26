@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { getViewer } from "@/server/auth/viewer";
+import { firstName } from "@/server/orders/maker-view";
 import { designers, specialisations } from "@/server/public";
 import { BriefForm } from "@/ui/brief-form";
 import { PhotoDrawing } from "@/ui/photo-drawing";
@@ -33,7 +34,7 @@ async function Fix({ params }: { params: PageProps<"/brief/fix">["searchParams"]
         </div>
       </section>
       <div className="wrap grid gap-x-16 gap-y-12 pt-12 pb-24 lg:grid-cols-[minmax(0,1fr)_21rem]">
-        <BriefForm fix words={q} specialisationId={kinds.find((k) => k.id === one(p.for))?.id ?? null} kinds={kinds.map((k) => ({ id: k.id, name: k.name }))} ask={ask && { id: ask.id, name: ask.displayName }} service={null} who={v.user && { name: v.user.name, email: v.user.email }} />
+        <BriefForm fix words={q} specialisationId={kinds.find((k) => k.id === one(p.for))?.id ?? null} kinds={kinds.map((k) => ({ id: k.id, name: k.name }))} ask={ask && { id: ask.id, name: ask.displayName }} service={null} name={v.user && firstName(v.user.name)} />
         <aside className="lg:border-l lg:border-line lg:pl-10">
           <h2 className="text-lg">Before you start</h2>
           <ul className="mt-3 grid gap-4 text-sm">

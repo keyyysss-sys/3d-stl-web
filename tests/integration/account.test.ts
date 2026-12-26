@@ -30,12 +30,12 @@ describe("closing a brief", () => {
     const r = await createRequest(as(sam), brief({ designerIds: [d.id, e.id] }));
     await submitProposal(d.user.id, r.code, quote);
     const [p] = await db.select().from(schema.proposals);
-    expect((await briefsUnderWay(sam.id))[0]).toMatchObject({ code: r.code, asked: 2, quotes: 1, lowest: 12000 });
+    expect((await briefsUnderWay(as(sam)))[0]).toMatchObject({ code: r.code, asked: 2, quotes: 1, lowest: 12000 });
 
     await expect(closeRequest(as(other), r.code)).rejects.toThrow(/could not find/);
     await closeRequest(as(sam), r.code);
 
-    expect(await briefsUnderWay(sam.id)).toEqual([]);
+    expect(await briefsUnderWay(as(sam))).toEqual([]);
     expect((await db.select().from(schema.proposals))[0].status).toBe("declined");
     expect((await designerBrief(d.user.id, r.code)).state).toBe("closed");
     for (const x of [d, e]) expect((await news(x.user.id))[0].title).toBe("Washing machine gear is no longer needed");
@@ -45,7 +45,7 @@ describe("closing a brief", () => {
 
     const again = await copyRequest(as(sam), r.code);
     expect(again.code).not.toBe(r.code);
-    expect((await briefsUnderWay(sam.id)).map((b) => b.code)).toEqual([again.code]);
+    expect((await briefsUnderWay(as(sam))).map((b) => b.code)).toEqual([again.code]);
   });
 
   it("shuts a payment page that was left open, but not a brief someone was hired for", async () => {
@@ -75,24 +75,24 @@ describe("the account page", () => {
     const m = await maker("Coburg Prints", "coburg vic");
     const sam = await user("Sam Nguyen"), other = await user("Someone Else");
     const q = await priced(as(sam));
-    expect((await unusedPrices(sam.id)).map((p) => [p.id, p.totalCents])).toEqual([[q.id, q.price!.totalCents]]);
-    expect(await unusedPrices(other.id)).toEqual([]);
+    expect((await unusedPrices(as(sam))).map((p) => [p.id, p.totalCents])).toEqual([[q.id, q.price!.totalCents]]);
+    expect(await unusedPrices(as(other))).toEqual([]);
 
     const { o } = await bought(stripe, as(sam));
-    expect((await unusedPrices(sam.id)).map((p) => p.id)).toEqual([q.id]);
-    expect((await printsUnderWay(sam.id)).map((p) => [p.code, p.status])).toEqual([[o.code, "finding_maker"]]);
-    expect(await printsUnderWay(other.id)).toEqual([]);
+    expect((await unusedPrices(as(sam))).map((p) => p.id)).toEqual([q.id]);
+    expect((await printsUnderWay(as(sam))).map((p) => [p.code, p.status])).toEqual([[o.code, "finding_maker"]]);
+    expect(await printsUnderWay(as(other))).toEqual([]);
     expect(await hats(sam.id)).toEqual({ maker: false, designer: false, listings: 0, unreadMessages: 0 });
     expect((await hats(m.user.id)).maker).toBe(true);
 
     await cancelOrder(o.id, as(sam));
     await drain();
-    expect(await printsUnderWay(sam.id)).toEqual([]);
-    const { orders, more } = await pastOrders(sam.id, 5);
+    expect(await printsUnderWay(as(sam))).toEqual([]);
+    const { orders, more } = await pastOrders(as(sam), 5);
     expect(more).toBe(false);
     expect(orders).toHaveLength(1);
     expect(orders[0]).toMatchObject({ code: o.code, refundedCents: o.totalCents, canRepeat: true });
-    expect((await pastOrders(other.id, 5)).orders).toEqual([]);
+    expect((await pastOrders(as(other), 5)).orders).toEqual([]);
   });
 
   it("clears only the notices for the page someone opens", async () => {

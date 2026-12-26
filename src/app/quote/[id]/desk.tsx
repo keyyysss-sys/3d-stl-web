@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { askMakers, changeQuote, pay, takeHandQuote, toggleBag, type Change } from "@/app/actions/shop";
+import { askMakers, changeQuote, pay, takeHandQuote, tellMePrice, toggleBag, type Change } from "@/app/actions/shop";
 import { ALIKE, apart } from "@/lib/colour";
 import { cx } from "@/lib/cx";
 import { count, dayLong, dayMonth, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
@@ -14,9 +14,10 @@ import { pictureOf } from "@/ui/design-card";
 import { Form, FormMessage, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
 import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
+import { WayBack } from "@/ui/way-back";
 
 type Who = { name: string; email: string; line1: string; line2: string; suburb: Suburb | null };
-type Props = { /** The maker whose page they came from. */ asked: { name: string; slug: string } | null; first: QuoteView; who: Who; mode: "stripe" | "simulated" | "off"; /** Whether this site sends email. */ emails: boolean; place: Suburb | null };
+type Props = { /** The maker whose page they came from. */ asked: { name: string; slug: string } | null; first: QuoteView; who: Who; mode: "stripe" | "simulated" | "off"; /** Whether this site sends email. */ emails: boolean; place: Suburb | null; /** For somebody without an account: a link that opens this price anywhere. */ link: string | null };
 
 const STRENGTH = [["display", "For show", "Lightest and cheapest"], ["everyday", "Everyday", "Fine for normal handling"], ["strong", "Strong", "Thicker walls, more plastic inside"]] as const;
 const DETAIL = [["fast", "Quick", "Layers show more"], ["standard", "Standard", "A good balance"], ["fine", "Fine", "Smoother, takes longer"]] as const;
@@ -42,7 +43,7 @@ function Units({ part, unit, change }: { part: NonNullable<QuoteView["part"]>; u
 const speckOf = (part: QuoteView["part"]) => (part?.unit && part.issues.some((i) => i.code === "tiny") ? mm(Math.max(...part.size)) : null);
 
 /** Everything about one print on one screen: what, by whom, where to, how much, and pay. */
-export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) {
+export function Desk({ first, asked: wanted, who, mode, emails, place, link }: Props) {
   const [view, setView] = useState(first);
   // What was pressed shows as chosen straight away. The price follows when the server has answered.
   const [wish, setWish] = useState<Change>({});
@@ -116,7 +117,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
           {!view.over && view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand && !view.asking ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
-        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }} /></div></div>
+        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, emails, place, link, change, look }} /></div></div>
         <div className="min-w-0 lg:col-start-1">
           {!view.over && view.part && (
             <div className="mt-2 grid gap-10">
@@ -230,9 +231,9 @@ function Workings({ view }: { view: QuoteView }) {
 
 /* ---- the price, the delivery and the payment ------------------------------------------------ */
 
-type PanelProps = { view: QuoteView; wish: Change; busy: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; change: (c: Change) => void; look: () => void };
+type PanelProps = { view: QuoteView; wish: Change; busy: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; link: string | null; change: (c: Change) => void; look: () => void };
 
-function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }: PanelProps) {
+function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, place, link, change, look }: PanelProps) {
   const p = view.price, t = view.timing, speck = speckOf(view.part);
   const [sure, setSure] = useState(false);
   const lines: PriceLine[] = p ? [
@@ -254,7 +255,7 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
           : <div><h2 className="text-xl">This price has run out</h2><p className="mt-2 mb-5 text-sm text-ash">Prices are held for {POLICY.quoteDays} days. Material costs and queues change after that.</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({})}>Get today’s price</button></div>
       ) : view.lost ? (
         <div><h2 className="text-xl">{view.lost} cannot take this now</h2><p className="mt-2 mb-5 text-sm text-ash">They gave you this price, but they are not taking orders at the moment. {view.hand.length ? "You can choose somebody else." : "We can ask other makers. It costs nothing."}</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({ printerId: null })}>{view.hand.length ? (view.hand.length === 1 ? "See the other price" : "See the other prices") : "Ask other makers"}</button></div>
-      ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, who, emails, place, busy, change, look }} /> : (
+      ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, link, emails, place, busy, change, look }} /> : (
         <>
           <Where {...{ view, wish, place, change }} />
           {view.basis === "manual" && <Chosen {...{ view, busy, change }} />}
@@ -321,7 +322,7 @@ function Pay({ view, busy, who, mode, emails, look }: { view: QuoteView; busy: b
           {typing ? (
             <div className="mb-5 grid gap-4 border-t-2 border-ink pt-5">
               <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} autoFocus={open} required />
-              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email || view.askedWith?.email || ""} hint="For your receipt and tracking. No account needed." required />
+              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email || view.askedWith.email || ""} hint="For your receipt and tracking. No account needed." required />
               {emails && <RemindTick />}
               {ships && (
                 <>
@@ -372,7 +373,8 @@ function Chosen({ view, busy, change }: { view: QuoteView; busy: boolean; change
 const Repair = ({ children }: { children: ReactNode }) => <p className="mt-4 text-sm">{children} <Link className="link" href="/brief?for=print-prep">Have a designer change it</Link>.</p>;
 
 /** When the slicer cannot price a part, people can. */
-function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteView; who: Who; emails: boolean; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
+function ByHand({ view, link, emails, place, busy, change, look }: { view: QuoteView; link: string | null; emails: boolean; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
+  const mails = !link && emails && !!view.askedWith.email, back = link && <WayBack className="mt-5" what="price" action={tellMePrice} send={{ quoteId: view.id }} onDone={look} link={link} email={view.askedWith.email} live={emails} />;
   const a = view.asking, until = dayMonth(view.expiresAt), alt = view.otherWay, speck = speckOf(view.part);
   const other = alt && <button type="button" className="btn btn-go mt-5 w-full" disabled={busy} onClick={() => change({ delivery: alt.method, shippingRateId: null })}>{alt.method === "collect" ? `Collect it in ${alt.suburb}` : "Have it posted instead"}</button>;
   if (view.hand.length) return (
@@ -394,15 +396,17 @@ function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteV
   if (a?.looking) return (
     <div>
       <h2 className="text-xl">Waiting for makers to answer</h2>
-      <p className="mt-2">{count(a.looking, "maker is", "makers are")} looking at your part. Their prices will show here{emails && ", and we will email you"}.</p>
+      <p className="mt-2">{count(a.looking, "maker is", "makers are")} looking at your part. Their prices will show here{mails && ", and we will email you"}.</p>
       <p className="mt-2 text-sm text-ash">If somebody passes, or takes longer than {count(POLICY.askHours, "hour")}, we ask the next nearest.</p>
+      {back}
     </div>
   );
   if (a) return (
     <div>
       <h2 className="text-xl">Nobody can print this yet</h2>
-      <p className="mt-2">{a.asked ? `We asked ${count(a.asked, "maker")} and ${a.asked === 1 ? "they cannot do it" : "none of them can do it"}.` : "No maker who could do this is taking orders right now."} We keep looking until {until}. When somebody can, we ask them, and their price shows here{emails && ". We will email you too"}.</p>
+      <p className="mt-2">{a.asked ? `We asked ${count(a.asked, "maker")} and ${a.asked === 1 ? "they cannot do it" : "none of them can do it"}.` : "No maker who could do this is taking orders right now."} We keep looking until {until}. When somebody can, we ask them, and their price shows here{mails && ". We will email you too"}.</p>
       {other}
+      {back}
       <p className="mt-4 text-sm">Another material may be easier to place. You can change it on this page.</p>
       <Repair>Or make the part itself easier to print.</Repair>
     </div>
@@ -410,8 +414,7 @@ function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteV
   const ask = (
     <Form action={askMakers} onDone={look} className="mt-5 grid gap-4">
       <input type="hidden" name="quoteId" value={view.id} />
-      <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={view.askedWith?.email || who.email} required />
-      <TextArea label="Anything they should know" name="note" optional rows={3} maxLength={1000} defaultValue={view.askedWith?.note} placeholder="What it is for, and which sizes matter most" />
+      <TextArea label="Anything they should know" name="note" optional rows={3} maxLength={1000} defaultValue={view.askedWith.note} placeholder="What it is for, and which sizes matter most" />
       <Submit look={alt || speck ? "plain" : "go"} busy="Asking">Ask makers for a price</Submit>
     </Form>
   );

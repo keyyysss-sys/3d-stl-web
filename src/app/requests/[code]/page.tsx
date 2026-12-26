@@ -24,6 +24,8 @@ import { Viewer } from "@/ui/viewer";
 import { AVAILABLE, KIND, URGENCY } from "@/ui/words";
 import { Seen } from "@/ui/seen";
 import { ProblemForm, ReviewForm } from "../../orders/[code]/actions";
+import { tellMe } from "@/app/actions/briefs";
+import { WayBack } from "@/ui/way-back";
 import { AskSomeoneElse, ChooseDesigners, CloseBrief, Decide, HireButton, PrintProject, type Option } from "./actions";
 
 export const metadata: Metadata = { title: "Your brief", robots: { index: false }, referrer: "no-referrer" };
@@ -41,6 +43,8 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
     if (e instanceof Refused && e.status === 404) return <LinkNeeded what="brief" back={`/requests/${code}`} signedIn={!!viewer.user} />;
     throw e;
   }
+  // With an account they hear from us anyway, and their account lists the brief.
+  const back = !viewer.user && <WayBack className="mt-5" what="brief" action={tellMe} send={{ code: v.request.code }} link={v.request.link} email={v.request.email} live={emailLive()} />, mails = emailLive() && !!viewer.user && v.request.email;
   const r = v.request, p = v.project, hired = p && v.asked.find((a) => a.id === p.designerId);
   const talk = v.asked.find((a) => a.slug === one(q.chat)) ?? hired ?? v.asked.filter((a) => a.thread?.last).toSorted((a, b) => +b.thread!.last! - +a.thread!.last!)[0] ?? null;
   const are = (...s: Standing[]) => v.asked.filter((a) => s.includes(a.standing)), quotes = are("quoted"), waiting = are("looking", "quiet"), out = are("passed", "away");
@@ -67,11 +71,11 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
             <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">You closed this brief</h2><p className="mt-3 max-w-prose">Nobody is working on it and you owe nothing. If you need it after all, your words and photos are still here.</p><div className="mt-6"><AskSomeoneElse code={r.code} label="Ask again" /></div></section>
           ) : p && hired ? <Project v={v} name={hired.name} /> : (
             <>
-              {quotes.length > 0 && <Compare code={r.code} quotes={quotes} />}
+              {quotes.length > 0 && <Compare code={r.code} quotes={quotes} email={r.email} />}
               {nobody ? (
                 <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">{waiting.length ? "No answer yet" : v.asked.length === 1 ? "They cannot take this one" : "Nobody can take this yet"}</h2><p className="mt-3 max-w-prose">{whatBecame(v.asked)} Choose somebody else below. Your words and photos go with it, so there is nothing to write again.{waiting.length > 0 && ` If ${waiting.length === 1 ? `${waiting[0].name} still answers` : "one of them still answers"}, you will see it here.`}</p></section>
               ) : v.asked.length > 0 && !quotes.length && (
-                <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">Waiting for quotes</h2><p className="mt-3 max-w-prose">{count(are("looking").length, "designer has", "designers have")} your brief. Their prices appear on this page{emailLive() && `, and we will email ${r.email}`}. Most people answer faster if you reply to their questions below.</p></section>
+                <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">Waiting for quotes</h2><p className="mt-3 max-w-prose">{count(are("looking").length, "designer has", "designers have")} your brief. Their prices appear on this page{mails && `, and we will email ${mails}`}. Most people answer faster if you reply to their questions below.</p>{back}</section>
               )}
               {(waiting.length > 0 || out.length > 0) && (
                 <section className="mt-9" aria-labelledby="asked">
@@ -84,7 +88,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
               {choosing && (
                 <section aria-labelledby="choose" className={v.asked.length ? "mt-14 scroll-mt-6 border-t-2 border-ink pt-7" : undefined} id="more">
                   <h2 id="choose" className="text-2xl">{nobody ? "Ask somebody else" : v.asked.length ? "Ask more designers" : "Who should see it?"}</h2>
-                  <p className="mt-2 mb-6 max-w-prose">Only the people you tick can read your brief. They reply here with a price{emailLive() ? ", and we email you each time." : "."}</p>
+                  <p className="mt-2 mb-6 max-w-prose">Only the people you tick can read your brief. They reply here with a price{mails ? ", and we email you each time." : "."}</p>
                   {options.length ? <ChooseDesigners code={r.code} options={options} room={v.room} nobody={!v.asked.length && !options.some((o) => o.fits) ? r.specialisation : null} /> : <p className="border-y-2 border-ink py-8">Nobody {v.asked.length > 0 && "else "}is taking work right now. Your brief is saved, so come back and choose when someone joins.</p>}
                 </section>
               )}
@@ -118,7 +122,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
 }
 
 /** Quotes side by side, with every row lined up so they can really be compared. */
-function Compare({ code, quotes }: { code: string; quotes: RequestView["asked"] }) {
+function Compare({ code, quotes, email }: { code: string; quotes: RequestView["asked"]; email: string | null }) {
   const low = Math.min(...quotes.map((a) => a.quote!.priceCents)), fast = Math.min(...quotes.map((a) => a.quote!.deliveryDays));
   return (
     <section aria-labelledby="quotes" className="mt-2">
@@ -134,7 +138,7 @@ function Compare({ code, quotes }: { code: string; quotes: RequestView["asked"] 
               <p className="figures text-3xl font-extrabold">{moneyShort(o.priceCents)}{quotes.length > 1 && o.priceCents === low && <span className="ml-2 align-middle text-sm font-bold tracking-normal">Lowest</span>}</p>
               <Specs rows={[["Ready in", <span key="d">{count(o.deliveryDays, "day")}{quotes.length > 1 && o.deliveryDays === fast && <b> Soonest</b>}</span>], ["Rounds of changes", o.revisions ? String(o.revisions) : "None included"]]} />
               <Prose className="text-base" text={o.scope} />
-              <div className="self-end"><HireButton code={code} proposalId={o.id} first={quotes.length === 1} label={`Hire ${a.name.split(" ")[0]} for ${moneyShort(o.priceCents)}`} />{a.thread && <Link className="btn-quiet mt-1 inline-flex items-center text-sm" href={`/requests/${code}?chat=${a.slug}#messages`}>Ask {a.name.split(" ")[0]} a question</Link>}</div>
+              <div className="self-end"><HireButton code={code} proposalId={o.id} first={quotes.length === 1} price={moneyShort(o.priceCents)} name={a.name.split(" ")[0]} email={email} />{a.thread && <Link className="btn-quiet mt-1 inline-flex items-center text-sm" href={`/requests/${code}?chat=${a.slug}#messages`}>Ask {a.name.split(" ")[0]} a question</Link>}</div>
             </li>
           );
         })}

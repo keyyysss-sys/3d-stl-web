@@ -9,6 +9,7 @@ import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
 import { paymentMode } from "@/server/payments/driver";
 import { getPlace } from "@/server/place";
+import { quoteLink } from "@/server/quotes/service";
 import { lastDelivery, quoteView, type QuoteView } from "@/server/quotes/view";
 import { one } from "@/ui/searched";
 import { Desk } from "./desk";
@@ -35,7 +36,7 @@ async function Load({ params, searchParams }: PageProps<"/quote/[id]">) {
   const [last, place, [asked]] = await Promise.all([lastDelivery(v), getPlace(), wanted ? db.select({ name: schema.makers.displayName, slug: schema.makers.slug }).from(schema.makers).where(eq(schema.makers.slug, wanted)) : []]);
   return (
     <Desk
-      first={view} mode={paymentMode()} emails={emailLive()} asked={asked ?? null} place={place && { suburb: place.suburb, state: place.state, postcode: place.postcode }}
+      first={view} link={v.user ? null : quoteLink(id.data)} mode={paymentMode()} emails={emailLive()} asked={asked ?? null} place={place && { suburb: place.suburb, state: place.state, postcode: place.postcode }}
       who={{ name: last?.name ?? v.user?.name ?? "", email: last?.email ?? v.user?.email ?? "", line1: last?.shipTo?.line1 ?? "", line2: last?.shipTo?.line2 ?? "", suburb: last?.shipTo ? { suburb: last.shipTo.suburb, state: last.shipTo.state, postcode: last.shipTo.postcode } : null }}
     />
   );

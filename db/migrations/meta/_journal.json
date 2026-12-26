@@ -113,6 +113,13 @@
       "when": 1798257609819,
       "tag": "0015_asking_makers",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798264926469,
+      "tag": "0016_email_at_checkout",
+      "breakpoints": true
     }
   ]
 }

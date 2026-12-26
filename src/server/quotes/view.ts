@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
 import { openToAll, whileListed } from "../files/listed";
@@ -36,8 +36,8 @@ export type QuoteView = {
   asking: { looking: number; asked: number } | null;
   /** The maker whose price they picked, once that maker cannot do it any more. */
   lost: string | null;
-  /** What they left when asking makers, so they need not type it again. */
-  askedWith: { email: string; note: string } | null;
+  /** What they told makers when asking for a price, and where to write about it if they want that. */
+  askedWith: { email: string | null; note: string };
   /** When nobody can post this part, or nobody nearby offers collection, whether the other way would work. */
   otherWay: { method: "ship" | "collect"; suburb: string; state: string; distanceKm: number | null } | null;
 };
@@ -111,7 +111,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     slicer, asking: q.status === "manual_requested" ? { looking: current.filter((h) => !h.answeredAt).length, asked: hand.length } : null,
     hand: prices.map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note, until: heldUntil(h.answeredAt!).toISOString() })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
     lost: manual && open && !mine ? (hand.find((h) => h.printerId === q.printerId)?.maker ?? "This maker") : null,
-    askedWith: q.askEmail ? { email: q.askEmail, note: q.askNote } : null,
+    askedWith: { email: q.askEmail, note: q.askNote },
     otherWay: alt ? { method: other, suburb: alt.suburb, state: alt.state, distanceKm: alt.distanceKm } : null,
   };
 }
@@ -125,11 +125,13 @@ async function slicerFacts(sliceId: string): Promise<QuoteView["slicer"]> {
   return { version: s.slicerVersion, machine: name(s.machineProfileId), process: name(s.processProfileId), filament: name(s.filamentProfileId), layers: s.layers ?? 0 };
 }
 
-/** The last address this person gave, so ordering again needs no typing. It counts even if they backed out of paying, since that is when they try again. */
+/** The last contact details and address this person gave, so ordering again needs no typing. They count even if they backed out of paying, since that is when they try again. */
 export async function lastDelivery(viewer: Viewer) {
   const O = schema.orders;
   const who = or(viewer.userId ? eq(O.userId, viewer.userId) : undefined, viewer.visitorId ? and(eq(O.visitorId, viewer.visitorId), isNull(O.userId)) : undefined);
   if (!viewer.userId && !viewer.visitorId) return null;
-  const [o] = await db.select({ shipTo: O.shipTo, email: O.email, name: O.customerName }).from(O).where(and(who, isNotNull(O.shipTo))).orderBy(desc(O.createdAt)).limit(1);
-  return o ?? null;
+  const look = (more?: SQL) => db.select({ shipTo: O.shipTo, email: O.email, name: O.customerName }).from(O).where(and(who, more)).orderBy(desc(O.createdAt)).limit(1);
+  const [[posted], [any]] = await Promise.all([look(isNotNull(O.shipTo)), look()]);
+  // Somebody who has only hired a designer gave a first name, which is not enough on a parcel.
+  return any ? { shipTo: posted?.shipTo ?? null, email: any.email, name: posted?.name ?? null } : null;
 }

@@ -93,8 +93,7 @@ async function Listing({ params }: { params: Props["params"] }) {
 }
 
 async function Saved({ id }: { id: string }) {
-  const { userId } = await getViewer();
-  return <SaveButton kind="design" id={id} saved={await isSaved(userId, { kind: "design", id })} className="mt-3" />;
+  return <SaveButton kind="design" id={id} saved={await isSaved(await getViewer(), { kind: "design", id })} className="mt-3" />;
 }
 
 async function More({ categoryId, not, name }: { categoryId: string; not: string; name: string }) {

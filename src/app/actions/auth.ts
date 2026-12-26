@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { attempt, f, read, type State } from "@/server/action";
 import { auth } from "@/server/auth";
-import { KEYS_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
+import { KEYS_COOKIE, PLACE_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
 import { clientIp, getViewer, requireUser } from "@/server/auth/viewer";
 import { db, schema } from "@/server/db";
 import { emailLive } from "@/server/email/outbox";
@@ -65,6 +65,15 @@ export async function signOut(): Promise<void> {
   jar.delete(VISITOR_COOKIE);
   jar.delete(KEYS_COOKIE);
   redirect("/");
+}
+
+/** Somebody without an account is done with a computer that is not theirs. */
+export async function forgetBrowser(): Promise<State> {
+  return attempt(async () => {
+    const jar = await cookies();
+    for (const c of [VISITOR_COOKIE, KEYS_COOKIE, PLACE_COOKIE]) jar.delete(c);
+    redirect("/");
+  });
 }
 
 export async function askReset(_: State, form: FormData): Promise<State> {

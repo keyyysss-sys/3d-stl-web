@@ -40,7 +40,7 @@ async function Profile({ params }: PageProps<"/printers/[slug]">) {
   const m = await maker(slug);
   if (!m) notFound();
   const [place, viewer] = await Promise.all([getPlace(), getViewer()]);
-  const saved = await Promise.all(m.printers.map((p) => isSaved(viewer.userId, { kind: "printer", id: p.id })));
+  const saved = await Promise.all(m.printers.map((p) => isSaved(viewer, { kind: "printer", id: p.id })));
   const away = place && m.publicLat !== null ? distanceKm(place, { lat: m.publicLat, lng: m.publicLng! }) : null;
   const main = m.printers.toSorted((a, b) => b.model.usableX * b.model.usableY * b.model.usableZ - a.model.usableX * a.model.usableY * a.model.usableZ)[0];
   return (

@@ -38,7 +38,7 @@ async function Policy() {
     { id: "collect", title: "What we collect, and why", body: <Rows rows={[
       ["When you make an account", "Your name, your email and a password. The password is stored scrambled, so nobody here can read it."],
       ["When you order", "Your name, email and delivery address. We need them to make your part, send it and tell you how it is going. If you tick a box at the payment step, we also send one reminder when you do not finish. Every reminder has a link that stops them."],
-      ["When you ask makers for a price", "The email to send it to, and what you tell them about the part."],
+      ["When you ask designers or makers for a price", "What you tell them, and for a designer your first name. You can ask us to email you when somebody answers, and only then do we need your email."],
       ["When you look for somebody near you", "Your suburb. If you press “Use my location”, your browser sends us a position rounded to about a kilometre, and we keep only the suburb it falls in."],
       ["When you upload or write something", "Your 3D files and photos, and what you put in briefs, messages, reviews and problem reports."],
       ["When you work with us", "Makers give us a street address, their printers and their prices. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. Those who are studying can add their course, their school and a school email, which we use to check it and to ask again once a year. An ABN is optional."],
@@ -70,14 +70,15 @@ async function Policy() {
       <p>Four, all ours. The site does not work properly without them, and none of them follows you anywhere else.</p>
       <ul>
         <li>One keeps you signed in, for up to 30 days.</li>
-        <li>One gives your browser a random number, so your uploads, prices and bag are still there if you have no account. It lasts a year.</li>
+        <li>One gives your browser a random number, so your uploads, prices, briefs, bag and saved things are still there if you have no account. It lasts a year.</li>
         <li>One remembers your suburb for a year.</li>
         <li>One lets this browser open an order, a brief or a price from the private link in an email. It lasts six months.</li>
       </ul>
       {e.PAYMENTS === "stripe" && <p>You pay on Stripe’s own page, which sets its own cookies.</p>}
     </> },
     { id: "keep", title: "How long we keep things", body: <ul>
-      <li>Uploads, prices and unfinished payments you never came back to: deleted after {count(days, "day")}.</li>
+      <li>Uploads, prices, briefs you hired nobody for and unfinished payments: deleted once they have been quiet for {count(days, "day")}.</li>
+      <li>What you saved for later without an account: about 13 months.</li>
       <li>Where a student studies and their school email: until they tell us they have finished, or close their account. If they never confirm it, or do not confirm it again after a year, it goes {count(days, "day")} later.</li>
       <li>Orders and payments: at least five years, because tax law asks businesses to keep records that long.</li>
       <li>Messages and files on an order or a design project: as long as the order itself, in case you want another one or something fails.</li>

@@ -27,7 +27,7 @@ export async function closeAccount(email: string, go: boolean): Promise<{ stops:
   // People sometimes order with a different address from the one they sign in with.
   const written = new Set([who]), browsers = new Set<string>();
   for (const t of [O, C, R] as const) for (const r of await db.selectDistinct({ email: t.email, browser: t.visitorId }).from(t).where(theirs(t))) {
-    written.add(r.email.toLowerCase());
+    if (r.email) written.add(r.email.toLowerCase());
     browsers.add(r.browser);
   }
   if (me) for (const r of await db.selectDistinct({ browser: Q.visitorId }).from(Q).where(eq(Q.userId, me))) browsers.add(r.browser);

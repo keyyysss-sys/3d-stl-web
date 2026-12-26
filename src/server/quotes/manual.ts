@@ -21,7 +21,7 @@ const hoursAgo = (n: number) => new Date(Date.now() - n * 3600_000);
 const tooOld = () => hoursAgo(POLICY.quoteDays * 24);
 
 /** When the slicer cannot price a part, people can. Says how many makers were asked. When there are none, we keep looking. */
-export async function requestManualQuote(viewer: Viewer, quoteId: string, i: { email: string; note: string }): Promise<number> {
+export async function requestManualQuote(viewer: Viewer, quoteId: string, i: { /** Only when we know it already. */ email?: string | null; note: string }): Promise<number> {
   const q = await getQuote(viewer, quoteId), open = and(eq(Q.id, q.id), inArray(Q.status, ["needs_manual", "manual_requested"]));
   if (!["needs_manual", "manual_requested"].includes(q.status)) throw new Refused("This part already has a price.", 409);
   await mustBeListed(q);
@@ -29,9 +29,16 @@ export async function requestManualQuote(viewer: Viewer, quoteId: string, i: { e
   await db.transaction(async (tx) => {
     // A fresh start. Whoever was only slow, or whose price has run out, may be asked again. Whoever said no is not.
     await tx.delete(MQ).where(and(eq(MQ.quoteId, q.id), isNull(MQ.declinedAt), or(and(isNull(MQ.answeredAt), lt(MQ.createdAt, hoursAgo(POLICY.askHours))), lt(MQ.answeredAt, tooOld()))));
-    await tx.update(Q).set({ status: "manual_requested", askEmail: i.email, askNote: i.note.slice(0, 1000), expiresAt: heldUntil() }).where(open);
+    await tx.update(Q).set({ status: "manual_requested", askEmail: i.email ?? q.askEmail, askNote: i.note.slice(0, 1000), expiresAt: heldUntil() }).where(open);
   });
   return keepAsking(q.id);
+}
+
+/** A customer who would rather be told than look. Nobody has to: every answer is on the price's own page. */
+export async function writeAboutPrice(viewer: Viewer, quoteId: string, email: string): Promise<void> {
+  const q = await getQuote(viewer, quoteId);
+  const [now] = await db.update(Q).set({ askEmail: email }).where(and(eq(Q.id, q.id), eq(Q.status, "manual_requested"))).returning({ id: Q.id });
+  if (!now) throw new Refused("Nobody is working on a price for this any more.", 409);
 }
 
 const wanted = and(eq(Q.status, "manual_requested"), gt(Q.expiresAt, sql`now()`), onOffer(Q.designId));
