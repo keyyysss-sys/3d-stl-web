@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { POLICY } from "../../config";
 import { db, schema, type Conn } from "../db";
@@ -7,6 +7,7 @@ import { describeError } from "../../lib/describe-error";
 import { env } from "../env";
 import { Refused } from "../errors";
 import { formatFromName } from "../mesh/types";
+import { shutCheckout } from "../orders/checkout";
 import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "../orders/core";
 import { resume, speakUpBy } from "../orders/finish";
 import { askAround, titles } from "../orders/parcel";
@@ -35,9 +36,11 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
     await tx.update(P).set({ status: "succeeded", paymentIntentId: i.paymentIntentId, chargeId: i.chargeId, livemode: i.livemode, paidAt: new Date() }).where(eq(P.id, pay.id));
     const [c] = await tx.select().from(schema.checkouts).where(eq(schema.checkouts.id, pay.checkoutId)).for("update");
     const orders = await tx.select().from(O).where(eq(O.checkoutId, c.id));
-    if (c.status !== "open") {
-      // Money arrived for a checkout we had closed. Send it straight back rather than keep it.
-      for (const o of orders) await requestRefundRow(tx, o, pay.id, { amountCents: o.totalCents, reason: "Paid after the checkout had closed", by: "system", approved: true });
+    const hiring = orders.flatMap((o) => o.designerId ?? []), [gone] = await tx.select({ name: schema.designers.displayName }).from(schema.designers).where(and(inArray(schema.designers.id, hiring), ne(schema.designers.status, "active")));
+    if (gone) await shutCheckout(tx, c.id, `${gone.name} can no longer take work here.`);
+    if (gone || c.status !== "open") {
+      // Money arrived for something that can no longer be bought. Send it straight back rather than keep it.
+      for (const o of orders) await requestRefundRow(tx, o, pay.id, { amountCents: o.totalCents, reason: gone ? "Paid after the designer had stopped working here" : "Paid after the checkout had closed", by: "system", approved: true });
       return "late" as const;
     }
     await tx.update(schema.checkouts).set({ status: "paid" }).where(eq(schema.checkouts.id, c.id));
@@ -238,7 +241,7 @@ async function refundArrived(tx: Conn, r: Refund, order: Order, byHand?: { staff
   await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });
   await sendEmail(tx, {
     kind: "refund-paid", to: o.email, orderId: o.id, dedupeKey: `refund-paid:${r.id}:${r.tries}`, subject: `We have refunded ${money(r.amountCents)}`,
-    body: [byHand ? `This is your refund for ${o.title}. ${byHand.how}` : `Your refund for ${o.title} has been sent to the card you paid with. Banks usually take 5 to 10 business days to show it.`, ...(p.provider === "simulated" ? ["This is a simulated refund on a test site. No money moved."] : [])],
+    body: [byHand ? `This is your refund for ${o.title}. ${byHand.how}` : `Your refund for ${o.title} has been sent to the card you paid with. Banks usually take 5 to 10 business days to show it.`, ...(o.placedAt ? [] : ["Your payment arrived too late to place the order, so you have not bought anything."]), ...(p.provider === "simulated" ? ["This is a simulated refund on a test site. No money moved."] : [])],
     action: { label: "See your order", url: orderLink(o) },
   });
 }
@@ -258,6 +261,8 @@ export async function clawBack(tx: Conn, o: Order, because: string): Promise<voi
 /** Whoever did the work hears what a refund or a lost dispute means for their pay. Someone who already lost the job was told then. */
 export async function tellProvider(tx: Conn, o: Order, full: boolean, key: string): Promise<void> {
   const { makers: M, designers: De, assignments: A } = schema;
+  // Paid too late, so nobody was ever told they had the work.
+  if (!o.placedAt) return;
   const [who] = o.kind === "design"
     ? await tx.select({ userId: De.userId }).from(De).where(eq(De.id, o.designerId!))
     : await tx.select({ userId: M.userId }).from(A).innerJoin(M, eq(M.id, A.makerId)).where(and(eq(A.orderId, o.id), inArray(A.status, ["accepted", "fulfilled"])));

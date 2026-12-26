@@ -126,9 +126,10 @@ export async function setMakerPaused(userId: string, paused: boolean): Promise<{
     const maker = await makerForUser(tx, userId);
     if (!maker) throw new Refused("We could not find your maker profile.", 404);
     await tx.update(M).set({ pausedAt: paused ? new Date() : null }).where(eq(M.id, maker.id));
-    if (paused) return { handedBack: await withdrawOffers(tx, { makerId: maker.id }) };
+    const handedBack = paused ? await withdrawOffers(tx, { makerId: maker.id }) : 0;
+    // Either way it changes who can take a job or price a part by hand.
     await lookAtWaiting(tx);
-    return { handedBack: 0 };
+    return { handedBack };
   });
 }
 

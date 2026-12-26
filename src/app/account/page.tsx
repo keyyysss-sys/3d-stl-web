@@ -105,7 +105,8 @@ function briefAsk(b: BriefUnderWay): Ask[] {
   if (b.stage === "delivered") return [{ ...a, say: `${b.designer} sent files for you to check.`, act: "Check the files" }];
   if (b.stage) return [];
   if (b.quotes) return [{ ...a, say: `${count(b.quotes, "quote")}${b.lowest ? `, from ${money(b.lowest)}` : ""}.`, act: b.quotes > 1 ? "Compare quotes" : "Read the quote" }];
-  return b.asked ? [] : [{ ...a, say: "Nobody has seen this yet. Choose who should give you a price.", act: "Choose designers", href: `${a.href}?choose=1` }];
+  if (b.asked) return [];
+  return [{ ...a, say: b.tried ? `${b.tried === 1 ? "The designer you asked has" : "The designers you asked have"} not given you a price. You can ask somebody else.` : "Nobody has seen this yet. Choose who should give you a price.", act: b.tried ? "Ask somebody else" : "Choose designers", href: `${a.href}?choose=1` }];
 }
 const priceAsk = (p: UnusedPrice): Ask[] => (p.offers && p.status !== "priced" ? [{ key: p.id, look: p.look, title: p.title, say: `${count(p.offers, "maker")} priced this by hand.`, act: "See the price", href: `/quote/${p.id}` }] : []);
 

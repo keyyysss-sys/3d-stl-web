@@ -10,6 +10,7 @@ import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { designers } from "@/server/public";
+import { whatBecame, type Standing } from "@/server/requests/asked";
 import { designSteps, requestView, type RequestView } from "@/server/requests/view";
 import { DemoTag, Notice, Prose, Rating, Specs, Status, Working } from "@/ui/bits";
 import { FileList } from "@/ui/file-list";
@@ -42,9 +43,10 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
   }
   const r = v.request, p = v.project, hired = p && v.asked.find((a) => a.id === p.designerId);
   const talk = v.asked.find((a) => a.slug === one(q.chat)) ?? hired ?? v.asked.filter((a) => a.thread?.last).toSorted((a, b) => +b.thread!.last! - +a.thread!.last!)[0] ?? null;
-  const quotes = v.asked.filter((a) => a.quote && !a.declined), waiting = v.asked.filter((a) => !a.quote && !a.declined), passed = v.asked.filter((a) => a.declined);
+  const are = (...s: Standing[]) => v.asked.filter((a) => s.includes(a.standing)), quotes = are("quoted"), waiting = are("looking", "quiet"), out = are("passed", "away");
   const closed = !p && r.status === "closed", over = closed || (!!p && (p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status)));
-  const choosing = !p && !closed && v.room > 0 && (!v.asked.length || !!one(q.choose));
+  const nobody = !p && !closed && v.asked.length > 0 && !are("quoted", "looking").length;
+  const choosing = !p && !closed && v.room > 0 && (!v.asked.length || nobody || !!one(q.choose));
   const options: Option[] = choosing ? (await designers({ limit: 200 })).filter((d) => !v.asked.some((a) => a.id === d.id) && d.userId !== viewer.userId).map((d) => ({
     id: d.id, slug: d.slug, name: d.displayName, headline: d.headline, place: `${d.suburb}, ${d.state}`, free: AVAILABLE[d.availability], from: d.minimumProjectCents, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, student: d.student,
     fits: d.specs.some((s) => s.id === r.specialisationId), pictures: d.portfolio.filter((w) => w.imagePath || w.imageFileId).slice(0, 3).map((w) => w.imagePath ?? `/api/files/${w.imageFileId}`),
@@ -66,22 +68,24 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
           ) : p && hired ? <Project v={v} name={hired.name} /> : (
             <>
               {quotes.length > 0 && <Compare code={r.code} quotes={quotes} />}
-              {v.asked.length > 0 && !quotes.length && (
-                <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">Waiting for quotes</h2><p className="mt-3 max-w-prose">Sent to {count(v.asked.length, "designer")}. Their prices appear on this page{emailLive() && `, and we will email ${r.email}`}. Most people answer faster if you reply to their questions below.</p></section>
+              {nobody ? (
+                <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">{waiting.length ? "No answer yet" : v.asked.length === 1 ? "They cannot take this one" : "Nobody can take this yet"}</h2><p className="mt-3 max-w-prose">{whatBecame(v.asked)} Choose somebody else below. Your words and photos go with it, so there is nothing to write again.{waiting.length > 0 && ` If ${waiting.length === 1 ? `${waiting[0].name} still answers` : "one of them still answers"}, you will see it here.`}</p></section>
+              ) : v.asked.length > 0 && !quotes.length && (
+                <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">Waiting for quotes</h2><p className="mt-3 max-w-prose">{count(are("looking").length, "designer has", "designers have")} your brief. Their prices appear on this page{emailLive() && `, and we will email ${r.email}`}. Most people answer faster if you reply to their questions below.</p></section>
               )}
-              {(waiting.length > 0 || passed.length > 0) && (
+              {(waiting.length > 0 || out.length > 0) && (
                 <section className="mt-9" aria-labelledby="asked">
                   <h2 id="asked" className="text-lg">{quotes.length ? "Others you asked" : "Who you asked"}</h2>
                   <ul className="mt-2 border-t border-line">
-                    {[...waiting, ...passed].map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line py-3"><span><Link className="link font-bold" href={`/designers/${a.slug}`}>{a.name}</Link> {a.isDemo && <DemoTag />}</span><span className="flex items-center gap-5 text-sm">{a.declined ? <span className="text-ash">Cannot take this one</span> : <><Status>Has your brief</Status><Link className="link" href={`/requests/${r.code}?chat=${a.slug}#messages`}>Message{a.thread?.unread && " (new)"}</Link></>}</span></li>)}
+                    {[...waiting, ...out].map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line py-3"><span>{a.standing === "away" ? <b>{a.name}</b> : <Link className="link font-bold" href={`/designers/${a.slug}`}>{a.name}</Link>} {a.isDemo && <DemoTag />}</span><span className="flex items-center gap-5 text-sm">{a.standing === "passed" ? <span className="text-ash">Cannot take this one</span> : a.standing === "away" ? <span className="text-ash">No longer takes work here</span> : <><Status>{a.standing === "quiet" ? "No answer yet" : "Has your brief"}</Status><Link className="link" href={`/requests/${r.code}?chat=${a.slug}#messages`}>Message{a.thread?.unread && " (new)"}</Link></>}</span></li>)}
                   </ul>
                 </section>
               )}
               {choosing && (
                 <section aria-labelledby="choose" className={v.asked.length ? "mt-14 scroll-mt-6 border-t-2 border-ink pt-7" : undefined} id="more">
-                  <h2 id="choose" className="text-2xl">{v.asked.length ? "Ask more designers" : "Who should see it?"}</h2>
+                  <h2 id="choose" className="text-2xl">{nobody ? "Ask somebody else" : v.asked.length ? "Ask more designers" : "Who should see it?"}</h2>
                   <p className="mt-2 mb-6 max-w-prose">Only the people you tick can read your brief. They reply here with a price{emailLive() ? ", and we email you each time." : "."}</p>
-                  {options.length ? <ChooseDesigners code={r.code} options={options} room={v.room} nobody={!v.asked.length && !options.some((o) => o.fits) ? r.specialisation : null} /> : <p className="border-y-2 border-ink py-8">Nobody is taking work right now. Your brief is saved, so come back and choose when someone joins.</p>}
+                  {options.length ? <ChooseDesigners code={r.code} options={options} room={v.room} nobody={!v.asked.length && !options.some((o) => o.fits) ? r.specialisation : null} /> : <p className="border-y-2 border-ink py-8">Nobody {v.asked.length > 0 && "else "}is taking work right now. Your brief is saved, so come back and choose when someone joins.</p>}
                 </section>
               )}
               {!choosing && v.room > 0 && v.asked.length > 0 && <p className="mt-5"><Link className="link font-bold" href={`/requests/${r.code}?choose=1#more`}>Ask more designers</Link></p>}
@@ -91,7 +95,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
             <section id="messages" className="mt-14 scroll-mt-6 border-t-2 border-ink pt-5">
               <div className="mb-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
                 <h2 className="text-xl">Messages with {talk.name}</h2>
-                {v.asked.filter((a) => a !== talk && a.thread && (hired ? a === hired || a.thread.last : !a.declined)).map((a) => <Link key={a.id} scroll={false} className="link text-sm" href={`/requests/${r.code}?chat=${a.slug}#messages`}>{a.name}{a.thread!.unread && " (new)"}</Link>)}
+                {v.asked.filter((a) => a !== talk && a.thread && (hired ? a === hired || a.thread.last : a.thread.last || waiting.includes(a) || quotes.includes(a))).map((a) => <Link key={a.id} scroll={false} className="link text-sm" href={`/requests/${r.code}?chat=${a.slug}#messages`}>{a.name}{a.thread!.unread && " (new)"}</Link>)}
               </div>
               <Thread threadId={talk.thread.id} empty={`Nothing yet. ${talk.name} may ask about sizes or fit here, and you can too.`} />
             </section>

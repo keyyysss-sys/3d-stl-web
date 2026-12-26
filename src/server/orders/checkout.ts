@@ -37,13 +37,16 @@ async function closeEarlierAttempts(where: { quoteIds: string[] } | { projectId:
 export async function closeCheckout(checkoutId: string, message: string): Promise<void> {
   const [pay] = await db.select().from(schema.payments).where(and(eq(schema.payments.checkoutId, checkoutId), eq(schema.payments.status, "pending")));
   if (pay?.sessionId && (await payments()?.expireSession(pay.sessionId)) === "complete") throw new Refused("This has just been paid. Your order page will update in a moment.", 409);
-  await db.transaction(async (tx) => {
-    const [c] = await tx.select().from(schema.checkouts).where(eq(schema.checkouts.id, checkoutId)).for("update");
-    if (c?.status !== "open") return;
-    await tx.update(schema.checkouts).set({ status: "expired" }).where(eq(schema.checkouts.id, checkoutId));
-    await tx.update(schema.payments).set({ status: "expired" }).where(and(eq(schema.payments.checkoutId, checkoutId), eq(schema.payments.status, "pending")));
-    for (const o of await tx.select().from(O).where(and(eq(O.checkoutId, checkoutId), eq(O.status, "awaiting_payment")))) await move(tx, o, "cancelled", { actor: "system", message });
-  });
+  await db.transaction((tx) => shutCheckout(tx, checkoutId, message));
+}
+
+/** The part of closing a payment page that happens in our own books. */
+export async function shutCheckout(tx: Conn, checkoutId: string, message: string): Promise<void> {
+  const [c] = await tx.select().from(schema.checkouts).where(eq(schema.checkouts.id, checkoutId)).for("update");
+  if (c?.status !== "open") return;
+  await tx.update(schema.checkouts).set({ status: "expired" }).where(eq(schema.checkouts.id, checkoutId));
+  await tx.update(schema.payments).set({ status: "expired" }).where(and(eq(schema.payments.checkoutId, checkoutId), eq(schema.payments.status, "pending")));
+  for (const o of await tx.select().from(O).where(and(eq(O.checkoutId, checkoutId), eq(O.status, "awaiting_payment")))) await move(tx, o, "cancelled", { actor: "system", message });
 }
 
 type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCents" | "platformFeeCents" | "quoteId" | "projectId" | "designerId" | "delivery" | "parcelId" | "shipTo" | "destLat" | "destLng" | "dispatchBy" | "arriveFrom" | "arriveTo"> & { line: Line };
@@ -128,5 +131,14 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
 export type { Draft, Order };
 export async function closeAttemptsForProject(projectId: string) {
   await closeEarlierAttempts({ projectId });
+}
+
+/** Closes every payment page for hiring this designer. One that cannot be closed in time is caught when the money arrives. */
+export async function closeAttemptsToHire(designerId: string): Promise<void> {
+  for (const o of await db.selectDistinct({ checkoutId: O.checkoutId }).from(O).where(and(eq(O.designerId, designerId), eq(O.status, "awaiting_payment")))) {
+    await closeCheckout(o.checkoutId, "The designer can no longer take work here.").catch((e) => {
+      if (!(e instanceof Refused)) console.error(JSON.stringify({ level: "error", msg: "payment page not closed", checkoutId: o.checkoutId, error: describeError(e) }));
+    });
+  }
 }
 export const ordersInCheckout = (conn: Conn, checkoutId: string) => conn.select().from(O).where(eq(O.checkoutId, checkoutId));

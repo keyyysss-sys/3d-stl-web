@@ -14,6 +14,8 @@ export const POLICY = {
   daysPastArrival: 5,
   /** Days a confirmed school address keeps a designer at the top of the list before we ask again. */
   studentDays: 365,
+  /** Days a designer has a brief to themselves. After that the customer can ask somebody else as well. */
+  designerDays: 4,
   /** Days a customer has to review a delivered design before it counts as approved. */
   designReviewDays: 7,
   /** How many makers we ask before putting an order on the waiting list. */

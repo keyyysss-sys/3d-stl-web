@@ -6,6 +6,7 @@ import { closeCheckout } from "../orders/checkout";
 import { remindUnfinished } from "../orders/unfinished";
 import { paymentMode } from "../payments/driver";
 import { askStudentsAgain } from "../people/students";
+import { tellNobody } from "../requests/asked";
 import { enqueue, releaseStale } from "./queue";
 
 /** Housekeeping that runs every minute. Each step is safe to run twice or on several workers. */
@@ -32,6 +33,9 @@ export async function tick(now = new Date()): Promise<void> {
 
   // Somebody who studied last year may have finished since.
   if (now.getMinutes() === 11) await askStudentsAgain(now);
+
+  // Designers go quiet without anybody saying so. Then the customer should ask somebody else.
+  if (now.getMinutes() === 23) await tellNobody(db);
 
   // One reminder about an order somebody did not finish, if they asked for it.
   await remindUnfinished(now);

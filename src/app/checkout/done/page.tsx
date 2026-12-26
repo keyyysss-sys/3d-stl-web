@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -24,11 +24,20 @@ async function Outcome({ params }: { params: PageProps<"/checkout/done">["search
   const v = await getViewer();
   const [c] = await db.select().from(schema.checkouts).where(eq(schema.checkouts.id, id.data));
   if (!c || !(c.visitorId === v.visitorId || (v.userId && c.userId === v.userId))) notFound();
-  const orders = await db.select({ code: schema.orders.code, title: schema.orders.title, totalCents: schema.orders.totalCents, price: schema.orders.price, parcelId: schema.orders.parcelId }).from(schema.orders).where(and(eq(schema.orders.checkoutId, c.id))).orderBy(schema.orders.id);
+  const orders = await db.select({ code: schema.orders.code, title: schema.orders.title, totalCents: schema.orders.totalCents, price: schema.orders.price, parcelId: schema.orders.parcelId, brief: schema.designRequests.code }).from(schema.orders)
+    .leftJoin(schema.projects, eq(schema.projects.id, schema.orders.projectId)).leftJoin(schema.designRequests, eq(schema.designRequests.id, schema.projects.requestId)).where(eq(schema.orders.checkoutId, c.id)).orderBy(schema.orders.id);
   if (c.status === "open") return <WaitForPayment id={c.id} email={emailLive() ? c.email : null} />;
-  if (c.status === "expired") return (
-    <div className="max-w-xl"><h1 className="text-3xl">That payment did not go through</h1><p className="prose mt-4">Nothing was ordered and you have not been charged. Your prints are still in your bag, or on their price pages.</p><Link href="/bag" className="btn btn-plain mt-7">Open your bag</Link></div>
-  );
+  if (c.status === "expired") {
+    // Somebody can pay in the last second before a page closes. Then they were charged, and saying otherwise would be a lie.
+    const [taken] = await db.select({ provider: schema.payments.provider }).from(schema.payments).where(and(eq(schema.payments.checkoutId, c.id), inArray(schema.payments.status, ["succeeded", "partially_refunded", "refunded"]))), brief = orders[0]?.brief;
+    return (
+      <div className="max-w-xl">
+        <h1 className="text-3xl">{taken ? "Your payment came too late" : "That payment did not go through"}</h1>
+        <p className="prose mt-4">{taken ? `We could no longer place this ${brief ? "project" : "order"}, so all ${money(c.totalCents)} goes back to the way you paid. ${taken.provider === "simulated" ? "This is a test site, so no money moved." : "Banks usually take 5 to 10 business days to show it."}` : `${brief ? "Nobody was hired" : "Nothing was ordered"} and you have not been charged.`} {brief ? "Your brief is saved, with the quotes you can still choose from." : "Your prints are still in your bag, or on their price pages."}</p>
+        <Link href={brief ? `/requests/${brief}` : "/bag"} className="btn btn-plain mt-7">{brief ? "Back to your brief" : "Open your bag"}</Link>
+      </div>
+    );
+  }
   if (orders.length === 1) redirect(`/orders/${orders[0].code}?new=1`);
   return (
     <div className="max-w-2xl">

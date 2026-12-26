@@ -32,10 +32,10 @@ export async function designerWork(d: Designer) {
   ]);
   const tidy = <R extends { name: string; cover: string | null }>({ name, cover: c, ...r }: R) => ({ ...r, customer: firstName(name), image: c ? `/api/files/${c}` : null });
   const mine = briefs.map(tidy), jobs = projects.map(({ totalCents, platformFeeCents, back, ...p }) => tidy({ ...p, earningsCents: split({ status: p.status, totalCents, platformFeeCents }, back).providerCents }));
-  const taken = (b: (typeof mine)[number]) => !!b.hired && b.stage !== "awaiting_payment";
+  const taken = (b: (typeof mine)[number]) => !!b.hired && b.stage !== "awaiting_payment", live = d.status === "active";
   return {
-    asked: mine.filter((b) => b.status === "open" && !b.declinedAt && !b.priceCents && !taken(b)),
-    quoted: mine.filter((b) => b.status === "open" && !b.declinedAt && b.priceCents && !taken(b)),
+    asked: mine.filter((b) => live && b.status === "open" && !b.declinedAt && !b.priceCents && !taken(b)),
+    quoted: mine.filter((b) => live && b.status === "open" && !b.declinedAt && b.priceCents && !taken(b)),
     active: jobs.filter((p) => ["in_progress", "delivered"].includes(p.status)),
     done: jobs.filter((p) => !["in_progress", "delivered"].includes(p.status)).toSorted((a, b) => +b.updatedAt - +a.updatedAt),
     missed: mine.filter((b) => !b.declinedAt && (b.status === "closed" || (taken(b) && b.hired !== d.id))).slice(0, 25),
@@ -46,7 +46,7 @@ export type DesignJob = Awaited<ReturnType<typeof designerWork>>["active"][numbe
 
 export async function briefsWaiting(designerId: string): Promise<number> {
   const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(Inv).innerJoin(Req, eq(Req.id, Inv.requestId))
-    .where(and(eq(Inv.designerId, designerId), isNull(Inv.declinedAt), eq(Req.status, "open"), sql`not exists (select 1 from proposals p where p.request_id = ${Req.id} and p.designer_id = ${designerId} and p.status in ('submitted','accepted'))`));
+    .where(and(eq(Inv.designerId, designerId), isNull(Inv.declinedAt), eq(Req.status, "open"), sql`exists (select 1 from designers d where d.id = ${designerId} and d.status = 'active')`, sql`not exists (select 1 from proposals p where p.request_id = ${Req.id} and p.designer_id = ${designerId} and p.status in ('submitted','accepted'))`));
   return n.n;
 }
 
@@ -72,8 +72,8 @@ export async function designerBrief(userId: string, code: string) {
   return {
     designer, brief: words(r, kind.name), files: files.map(({ x, y, z, ...f }) => ({ ...f, size: x ? ([x, y!, z!] as [number, number, number]) : null })), threadId: thread?.id ?? null, talked: !!thread?.last,
     quote: live && { priceCents: live.priceCents, deliveryDays: live.deliveryDays, revisions: live.revisions, scope: live.scope, at: live.createdAt }, projectCode: order?.code ?? null, dropped: r.status === "closed",
-    filesOpen: !invite.declinedAt && (order ? needsFiles(order.status, await openProblem(db, order.id)) : r.status === "open"),
-    state: invite.declinedAt ? ("passed" as const) : order ? ("hired" as const) : paid || r.status !== "open" ? ("closed" as const) : live ? ("quoted" as const) : ("open" as const),
+    filesOpen: !invite.declinedAt && (order ? needsFiles(order.status, await openProblem(db, order.id)) : r.status === "open" && designer.status === "active"),
+    state: invite.declinedAt ? ("passed" as const) : order ? ("hired" as const) : paid || r.status !== "open" ? ("closed" as const) : designer.status !== "active" ? ("away" as const) : live ? ("quoted" as const) : ("open" as const),
   };
 }
 

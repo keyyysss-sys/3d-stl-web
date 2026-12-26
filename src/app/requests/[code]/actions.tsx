@@ -43,7 +43,7 @@ export function ChooseDesigners({ code, options, room, nobody }: { code: string;
       {!all && options.length > shown.length && <button type="button" className="btn-quiet mt-1 text-sm" onClick={() => setAll(true)}>Show {count(options.length - shown.length, "designer")} who mostly do other work</button>}
       <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
         <Submit busy="Sending" disabled={!picked.length}>{picked.length ? `Send to ${count(picked.length, "designer")}` : "Send"}</Submit>
-        <p className="text-sm text-ash">{full ? `That is the most you can ask for one brief.` : `Pick up to ${room}. Three is usually enough to compare.`}{shown.some((o) => o.student) && " Students are listed first, to help them get their first paid jobs."}{nobody && ` Nobody lists ${nobody.toLowerCase()} yet, so this is everyone.`}</p>
+        <p className="text-sm text-ash">{full ? "That is the most you can ask at a time." : `Pick up to ${room}. Three is usually enough to compare.`}{shown.some((o) => o.student) && " Students are listed first, to help them get their first paid jobs."}{nobody && ` Nobody lists ${nobody.toLowerCase()} yet, so this is everyone.`}</p>
       </div>
       <FormMessage />
     </Form>

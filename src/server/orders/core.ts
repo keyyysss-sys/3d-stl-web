@@ -21,6 +21,8 @@ export function tokenMatches(order: Pick<Order, "accessTokenHash">, token: strin
   return a.length === b.length && timingSafeEqual(a, b);
 }
 export const orderLink = (o: Pick<Order, "id" | "code">) => `${env().APP_URL}/o/${o.code}/${orderToken(o.id)}`;
+/** The same for a design brief. */
+export const requestLink = (r: { id: string; code: string }) => `${env().APP_URL}/r/${r.code}/${orderToken(r.id)}`;
 export const site = (path: string) => `${env().APP_URL}${path}`;
 
 /** Locks an order and everything in the same parcel, always in the same sequence, so two people acting at once take turns. */

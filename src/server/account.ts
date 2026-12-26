@@ -7,8 +7,9 @@ import { onOffer } from "./files/listed";
 import { LOOK, withLook } from "./look";
 import { movedOn } from "./messages/service";
 import { detailsOf } from "./people/designers";
+import { inPlaySql } from "./requests/asked";
 
-const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyses: A, designRequests: R, projects: P, notifications: N, threads: T } = schema;
+const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyses: A, designRequests: R, projects: P, requestInvites: Inv, notifications: N, threads: T } = schema;
 
 const cover = sql<string | null>`(select f.id from design_request_files rf join files f on f.id = rf.file_id where rf.request_id = ${R.id} and f.content_type like 'image/%' and f.content_type <> 'image/heic' order by f.created_at limit 1)`;
 
@@ -25,11 +26,13 @@ export type PrintUnderWay = Awaited<ReturnType<typeof printsUnderWay>>[number];
 
 /** Briefs that are still open, and design projects still being worked on. */
 export async function briefsUnderWay(userId: string) {
+  // A quote from somebody who may no longer work here cannot be accepted, so it is not one.
+  const QUOTED = sql`proposals p join designers d on d.id = p.designer_id and d.status = 'active' where p.request_id = ${R.id} and p.status in ('submitted', 'accepted')`;
   const rows = await db.select({
     code: R.code, title: R.title, status: R.status, at: R.createdAt, stage: P.stage, dueOn: P.dueOn, designer: De.displayName, cover,
-    asked: sql<number>`(select count(*)::int from request_invites i where i.request_id = ${R.id} and i.declined_at is null)`,
-    quotes: sql<number>`(select count(*)::int from proposals p where p.request_id = ${R.id} and p.status in ('submitted','accepted'))`,
-    lowest: sql<number | null>`(select min(p.price_cents)::int from proposals p where p.request_id = ${R.id} and p.status in ('submitted','accepted'))`,
+    /** Everybody they sent it to, and how many of those may still come back with a price. */
+    tried: sql<number>`(select count(*)::int from request_invites i where i.request_id = ${R.id})`, asked: sql<number>`(select count(*)::int from ${Inv} join ${De} on ${De.id} = ${Inv.designerId} where ${Inv.requestId} = ${R.id} and ${inPlaySql})`,
+    quotes: sql<number>`(select count(*)::int from ${QUOTED})`, lowest: sql<number | null>`(select min(p.price_cents)::int from ${QUOTED})`,
   }).from(R).leftJoin(P, eq(P.requestId, R.id)).leftJoin(De, eq(De.id, P.designerId))
     .where(and(eq(R.userId, userId), ne(R.status, "closed"), or(isNull(P.stage), notInArray(P.stage, ["approved", "settled", "cancelled"])))).orderBy(desc(R.createdAt)).limit(40);
   return rows.map(({ cover: c, stage, ...r }) => ({ ...r, stage: stage === "awaiting_payment" ? null : stage, designer: stage === "awaiting_payment" ? null : r.designer, image: c ? `/api/files/${c}` : null }));

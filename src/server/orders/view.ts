@@ -43,7 +43,7 @@ export async function orderView(viewer: Reader, code: string) {
     price: forCustomer(o.price), requestCode: request?.code ?? null,
     /** Other prints that travel, or travelled, in the same parcel. */
     parcel, /** What comes back if they cancel this one now. Less than they paid when others in the parcel still need the postage. */ cancelCents: comesBack(o, job),
-    maker: maker ? { name: maker.displayName, slug: maker.slug, suburb: maker.suburb, state: maker.state, isDemo: maker.isDemo } : null,
+    maker: maker ? { name: maker.displayName, slug: maker.status === "active" ? maker.slug : null, suburb: maker.suburb, state: maker.state, isDemo: maker.isDemo } : null,
     printer: printer ? `${printer.brand} ${printer.name}` : null,
     asked: asked && offer ? { ...asked, respondBy: offer.respondBy } : null,
     pickup: going ? { address: `${maker.addressLine1}, ${maker.suburb} ${maker.state} ${maker.postcode}`, notes: maker.collectionNotes } : null,

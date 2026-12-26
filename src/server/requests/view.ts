@@ -5,6 +5,7 @@ import type { Viewer } from "../files/service";
 import { formatFromName } from "../mesh/types";
 import { refundsOf } from "../orders/core";
 import { detailsOf } from "../people/designers";
+import { inPlay, standing } from "./asked";
 import { getRequestFor, MAX_INVITES } from "./service";
 
 const { requestInvites: Inv, proposals: Prop, projects: Proj, designers: D, projectDeliveries: Del, files: F, modelAnalyses: An, orders: O } = schema;
@@ -26,7 +27,7 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
   const [[kind], files, invited, proposals, [project], threads] = await Promise.all([
     db.select({ name: schema.specialisations.name }).from(schema.specialisations).where(eq(schema.specialisations.id, r.specialisationId)),
     db.select({ id: F.id, filename: F.filename, bytes: F.bytes, contentType: F.contentType }).from(schema.designRequestFiles).innerJoin(F, eq(F.id, schema.designRequestFiles.fileId)).where(eq(schema.designRequestFiles.requestId, r.id)).orderBy(asc(F.createdAt), asc(F.id)),
-    db.select({ d: D, declinedAt: Inv.declinedAt, at: Inv.createdAt }).from(Inv).innerJoin(D, eq(D.id, Inv.designerId)).where(eq(Inv.requestId, r.id)).orderBy(asc(Inv.createdAt)),
+    db.select({ d: D, standing, at: Inv.createdAt }).from(Inv).innerJoin(D, eq(D.id, Inv.designerId)).where(eq(Inv.requestId, r.id)).orderBy(asc(Inv.createdAt), asc(D.id)),
     db.select().from(Prop).where(and(eq(Prop.requestId, r.id), inArray(Prop.status, ["submitted", "accepted"]))),
     db.select().from(Proj).where(eq(Proj.requestId, r.id)),
     db.select().from(schema.threads).where(eq(schema.threads.requestId, r.id)),
@@ -48,13 +49,13 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
   return {
     request: { code: r.code, kind: r.kind, title: r.title, description: r.description, name: r.name, email: r.email, whatBroke: r.whatBroke, productModel: r.productModel, measurements: r.measurements, budgetCents: r.budgetCents, urgency: r.urgency, status: r.status, at: r.createdAt, specialisationId: r.specialisationId, specialisation: kind.name },
     files,
-    asked: invited.map(({ d, declinedAt, at }) => ({
-      id: d.id, name: d.displayName, slug: d.slug, headline: d.headline, suburb: d.suburb, state: d.state, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, declined: !!declinedAt, at,
+    asked: invited.map(({ d, standing: s, at }) => ({
+      id: d.id, name: d.displayName, slug: d.slug, headline: d.headline, suburb: d.suburb, state: d.state, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, standing: s, at,
       pictures: portfolio.filter((p) => p.designerId === d.id && (p.imagePath || p.imageFileId)).slice(0, 3).map((p) => p.imagePath ?? `/api/files/${p.imageFileId}`),
       thread: threads.filter((t) => t.designerId === d.id).map((t) => ({ id: t.id, last: t.lastMessageAt, unread: !!t.lastMessageAt && t.lastMessageAt > (t.customerReadAt ?? new Date(0)) }))[0] ?? null,
-      quote: proposals.filter((p) => p.designerId === d.id).map((p) => ({ id: p.id, priceCents: p.priceCents, deliveryDays: p.deliveryDays, revisions: p.revisions, scope: p.scope, at: p.createdAt }))[0] ?? null,
+      quote: proposals.filter((p) => s === "quoted" && p.designerId === d.id).map((p) => ({ id: p.id, priceCents: p.priceCents, deliveryDays: p.deliveryDays, revisions: p.revisions, scope: p.scope, at: p.createdAt }))[0] ?? null,
     })),
-    room: MAX_INVITES - invited.length,
+    room: MAX_INVITES - invited.filter((i) => inPlay(i.standing)).length,
     project: project && live && agreed ? {
       id: project.id, stage: project.stage, designerId: project.designerId, dueOn: project.dueOn, revisionsUsed: project.revisionsUsed, revisions: agreed.revisions, scope: agreed.scope, priceCents: agreed.priceCents, approvedFileId: project.approvedFileId, approvedAt: project.approvedAt, hiredAt: project.createdAt,
       order: { code: live.code, status: live.status, paidAt: live.placedAt, completedAt: live.completedAt }, settledAt: transfer?.paidAt ?? null,

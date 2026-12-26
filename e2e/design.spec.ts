@@ -1,4 +1,4 @@
-import { box, cast, codeIn, expect, test } from "./kit";
+import { box, cast, codeIn, emailedLink, expect, test } from "./kit";
 
 const PHOTO = "public/renders/spur-gear-24.webp";
 
@@ -89,15 +89,15 @@ test("E, F, G: a broken part is redrawn by a designer, approved, paid for and se
   await expect.poll(async () => { await d.goto("/designer/payouts"); return d.page.getByRole("main").innerText(); }, { timeout: 30_000 }).toContain("Dryer timer gear");
 });
 
-test("a designer can pass on a brief, and nobody else can read it", async ({ open }, info) => {
-  const { designer } = cast(info.project.name), c = await open("customer"), d = await open("designer"), other = await open("another designer", { expect404: true });
+test("a designer can pass on a brief, nobody else can read it, and the customer asks somebody else", async ({ open }, info) => {
+  const { designer } = cast(info.project.name), email = `mount-${info.project.name}@example.test`, next = "Harriet Quon", c = await open("customer"), d = await open("designer"), other = await open("another designer", { expect404: true });
   await c.signIn("customer@fettle.test", "/brief");
   await c.field("What do you need?").fill("Wall mount for a drill");
   await c.page.locator('input[type="file"]').first().setInputFiles(PHOTO);
   await c.page.locator('input[name="fileIds"]').first().waitFor({ state: "attached" });
   await c.field("Tell a designer about it").fill("A bracket that holds a cordless drill by its handle on a garage wall, with two screw holes 60 mm apart.");
   await c.field("Your name").fill("Ari Lopez");
-  await c.field(/^Email/).fill(`mount-${info.project.name}@example.test`);
+  await c.field(/^Email/).fill(email);
   await c.button("Choose who to ask").click();
   await c.page.waitForURL(/\/requests\/R-/);
   const code = codeIn(c.page.url(), "R");
@@ -115,4 +115,21 @@ test("a designer can pass on a brief, and nobody else can read it", async ({ ope
   await d.signIn(designer.login, `/designer/requests/${code}`);
   await d.button("Pass on this one").click();
   await d.sees("You passed on this one");
+
+  // The customer hears about it, and their words and photo go to the next person without writing anything again.
+  const link = await emailedLink(email, /^Nobody has priced Wall mount for a drill yet$/);
+  await c.goto("/account");
+  await c.page.getByRole("listitem").filter({ visible: true }).filter({ hasText: "The designer you asked has not given you a price" }).filter({ hasText: "Wall mount for a drill" }).getByRole("link", { name: "Ask somebody else" }).click();
+  await c.sees("They cannot take this one");
+  await expect(c.text(`${designer.name} cannot take it on.`)).toBeVisible();
+  if (!(await c.field(next).isVisible())) await c.button(/who mostly do other work/).click();
+  await c.field(next).check();
+  await c.button("Send to 1 designer").click();
+  await c.sees("Waiting for quotes");
+  await expect(c.text("Cannot take this one")).toBeVisible();
+
+  const elsewhere = await open("the same customer on another device");
+  await elsewhere.goto(link);
+  await elsewhere.sees("Wall mount for a drill");
+  await expect.poll(() => elsewhere.page.getByRole("img", { name: /broken|photo|\.(png|jpe?g|webp)/i }).filter({ visible: true }).first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
 });

@@ -3,8 +3,7 @@ import { db, schema } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { Refused } from "../errors";
 import { getFile, ownsFile, type Viewer } from "../files/service";
-import { orderLink, site, tokenMatches, userEmail } from "../orders/core";
-import { requestLink } from "../requests/service";
+import { orderLink, requestLink, site, tokenMatches, userEmail } from "../orders/core";
 
 const { threads: T, messages: M } = schema;
 type ThreadViewer = Viewer & { orderKeys?: Record<string, string> };
@@ -13,13 +12,17 @@ type ThreadViewer = Viewer & { orderKeys?: Record<string, string> };
 export const movedOn = (t: string) => sql<boolean>`(case when ${sql.raw(t)}.order_id is not null then ${sql.raw(t)}.maker_id is distinct from (select x.maker_id from orders x where x.id = ${sql.raw(t)}.order_id)
   else exists (select 1 from projects p where p.request_id = ${sql.raw(t)}.request_id and p.stage <> 'awaiting_payment' and p.designer_id <> ${sql.raw(t)}.designer_id) end)`;
 
+/** A designer whose page is not live, on a brief nobody hired them for. Somebody who was hired may finish, so theirs stays open. */
+const cannotTake = sql<boolean>`(threads.designer_id is not null and exists (select 1 from designers d where d.id = threads.designer_id and d.status <> 'active')
+  and not exists (select 1 from projects p where p.request_id = threads.request_id and p.designer_id = threads.designer_id and p.stage <> 'awaiting_payment'))`;
+
 async function context(threadId: string) {
-  const [t] = await db.select({ t: T, o: schema.orders, r: schema.designRequests, m: schema.makers, d: schema.designers, moved: movedOn("threads") }).from(T)
+  const [t] = await db.select({ t: T, o: schema.orders, r: schema.designRequests, m: schema.makers, d: schema.designers, moved: movedOn("threads"), cannotTake }).from(T)
     .leftJoin(schema.orders, eq(schema.orders.id, T.orderId)).leftJoin(schema.designRequests, eq(schema.designRequests.id, T.requestId))
     .leftJoin(schema.makers, eq(schema.makers.id, T.makerId)).leftJoin(schema.designers, eq(schema.designers.id, T.designerId)).where(eq(T.id, threadId));
   if (!t) throw new Refused("We could not find that conversation.", 404);
   const subject = (t.o ?? t.r)!;
-  return { thread: t.t, subject, order: t.o, request: t.r, moved: t.moved, provider: { userId: (t.m ?? t.d)!.userId, name: (t.m ?? t.d)!.displayName, kind: t.m ? ("maker" as const) : ("designer" as const) } };
+  return { thread: t.t, subject, order: t.o, request: t.r, moved: t.moved, cannotTake: t.cannotTake, provider: { userId: (t.m ?? t.d)!.userId, name: (t.m ?? t.d)!.displayName, kind: t.m ? ("maker" as const) : ("designer" as const) } };
 }
 
 /**
@@ -27,13 +30,14 @@ async function context(threadId: string) {
  * nobody can: each page shows the conversation with whoever has the job, so a message here would not be found.
  */
 export async function sideOf(viewer: ThreadViewer, threadId: string) {
-  const { moved, ...c } = await context(threadId), s = c.subject, key = viewer.orderKeys?.[s.code];
+  const { moved, cannotTake: away, ...c } = await context(threadId), s = c.subject, key = viewer.orderKeys?.[s.code];
   const side = viewer.userId && viewer.userId === c.provider.userId ? ("provider" as const)
     : (viewer.userId && s.userId === viewer.userId) || (viewer.visitorId && s.visitorId === viewer.visitorId) || (key && tokenMatches(s, key)) ? ("customer" as const)
     : viewer.staff ? ("staff" as const) : null;
   if (!side) throw new Refused("We could not find that conversation.", 404);
-  const why = c.provider.kind === "designer" ? `${side === "customer" ? "You" : "The customer"} hired another designer` : side === "provider" ? "You no longer have this job" : `${c.provider.name} no longer has this job`;
-  return { ...c, side, /** Why it is over, if it is. */ ended: moved ? `${why}, so this conversation has ended.` : null };
+  const why = away && !moved ? (side === "provider" ? "Your profile is suspended or still being checked" : `${c.provider.name} no longer takes work here`)
+    : c.provider.kind === "designer" ? `${side === "customer" ? "You" : "The customer"} hired another designer` : side === "provider" ? "You no longer have this job" : `${c.provider.name} no longer has this job`;
+  return { ...c, side, /** Why it is over, if it is. */ ended: moved || away ? `${why}, so this conversation has ended.` : null };
 }
 
 export async function readThread(viewer: ThreadViewer, threadId: string) {

@@ -1,13 +1,15 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as admin from "@/server/admin/service";
+import { attachPastWork } from "@/server/auth";
 import { db, schema } from "@/server/db";
 import { readableFile } from "@/server/files/access";
 import { cancelOrder, confirmReceived, reportProblem } from "@/server/orders/customer";
 import { acceptOrder, giveUpOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { makerJob, type MakerJobView } from "@/server/orders/maker-view";
+import { createRequest } from "@/server/requests/service";
 import { bought, openShop } from "./shop";
-import { drain, maker, user } from "./world";
+import { drain, maker, upload, user, visitor } from "./world";
 
 const stripe = openShop();
 
@@ -63,5 +65,17 @@ describe("a customer's own file", () => {
     expect(await opens(m.user.id)).toEqual(OPEN);
     await cancelOrder(o.id, v);
     expect(await opens(m.user.id)).toEqual(SHUT);
+  });
+
+  it("opens on any device once a guest has made an account with the same email", async () => {
+    const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==", "base64");
+    const { q, o } = await setUp(), onPhone = visitor(), photo = await upload(onPhone, PNG, "broken gear.png", "photo"), sam = await user("Sam Nguyen"), other = await user("Other Person");
+    await createRequest(onPhone, { kind: "repair", specialisationId: "replacement", title: "Washing machine gear", description: "The plastic drive gear has lost three teeth.", name: "Sam Nguyen", email: sam.email, whatBroke: null, productModel: null, measurements: null, budgetCents: null, urgency: "week", fileIds: [photo.id], designerIds: [] });
+    await db.update(schema.orders).set({ email: sam.email }).where(eq(schema.orders.id, o.id));
+    const mine = (who: { id: string }) => Promise.all([photo.id, q.modelFileId].map(async (id) => !!(await readableFile({ userId: who.id, visitorId: null }, id))));
+    expect(await mine(sam)).toEqual([false, false]);
+    for (const who of [sam, other]) await attachPastWork(who.id, who.email);
+    expect(await mine(sam)).toEqual([true, true]);
+    expect(await mine(other)).toEqual([false, false]);
   });
 });

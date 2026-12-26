@@ -16,11 +16,18 @@ import { orderView } from "@/server/orders/view";
 import { setMakerPaused } from "@/server/people/makers";
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
+import { briefsUnderWay } from "@/server/account";
+import { sendMessage, threadFor } from "@/server/messages/service";
+import { recordPaid } from "@/server/payments/service";
+import { tellNobody } from "@/server/requests/asked";
+import { briefsWaiting, designerBrief, designerWork } from "@/server/requests/designer-view";
+import { acceptProposal, createRequest, declineInvite, getRequestForDesigner, inviteDesigners, submitProposal } from "@/server/requests/service";
+import { requestView } from "@/server/requests/view";
 import { quoteView } from "@/server/quotes/view";
 import { forgetUnused } from "@/server/retention";
 import { binaryStl, boxTris } from "../shapes";
 import { bought, history, openShop, order } from "./shop";
-import { drain, maker, place, upload, user, visitor } from "./world";
+import { designer, drain, maker, pay, place, upload, user, visitor } from "./world";
 
 const stripe = openShop();
 const A = schema.assignments;
@@ -400,5 +407,152 @@ describe("a part a person has to price", () => {
       const { rows } = await db.execute(sql`select 1 from ${sql.identifier(t)} x where x::text ilike '%sam@example.test%'`);
       expect(rows, t).toHaveLength(0);
     }
+  });
+});
+
+describe("a brief sent to designers", () => {
+  const { designRequests: R, designers: De, projects: Proj, checkouts: C } = schema;
+  type D = Awaited<ReturnType<typeof designer>>;
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==", "base64");
+  const quote = { priceCents: 12000, deliveryDays: 4, scope: "Measure from photos, model the gear, supply STEP and STL.", revisions: 1 };
+  const NAMES = ["Priya Designs", "Leo Draws", "Mina Makes", "Omar Studio", "Tess Models", "Quin CAD", "Uma Parts"];
+  const some = async (n: number) => { const all: D[] = []; for (const name of NAMES.slice(0, n)) all.push(await designer(name)); return all; };
+  /** Sam, signed in, sends a brief with a photo to these people. */
+  const send = async (to: D[]) => {
+    const sam = await user("Sam Nguyen"), v: Viewer = { ...visitor(), userId: sam.id }, photo = await upload(v, PNG, "broken gear.png", "photo");
+    const r = await createRequest(v, { kind: "repair", specialisationId: "replacement", title: "Washing machine gear", description: "The plastic drive gear has lost three teeth.", name: "Sam Nguyen", email: "sam@example.test", whatBroke: null, productModel: null, measurements: null, budgetCents: null, urgency: "week", fileIds: [photo.id], designerIds: to.map((d) => d.id) });
+    return { v, sam, code: r.code, id: r.id, photo };
+  };
+  const seen = async (v: Viewer, code: string) => { const x = await requestView(v, code); return { who: x.asked.map((a) => `${a.name}: ${a.standing}`), room: x.room }; };
+  const daysPass = (n: number) => db.execute(sql`update request_invites set created_at = created_at - make_interval(days => ${n})`).then(() => db.execute(sql`update threads set last_message_at = last_message_at - make_interval(days => ${n})`));
+  const staff = async (): Promise<Staff> => ({ id: (await user("Alex Admin", "admin")).id, role: "admin" });
+  const NOBODY = "brief-nobody";
+
+  it("says so once when everybody has passed, and leaves room to ask others", async () => {
+    const [a, b, c] = await some(3), { v, sam, code } = await send([a, b]);
+    await declineInvite(a.user.id, code);
+    expect(await told(NOBODY)).toEqual([]);
+    expect(await seen(v, code)).toEqual({ who: ["Priya Designs: passed", "Leo Draws: looking"], room: 4 });
+    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 1, tried: 2, quotes: 0 }]);
+    await declineInvite(b.user.id, code);
+    for (let i = 0; i < 3; i++) await tellNobody(db);
+    const [mail, ...more] = await told(NOBODY);
+    expect(more).toEqual([]);
+    expect(mail).toMatch(/Washing machine gear[^]*You asked 2 designers\. Neither can take it on/);
+    expect(mail).toContain(`/r/${code}/`);
+    expect(await db.select({ href: schema.notifications.href }).from(schema.notifications).where(eq(schema.notifications.userId, sam.id))).toEqual([{ href: `/requests/${code}` }]);
+    expect(await seen(v, code)).toEqual({ who: ["Priya Designs: passed", "Leo Draws: passed"], room: 5 });
+    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 0, tried: 2, quotes: 0 }]);
+    // The next one is a new round, so it is said again if they pass too.
+    await inviteDesigners(v, code, [c.id]);
+    expect(await seen(v, code)).toMatchObject({ room: 4 });
+    await tellNobody(db);
+    expect(await told(NOBODY)).toHaveLength(1);
+    await declineInvite(c.user.id, code);
+    expect((await told(NOBODY))[1]).toMatch(/You asked 3 designers\. None of them can take it on/);
+    // Passing by mistake can still be undone.
+    await declineInvite(c.user.id, code, true);
+    expect(await seen(v, code)).toMatchObject({ who: ["Priya Designs: passed", "Leo Draws: passed", "Mina Makes: looking"], room: 4 });
+  });
+
+  it("does not wait for ever for somebody who does not answer, and still takes their late quote", async () => {
+    const all = await some(7), five = all.slice(0, 5), { v, sam, code } = await send(five);
+    await expect(inviteDesigners(v, code, [all[5].id])).rejects.toThrow(/up to 5/);
+    await daysPass(POLICY.designerDays - 1);
+    await tellNobody(db);
+    expect(await told(NOBODY)).toEqual([]);
+    // One of them asks something, so they are clearly at it.
+    const t = await threadFor({ requestId: (await db.select().from(R))[0].id, designerId: five[0].id });
+    await sendMessage({ userId: five[0].user.id, visitorId: null }, t.id, { body: "How wide is the hole in the middle?", fileIds: [] });
+    await daysPass(2);
+    await tellNobody(db);
+    expect(await told(NOBODY)).toEqual([]);
+    expect(await seen(v, code)).toMatchObject({ who: ["Priya Designs: looking", "Leo Draws: quiet", "Mina Makes: quiet", "Omar Studio: quiet", "Tess Models: quiet"], room: 4 });
+    await declineInvite(five[0].user.id, code);
+    expect(await told(NOBODY)).toMatchObject([expect.stringMatching(/You asked 5 designers\. One cannot take it on and 4 have not answered yet/)]);
+    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 0, tried: 5 }]);
+    await inviteDesigners(v, code, [all[5].id, all[6].id]);
+    // The quiet ones may still answer.
+    await submitProposal(five[1].user.id, code, quote);
+    expect(await seen(v, code)).toMatchObject({ who: expect.arrayContaining(["Leo Draws: quoted", "Quin CAD: looking"]), room: 2 });
+    await daysPass(60);
+    expect(await seen(v, code)).toMatchObject({ who: expect.arrayContaining(["Leo Draws: quoted", "Quin CAD: quiet"]), room: 4 });
+    await tellNobody(db);
+    expect(await told(NOBODY)).toHaveLength(1);
+  });
+
+  it("does not start writing about briefs from long ago", async () => {
+    const [a] = await some(1);
+    await send([a]);
+    await daysPass(90);
+    await tellNobody(db);
+    expect(await told(NOBODY)).toEqual([]);
+  });
+
+  it("takes nothing from a designer who may no longer work here, and says so to the customer", async () => {
+    const [a, b] = await some(2), { v, sam, code, id, photo } = await send([a, b]), boss = await staff();
+    await submitProposal(a.user.id, code, quote);
+    const [p] = await db.select().from(schema.proposals);
+    const as = (d: D): Viewer => ({ userId: d.user.id, visitorId: null });
+    await setSuspended(boss, "designer", a.id, true, "Work that was not theirs");
+    expect(await seen(v, code)).toEqual({ who: ["Priya Designs: away", "Leo Draws: looking"], room: 4 });
+    expect((await requestView(v, code)).asked[0].quote).toBeNull();
+    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 1, tried: 2, quotes: 0, lowest: null }]);
+    await expect(acceptProposal(v, code, p.id)).rejects.toThrow(/Priya Designs is no longer taking work/);
+    await expect(submitProposal(a.user.id, code, quote)).rejects.toThrow(/suspended/);
+    expect([await readableFile(as(a), photo.id), !!(await readableFile(as(b), photo.id))]).toEqual([null, true]);
+    expect(await designerBrief(a.user.id, code)).toMatchObject({ state: "away", filesOpen: false });
+    const [row] = await db.select().from(De).where(eq(De.id, a.id));
+    expect(await designerWork(row)).toMatchObject({ asked: [], quoted: [] });
+    expect(await briefsWaiting(a.id)).toBe(0);
+    // Nobody finds a message there any more, from either side.
+    const t = await threadFor({ requestId: id, designerId: a.id });
+    await expect(sendMessage(as(a), t.id, { body: "Write to me at my own address", fileIds: [] })).rejects.toThrow(/suspended/);
+    await expect(sendMessage(v, t.id, { body: "Are you there?", fileIds: [] })).rejects.toThrow(/no longer takes work here/);
+    expect(await told(NOBODY)).toEqual([]);
+    await setSuspended(boss, "designer", b.id, true, "Work that was not theirs");
+    expect(await told(NOBODY)).toMatchObject([expect.stringMatching(/You asked 2 designers\. Neither can take it on/)]);
+    // Back again after another check, and the brief is where they left it.
+    await db.update(De).set({ status: "active" }).where(eq(De.id, a.id));
+    expect(await seen(v, code)).toMatchObject({ who: ["Priya Designs: quoted", "Leo Draws: away"], room: 4 });
+    await getRequestForDesigner(a.user.id, code);
+  });
+
+  it("lets somebody who was hired finish, even if they may take nothing new", async () => {
+    const [a] = await some(1), { v, code, id, photo } = await send([a]);
+    await submitProposal(a.user.id, code, quote);
+    await acceptProposal(v, code, (await db.select().from(schema.proposals))[0].id);
+    await pay(stripe, (await order()).checkoutId);
+    await drain();
+    await setSuspended(await staff(), "designer", a.id, true, "Work that was not theirs");
+    const as: Viewer = { userId: a.user.id, visitorId: null }, t = await threadFor({ requestId: id, designerId: a.id });
+    expect(await readableFile(as, photo.id)).not.toBeNull();
+    await sendMessage(as, t.id, { body: "The files will be with you tomorrow.", fileIds: [] });
+    await sendMessage(v, t.id, { body: "Thank you.", fileIds: [] });
+    expect((await order()).status).toBe("in_progress");
+    expect(await told(NOBODY)).toEqual([]);
+  });
+
+  it("never takes money for a designer who may no longer work here", async () => {
+    const [a, b] = await some(2), { v, code } = await send([a, b]), boss = await staff();
+    for (const d of [a, b]) await submitProposal(d.user.id, code, quote);
+    const props = await db.select().from(schema.proposals), theirs = (d: D) => props.find((p) => p.designerId === d.id)!.id;
+    // The payment page is open when they are suspended, so it closes.
+    await acceptProposal(v, code, theirs(a));
+    await setSuspended(boss, "designer", a.id, true, "Work that was not theirs");
+    expect([...stripe.sessions.values()].at(-1)!.status).toBe("expired");
+    expect(await db.select({ s: C.status }).from(C)).toEqual([{ s: "expired" }]);
+    // The other one's page could not be closed in time, and the customer pays.
+    await acceptProposal(v, code, theirs(b));
+    await db.update(De).set({ status: "suspended" }).where(eq(De.id, b.id));
+    const [open] = await db.select().from(C).where(eq(C.status, "open")), [due] = await db.select().from(schema.payments).where(eq(schema.payments.checkoutId, open.id));
+    expect(await recordPaid({ sessionId: due.sessionId!, paymentIntentId: "pi_1", chargeId: "ch_1", amountCents: due.amountCents, livemode: false })).toBe("late");
+    expect((await db.select().from(schema.orders).where(eq(schema.orders.checkoutId, open.id)))[0]).toMatchObject({ status: "cancelled", placedAt: null });
+    expect(await db.select().from(schema.refunds)).toMatchObject([{ amountCents: 12000, status: "approved", requestedBy: "system" }]);
+    expect(await told("quote-accepted")).toEqual([]);
+    // The brief is still theirs to give to somebody else.
+    expect((await db.select().from(R))[0].status).toBe("open");
+    expect((await db.select().from(Proj))[0].stage).toBe("awaiting_payment");
+    expect(await seen(v, code)).toEqual({ who: ["Priya Designs: away", "Leo Draws: away"], room: 5 });
   });
 });

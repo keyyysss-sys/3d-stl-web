@@ -9,6 +9,7 @@ import { getFile } from "../files/service";
 import { enqueue } from "../jobs/queue";
 import { originalOf, resizedCopy } from "../mesh/resize";
 import { lookAtWaiting, moveJobOn, onHold, withdrawOffers } from "../orders/assign";
+import { closeAttemptsToHire } from "../orders/checkout";
 import { hasOpenProblem, lockOrder, logEvent, move, refundsOf, site, userEmail } from "../orders/core";
 import { decideRefund, stopWork } from "../orders/customer";
 import { resume } from "../orders/finish";
@@ -17,6 +18,7 @@ import { whyStuck } from "../orders/stuck";
 import { payNow } from "../payments/queue";
 import { clawBack, finishOrder, openRefund, refundedSoFar, sendRefundAgain, settleByHand, tellProvider } from "../payments/service";
 import { canPartRefund } from "../payments/split";
+import { tellNobody } from "../requests/asked";
 import type { Role } from "../auth/viewer";
 
 export type Staff = { id: string; role: Role };
@@ -84,6 +86,7 @@ export async function setSuspended(s: Staff, kind: "maker" | "designer", id: str
       // Anybody still waiting for this maker's own price should hear that there is no point.
       await lookAtWaiting(tx);
     }
+    if (suspended && kind === "designer") await tellNobody(tx, { designerId: id });
     await audit(tx, s, `${kind}.${suspended ? "suspended" : "unsuspended"}`, p.name, note);
     const title = suspended ? SUSPENDED[kind] : "You are no longer suspended", who = await userEmail(tx, p.userId);
     await notify(tx, p.userId, { title, body: note, href: WORK_PAGE[kind] });
@@ -93,6 +96,7 @@ export async function setSuspended(s: Staff, kind: "maker" | "designer", id: str
       action: { label: "Open your dashboard", url: site(WORK_PAGE[kind]) },
     });
   });
+  if (suspended && kind === "designer") await closeAttemptsToHire(id);
 }
 
 export async function reviewDesign(s: Staff, id: string, d: Decision): Promise<void> {

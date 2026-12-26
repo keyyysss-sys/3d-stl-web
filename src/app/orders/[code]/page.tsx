@@ -77,7 +77,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           {v.part?.image && v.part.colour && v.part.otherColour && <p className="mt-2 text-sm text-ash">Yours will be {v.part.colour.toLowerCase()}, not the colour in the picture.</p>}
           {v.part && <Specs className="mt-3" rows={[
             ["Quantity", String(v.part.quantity)], ["Material", `${plain(v.part.material)}${v.part.colour ? `, ${v.part.colour.toLowerCase()}` : ""}`],
-            ...(v.maker ? [["Maker", <span key="m" className="inline-flex items-center gap-2"><Link className="link" href={`/printers/${v.maker.slug}`}>{v.maker.name}</Link>{v.maker.isDemo && <DemoTag />}</span>] as [string, ReactNode]] : []),
+            ...(v.maker ? [["Maker", <span key="m" className="inline-flex items-center gap-2">{v.maker.slug ? <Link className="link" href={`/printers/${v.maker.slug}`}>{v.maker.name}</Link> : v.maker.name}{v.maker.isDemo && <DemoTag />}</span>] as [string, ReactNode]] : []),
             ...(v.printer ? [["Printer", v.printer] as [string, ReactNode]] : []),
             ...(v.price.printSeconds ? [["Print time", duration(v.price.printSeconds)] as [string, ReactNode], ["Plastic", grams(v.price.grams)] as [string, ReactNode]] : []),
           ]} />}

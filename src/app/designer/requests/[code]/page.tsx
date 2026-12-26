@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
+import { POLICY } from "@/config";
 import { casualWage } from "@/lib/wage";
 import { count, moneyShort, when } from "@/lib/format";
 import { requireUser } from "@/server/auth/viewer";
@@ -38,7 +39,7 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
           <Prose className="mt-8 text-lg" text={b.description} />
           <Specs className="mt-7 max-w-2xl" rows={[
             ["Kind of job", KIND[b.kind]], ["Kind of work", b.sort], ...(b.whatBroke && b.whatBroke !== b.description ? [["What broke", b.whatBroke] as [string, ReactNode]] : []), ...(b.productModel ? [["Came off", b.productModel] as [string, ReactNode]] : []),
-            ["Sizes given", b.measurements ?? "None yet. Ask for them below."], ["Needed", URGENCY[b.urgency]], ["Budget", b.budgetCents ? `About ${moneyShort(b.budgetCents)}` : "Not given"],
+            ["Sizes given", b.measurements ?? (v.threadId && (v.state === "open" || v.state === "quoted") ? "None yet. Ask for them below." : "None")], ["Needed", URGENCY[b.urgency]], ["Budget", b.budgetCents ? `About ${moneyShort(b.budgetCents)}` : "Not given"],
           ]} />
           {v.threadId && (v.filesOpen || v.talked) && (
             <section id="messages" className="mt-14 scroll-mt-6 border-t-2 border-ink pt-5">
@@ -49,7 +50,7 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
         </div>
         <aside className="order-first lg:order-none">
           <div className="sign sign-flush p-5 sm:p-7 lg:sticky lg:top-6">
-            {v.state === "open" && <><h2 className="mb-5 text-2xl">Quote for {b.customer}</h2><QuoteForm code={b.code} customer={b.customer} feeBps={feeBps} wage={casualWage()} /><div className="mt-3"><Pass code={b.code} /></div></>}
+            {v.state === "open" && <><h2 className="mb-5 text-2xl">Quote for {b.customer}</h2><QuoteForm code={b.code} customer={b.customer} feeBps={feeBps} wage={casualWage()} /><div className="mt-3"><Pass code={b.code} /></div><p className="mt-3 text-sm text-ash">If you cannot take it, please pass, so {b.customer} can ask somebody else. After {POLICY.designerDays} days we suggest that anyway, and you can still quote.</p></>}
             {v.state === "quoted" && v.quote && (
               <>
                 <h2 className="text-2xl">You quoted {moneyShort(v.quote.priceCents)}</h2>
@@ -64,6 +65,7 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
               ? <><h2 className="text-2xl">You are hired</h2><p className="mt-3">{b.customer} accepted your quote and has paid.</p><Link href={`/designer/projects/${v.projectCode}`} className="btn btn-go mt-6">Open the project</Link></>
               : <><h2 className="text-2xl">This project is over</h2><p className="mt-3">What you sent and what you were paid are on its own page.</p><Link href={`/designer/projects/${v.projectCode}`} className="btn btn-plain mt-6">Open the project</Link></>)}
             {v.state === "closed" && <><h2 className="text-2xl">{v.dropped ? "No longer needed" : "This one has gone"}</h2><p className="mt-3">{b.customer} {v.dropped ? "closed this brief" : "chose another designer"}. {v.quote ? "Your quote is closed and nothing is owed either way." : ""}</p><Link href="/designer" className="btn btn-plain mt-6">Back to your briefs</Link></>}
+            {v.state === "away" && <><h2 className="text-2xl">You cannot quote right now</h2><p className="mt-3">{v.designer.status === "suspended" ? "Your profile is suspended, so customers cannot hire you." : "We have not finished checking your profile."} {b.customer} can see that you are not available and can ask somebody else.</p><Link href="/designer" className="btn btn-plain mt-6">Back to your briefs</Link></>}
             {v.state === "passed" && <><h2 className="text-2xl">You passed on this one</h2><p className="mt-3">{b.customer} can see that you are not able to take it.</p><div className="mt-6"><Pass code={b.code} undo /></div></>}
           </div>
         </aside>
