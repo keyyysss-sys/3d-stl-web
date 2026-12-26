@@ -1,6 +1,6 @@
 # Fettle
 
-A marketplace for 3D printing and design in Australia. People pick a ready-made design, upload a file, or have a part designed for them. Somebody nearby with a printer makes it and posts it.
+**Hobbyists helping hobbyists.** A marketplace for 3D printing and design in Australia. People pick a ready-made design, upload a file, or have a part designed for them. Somebody nearby with a printer makes it and posts it.
 
 ![The home page: a search box and three ways to start, beside a half-printed gear](docs/images/home.jpg)
 
@@ -22,7 +22,7 @@ Sign in with the password `local-demo-only`:
 | --- | --- |
 | `customer@fettle.test` | Somebody who buys. You can also buy without signing in |
 | `maker@fettle.test` | Merri Creek Prints in Melbourne, a printer owner. `maker2@` is Inner West Layers in Sydney, `maker3@` Torrens Print Room in Adelaide, `maker4@` West End Workshop in Brisbane, `maker5@` Freo Fabrication in Perth, `maker6@` Derwent Parts in Hobart, and `maker7@` Dickson Print Desk in Canberra |
-| `designer@fettle.test`, `designer2@` to `designer4@` | People who design parts |
+| `designer@fettle.test`, `designer2@` to `designer4@` | People who design parts. `designer@` and `designer3@` are students |
 | `admin@fettle.test` | Staff who can do everything |
 | `support@fettle.test` | Staff who can help, but cannot move money or change who does what |
 
