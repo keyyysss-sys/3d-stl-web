@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { io } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { cache, Suspense } from "react";
 import { signOut } from "@/app/actions/auth";
 import { BRAND } from "@/config";
 import { cx } from "@/lib/cx";
+import { describeError } from "@/lib/describe-error";
 import { unreadNews, waitingHere } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
 import { bagIds } from "@/server/bag";
@@ -22,10 +24,24 @@ const Count = ({ n, of }: { n: number; of?: string }) => <span className="figure
 /** What somebody without an account can come back to in this browser. */
 const here = cache(async () => waitingHere(await getViewer()));
 
+/** This frame is around every page, so without its database it leaves out what it cannot know. An error here would take down pages that need nothing from it. */
+async function known<T>(ask: () => Promise<T>): Promise<T | null> {
+  try {
+    return await ask();
+  } catch (e) {
+    unstable_rethrow(e);
+    console.error(JSON.stringify({ level: "warn", msg: "page frame shown without the database", error: describeError(e) }));
+    return null;
+  }
+}
+
 async function Who() {
-  const v = await getViewer();
-  const [bag, news, guest] = await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0, here()]);
-  const n = v.user ? news : guest.answers;
+  const got = await known(async () => {
+    const v = await getViewer();
+    return [v, ...await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0, here()])] as const;
+  });
+  if (!got) return <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag</Link>;
+  const [v, bag, news, guest] = got, n = v.user ? news : guest.answers;
   return (
     <>
       <Link href={v.user || guest.any ? "/account" : "/sign-in"} className={cx("py-1 text-sm font-bold whitespace-nowrap hover:underline", !n && !guest.any && "hidden sm:inline")}>{v.user ? "Account" : guest.any ? "Your things" : "Sign in"}{n > 0 && <Count n={n} of={v.user ? "new" : "waiting for you"} />}</Link>
@@ -35,7 +51,9 @@ async function Who() {
 }
 
 async function MenuFoot() {
-  const [{ user }, guest] = await Promise.all([getViewer(), here()]);
+  const got = await known(() => Promise.all([getViewer(), here()]));
+  if (!got) return null;
+  const [{ user }, guest] = got;
   if (!user) return <>{guest.any && <Link href="/account" className="py-2 underline">Your things</Link>}<Link href="/sign-in" className="py-2 underline">Sign in</Link><Link href="/sign-up" className="py-2 underline">Create an account</Link></>;
   return (
     <>
@@ -49,7 +67,7 @@ async function MenuFoot() {
 /** Says plainly when the people, the payments or the emails promised on screen are not real, and when there is nobody to print anything. */
 async function Strip() {
   await io();
-  const e = env(), there = await anybody();
+  const e = env(), there = await known(anybody) ?? "open";
   const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", e.PAYMENTS === "off" && "nothing can be ordered yet", !emailLive() && "no email is sent"].filter((x) => x !== false);
   return (
     <>

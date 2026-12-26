@@ -151,6 +151,7 @@ Point an uptime checker at the first. Compose does not open the worker's port to
 | "Stripe holds less than we owe" | The balance went to your bank, or a dispute took money out | Set payouts to **manual** in Stripe and leave new sales where they are. Payments and refunds catch up by themselves |
 | An order was paid for months ago and is still open | Somebody stopped halfway | Finish it or refund it. Stripe lets an Australian business hold customers' money for [90 days](https://docs.stripe.com/connect/account-balances) |
 | The database was restarted, or dropped out for a moment | Updates, or a move to another machine | Nothing. The site and the worker connect again by themselves within about a second. Background work that was cut off in the middle starts again after 15 minutes |
+| "Something broke on our side" wherever people, prices or orders are shown, while the terms and the menu still work | The site cannot reach its database. `GET /api/health` answers `503` | See that the database runs, and that `DATABASE_URL` is right. Nothing has to be restarted afterwards |
 | Emails say "held" | Resend is not connected | Connect it, then send the ones that still matter from **System** |
 | People are told they tried too often, all at once | The site thinks they are one person | Check `TRUSTED_PROXIES` and the proxy's `X-Forwarded-For`, or `VISITOR_ADDRESS_HEADER` if you set it |
 | Every page says "not open yet" | A setting is missing | The page names it. Set it where the site runs, then deploy again |

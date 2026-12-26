@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import { expect, rows, test, wellMade } from "./kit";
+import { PORT, RUN_ENV } from "./settings";
 
 /** Every page someone can reach by browsing: no console errors, nothing wider than the screen, no accessibility failures. */
 const PUBLIC = ["/", "/designs", "/designs?in=workshop", "/designs?q=nothing+matches+this", "/designs/star-knob-m8", "/upload", "/designs?into=space", "/into/bikes", "/into/space", "/printers", "/printers?into=bikes", "/designers", "/designers?for=replacement", "/designers?into=bikes", "/brief", "/brief/fix", "/bag", "/how-it-works", "/licences", "/prohibited", "/privacy", "/terms", "/sell", "/offer-design", "/sell-designs", "/sign-in", "/sign-up", "/forgot", "/verify/school?token=nothing", "/verify/new-email?token=nothing", "/printers/dana", "/designers/noor-haddad"];
@@ -76,4 +78,27 @@ test("an answer that hands out a visitor id is never one a CDN may keep", async 
     if (a.id) expect.soft(a.keep, `${path} asked with ${JSON.stringify(headers)}`).toMatch(/no-store/);
   }));
   expect(ids).toBeGreaterThan(PUBLIC.length);
+});
+
+test("without its database the site keeps its menu, and every page that can do without", async ({ browser }, info) => {
+  test.skip(info.project.name === "phone", "This tries the server, not the screen");
+  const port = PORT + 2, at = `http://localhost:${port}`;
+  const site = spawn("node", [".next/standalone/server.js"], { env: { ...process.env, ...RUN_ENV, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", APP_URL: at, PORT: String(port), HOSTNAME: "localhost" } as NodeJS.ProcessEnv, stdio: "ignore" });
+  try {
+    await expect.poll(() => fetch(`${at}/api/health`).then((r) => r.status, () => 0)).toBe(503);
+    const page = await browser.newPage(), h1 = page.getByRole("heading", { level: 1 }).filter({ visible: true });
+    const menu = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Find a printer" });
+    for (const [path, title] of [["/terms", "Terms"], ["/privacy", "What we know about you"], ["/prohibited", "What we will not print"], ["/sign-in", "Sign in"]]) {
+      await page.goto(at + path);
+      await expect(page.getByRole("link", { name: "Bag" })).toBeVisible();
+      await expect(h1, path).toContainText(title);
+      await expect(menu).toBeVisible();
+    }
+    await page.goto(`${at}/printers`);
+    await expect(h1).toHaveText("Something broke on our side");
+    await expect(menu).toBeVisible();
+    await page.close();
+  } finally {
+    site.kill();
+  }
 });

@@ -29,9 +29,9 @@
 | | Result |
 | --- | --- |
 | Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 392 tests pass |
-| The journeys above and every page, in Chrome's engine, on two screen sizes | 51 walks pass |
+| The journeys above and every page, in Chrome's engine, on two screen sizes | 54 walks pass. One of them runs the site without its database |
 | The same walks with the files in an S3 server and the database behind a connection pooler, both on our own machine | 51 walks pass. The first try found that no upload would have worked with a real bucket. That is fixed |
-| Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
+| Thirteen pages at two sizes, and a whole purchase of an uploaded file, in Firefox and in the engine Safari uses | No faults. This was Firefox 162 and WebKit, both on Linux and by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
 | The Docker images | Built, started, one whole order through them, a backup made and restored. Tried with HTTPS in front, and with the worker started apart from the site |
 | Many people reading pages at once | One site server gave about 65 pages a second on a machine with four cores, without an error. With 200 requests at the same moment a page took four seconds. It stayed under half a gigabyte of memory when it was only allowed that much |
@@ -43,7 +43,7 @@
 - **A printed object.** Our 18 designs are watertight, and the slicer took them in all 118 pairs of design and printer that the demo needs. Nobody has printed one. Their pictures are drawn from the slicer's own toolpath and say so.
 - **The site taking an order on Netlify.** It builds there. It cannot run there by itself, because Netlify has no place for the worker, the files and the database. [RUNBOOK](RUNBOOK.md#with-the-site-on-netlify) says what that means.
 - **Many people ordering at once.** Only reading pages was measured. The worker prices two uploads at a time, and more workers can be added.
-- **A real iPhone or Mac, and Firefox.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
+- **A real iPhone or Mac.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
 - **The law.** The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) has the questions for a lawyer.
 
 ## Decisions that are yours
