@@ -17,7 +17,10 @@ export type FullViewer = Viewer & { user: SessionUser | null; orderKeys: Record<
 export const getViewer = cache(async (): Promise<FullViewer> => {
   const jar = await cookies();
   await io(); // Checking a session reads the clock, which must not happen while a page is being prerendered.
-  const session = await auth().api.getSession({ headers: await headers() });
+  // The jar already holds what an action just set, and the request does not. After a new password that is another session.
+  const asked = new Headers(await headers());
+  asked.set("cookie", jar.toString());
+  const session = await auth().api.getSession({ headers: asked });
   const u = session?.user;
   const user = u ? { id: u.id, name: u.name, email: u.email, emailVerified: u.emailVerified, role: ((u as { role?: string }).role ?? "member") as Role } : null;
   return { userId: user?.id ?? null, visitorId: jar.get(VISITOR_COOKIE)?.value ?? null, orderKeys: parseKeys(jar.get(KEYS_COOKIE)?.value), staff: user?.role === "support" || user?.role === "admin", user };

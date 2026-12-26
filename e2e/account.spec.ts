@@ -103,6 +103,31 @@ test("an account moves to another email only when somebody opens the link sent t
   await expect(phone.text("This link no longer works")).toBeVisible();
 });
 
+test("somebody who changes their password is told so, stays signed in here, and is signed out everywhere else", async ({ open }, info) => {
+  const c = await open("customer"), other = await open("their old phone"), email = `newword-${info.project.name}@example.test`, before = "four words work well", after = "five other words work well";
+  await c.goto("/sign-up");
+  await c.field("Your name").fill("Pat Word");
+  await c.field("Email").fill(email);
+  await c.field("Password").fill(before);
+  await c.button("Create account").click();
+  await c.page.waitForURL(/\/account/);
+  await other.goto("/sign-in");
+  await other.field("Email").fill(email);
+  await other.field("Password").fill(before);
+  await other.button("Sign in", true).click();
+  await other.page.waitForURL(/\/account/);
+
+  await c.goto("/account/settings");
+  await c.field("Current password").fill(before);
+  await c.field("New password").fill(after);
+  await c.button("Change password").click();
+  await expect(c.text("Password changed. Other devices have been signed out.")).toBeVisible();
+  await c.goto("/account/settings");
+  await expect(c.text(email)).toBeVisible();
+  await other.goto("/account");
+  await other.page.waitForURL(/\/sign-in/);
+});
+
 test("the search box sends each kind of request to the right place", async ({ open }) => {
   const c = await open("customer");
   for (const [words, url] of [
