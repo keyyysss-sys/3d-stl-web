@@ -27,7 +27,7 @@ function Table({ caption, rows }: { caption: string; rows: Licence[] }) {
       <thead className="max-md:hidden"><tr><th>Licence</th><th className="w-52">Credit the creator</th><th className="w-52">Change the design</th></tr></thead>
       <tbody>
         {rows.map((l) => (
-          <tr key={l.id} id={l.id} className="scroll-mt-6 target:bg-road max-md:block max-md:border-t-2 max-md:border-ink max-md:py-4 max-md:last:border-b-2">
+          <tr key={l.id} id={l.id} className="scroll-mt-6 target:bg-desk max-md:block max-md:border-t-2 max-md:border-ink max-md:py-4 max-md:last:border-b-2">
             <td className="max-md:block max-md:border-0! max-md:p-0!"><h3 className="text-lg leading-tight">{l.name}</h3><p className="mt-1 max-w-prose font-text text-[1.0625rem] leading-relaxed">{l.summary}</p>{l.url.startsWith("http") && <p className="mt-1"><a href={l.url} className="link">Read the {l.id === "nasa" ? "guidelines" : "licence"}</a></p>}</td>
             <td className="max-md:mt-2 max-md:block max-md:border-0! max-md:p-0!"><span className="text-ash md:hidden">Credit the creator: </span>{l.requiresAttribution ? "Needed" : "Not needed"}</td>
             <td className="max-md:block max-md:border-0! max-md:p-0!"><span className="text-ash md:hidden">Change the design: </span>{l.allowsChanges ? "Allowed" : "Not allowed"}</td>
@@ -48,7 +48,7 @@ async function Permits() {
       <section className="mt-14 md:mt-16" aria-labelledby="no">
         <h2 id="no" className="text-2xl">We can’t</h2>
         <ul className="mt-3 border-t-2 border-ink">
-          <li className="border-b border-line py-4"><h3 className="text-lg leading-tight">Marked NonCommercial</h3><p className="mt-1 max-w-prose font-text text-[1.0625rem] leading-relaxed">The creator has said nobody may make money from it, and we charge for prints.</p><ul className="mt-1.5 flex flex-wrap gap-x-6 gap-y-1">{no.map((l) => <li key={l.id} id={l.id} className="scroll-mt-28 target:bg-road"><a href={l.url} className="link">{l.name}</a></li>)}</ul></li>
+          <li className="border-b border-line py-4"><h3 className="text-lg leading-tight">Marked NonCommercial</h3><p className="mt-1 max-w-prose font-text text-[1.0625rem] leading-relaxed">The creator has said nobody may make money from it, and we charge for prints.</p><ul className="mt-1.5 flex flex-wrap gap-x-6 gap-y-1">{no.map((l) => <li key={l.id} id={l.id} className="scroll-mt-28 target:bg-desk"><a href={l.url} className="link">{l.name}</a></li>)}</ul></li>
           <li className="border-b border-line py-4"><h3 className="text-lg leading-tight">No licence at all</h3><p className="mt-1 max-w-prose font-text text-[1.0625rem] leading-relaxed">No licence means no permission. Ask the creator to list the design here, or to tell you in writing that you may have it printed.</p></li>
         </ul>
       </section>

@@ -20,9 +20,9 @@ export function DraftNotice({ who = true, className }: { who?: boolean; classNam
 /** The mailbox a person reads, or an honest gap where it belongs. */
 export function Contact() {
   const to = env().SUPPORT_EMAIL;
-  return to ? <a href={`mailto:${to}`} className="link">{to}</a> : <span className="bg-road px-1">[contact email to be added]</span>;
+  return to ? <a href={`mailto:${to}`} className="link">{to}</a> : <span className="bg-desk px-1">[contact email to be added]</span>;
 }
-export const Blank = ({ value, what }: { value: string; what: string }) => (value ? <>{value}</> : <span className="bg-road px-1">[{what} to be added]</span>);
+export const Blank = ({ value, what }: { value: string; what: string }) => (value ? <>{value}</> : <span className="bg-desk px-1">[{what} to be added]</span>);
 
 /** Numbered, because people need to be able to say "clause 6". The list on the left stays put while you read. */
 export function Clauses({ items }: { items: Clause[] }) {

@@ -8,7 +8,7 @@ export type Tone = "on" | "wait" | "problem" | "off";
 export function Status({ tone = "wait", children }: { tone?: Tone; children: ReactNode }) {
   return (
     <span className={cx("inline-flex min-h-6 items-center rounded-picture px-2 text-xs font-bold leading-none whitespace-nowrap",
-      tone === "on" && "bg-ink text-paper", tone === "wait" && "border-[1.5px] border-ink", tone === "problem" && "bg-stop text-paper", tone === "off" && "bg-road text-ash")}>{children}</span>
+      tone === "on" && "bg-ink text-paper", tone === "wait" && "border-[1.5px] border-ink", tone === "problem" && "bg-stop text-paper", tone === "off" && "bg-desk text-ash")}>{children}</span>
   );
 }
 
@@ -22,7 +22,7 @@ export function Rating({ sum, count, className }: { sum: number; count: number; 
 export const Studies = ({ s }: { s: { course: string; school: string } }) => <span className="break-words"><b>Student</b>: {s.course}, {s.school}</span>;
 
 export function DemoTag() {
-  return <span title="Made up for trying the site. Not a real person." className="inline-flex min-h-5 items-center rounded-picture border border-ash px-1.5 text-xs font-bold leading-none text-ash">Demo</span>;
+  return <span title="Made up for trying the site. Not a real person." className="inline-flex min-h-5 items-center rounded-picture border border-ash bg-paper px-1.5 text-xs font-bold leading-none text-ash">Demo</span>;
 }
 
 /** An empty list under a heading. The line runs as wide as the tables around it, the words stop where they are easy to read. */
@@ -30,7 +30,7 @@ export const Nothing = ({ children }: { children: ReactNode }) => <div className
 
 export function Notice({ tone = "note", title, children, className }: { tone?: "note" | "problem"; title?: string; children?: ReactNode; className?: string }) {
   return (
-    <div role={tone === "problem" ? "alert" : undefined} className={cx("border-l-[6px] py-3 pr-4 pl-4", tone === "problem" ? "border-stop bg-stop-pale" : "border-ink bg-road", className)}>
+    <div role={tone === "problem" ? "alert" : undefined} className={cx("border-l-[6px] py-3 pr-4 pl-4", tone === "problem" ? "border-stop bg-stop-pale" : "border-ink bg-desk", className)}>
       {title && <p className="font-bold">{title}</p>}
       {children && <div className={cx("text-sm", title && "mt-1")}>{children}</div>}
     </div>

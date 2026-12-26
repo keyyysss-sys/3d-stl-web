@@ -6,15 +6,17 @@ import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { count, dayLong, dayRange, duration, grams, money, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { getViewer } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
 import { titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { orderView, printSteps, type OrderView } from "@/server/orders/view";
-import { DemoTag, Docket, Notice, Said, Specs } from "@/ui/bits";
+import { Docket, Notice, Said, Specs } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { LinkNeeded } from "@/ui/link-needed";
+import { NameTag } from "@/ui/name-tag";
 import { RefundLines } from "@/ui/refund-lines";
 import { one } from "@/ui/searched";
 import { Steps } from "@/ui/steps";
@@ -40,6 +42,8 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
     throw e;
   }
   if (v.requestCode) redirect(`/requests/${v.requestCode}`);
+  // Whoever is making it, or the person we are asking right now.
+  const who = v.maker ?? v.asked, turn = v.part?.meshId && v.part.size && !v.part.image;
   const o = v.order, fresh = one((await searchParams).new) === "1", busy = !["completed", "cancelled", "refunded"].includes(o.status);
   return (
     <div className="wrap pb-20">
@@ -55,7 +59,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
       {v.testMode && <Notice className="mb-6">This order was paid with a Stripe test card. No money was taken.</Notice>}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0">
-          <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now">
+          <section className="sheet sheet-flush p-6 sm:p-8" style={matStyle(who?.mat)} aria-labelledby="now">
             <Now v={v} />
             {v.parcel.length > 0 && <p className="mt-6 border-t border-line pt-4 text-sm">In the same parcel: {v.parcel.map((x, i) => <span key={x.code}>{i > 0 && ", "}<Link href={`/orders/${x.code}`} className="link font-bold">{x.title}</Link> ({STATUS_LABEL[x.status].toLowerCase()})</span>)}.{o.status === "dispatched" && " Check each one when it arrives, and confirm it on its own page."}</p>}
           </section>
@@ -71,13 +75,18 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           </Section>
         </div>
         <aside>
-          {v.part?.image ? (
-            <div className="relative aspect-[4/3] overflow-hidden rounded-picture" style={{ background: v.part.tint ?? undefined }}><Image src={v.part.image} alt="" fill loading="eager" sizes="24rem" className="object-cover" /></div>
-          ) : v.part?.meshId && v.part.size && <Viewer className="aspect-[4/3] rounded-picture" meshId={v.part.meshId} size={v.part.size} label={`3D view of ${o.title}`} />}
+          {/* The part and the person making it, on the maker's own mat. */}
+          {(v.part?.image || turn || who) && (
+            <div className="mat grid gap-4 p-4 pt-7 pl-7" style={matStyle(who?.mat)}>
+              {v.part?.image ? (
+                <div className="lying relative aspect-[4/3] overflow-hidden rounded-[3px] border-[6px] border-paper" style={{ background: v.part.tint ?? undefined }}><Image src={v.part.image} alt="" fill loading="eager" sizes="22rem" className="object-cover" /></div>
+              ) : turn && <div className="lying overflow-hidden rounded-[3px] border-[6px] border-paper bg-paper"><Viewer className="aspect-[4/3]" meshId={v.part!.meshId!} size={v.part!.size!} label={`3D view of ${o.title}`} /></div>}
+              {who && <NameTag tag={{ does: `Prints in ${who.suburb}`, ...who }} href={who.slug ? `/printers/${who.slug}` : undefined} className={cx("w-full max-w-72", v.part?.image && "z-10 -mt-12 ml-4 max-w-[min(18rem,calc(100%-1rem))]!")} />}
+            </div>
+          )}
           {v.part?.image && v.part.colour && v.part.otherColour && <p className="mt-2 text-sm text-ash">Yours will be {v.part.colour.toLowerCase()}, not the colour in the picture.</p>}
           {v.part && <Specs className="mt-3" rows={[
             ["Quantity", String(v.part.quantity)], ["Material", `${plain(v.part.material)}${v.part.colour ? `, ${v.part.colour.toLowerCase()}` : ""}`],
-            ...(v.maker ? [["Maker", <span key="m" className="inline-flex items-center gap-2">{v.maker.slug ? <Link className="link" href={`/printers/${v.maker.slug}`}>{v.maker.name}</Link> : v.maker.name}{v.maker.isDemo && <DemoTag />}</span>] as [string, ReactNode]] : []),
             ...(v.printer ? [["Printer", v.printer] as [string, ReactNode]] : []),
             ...(v.price.printSeconds ? [["Print time", duration(v.price.printSeconds)] as [string, ReactNode], ["Plastic", grams(v.price.grams)] as [string, ReactNode]] : []),
           ]} />}

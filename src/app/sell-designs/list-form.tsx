@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { listDesign } from "@/app/actions/designing";
 import { FilesField } from "@/ui/drop";
+import { HobbyField } from "@/ui/tag-fields";
 import { Choices, Form, SelectField, Submit, TextArea, TextField, Tick } from "@/ui/form";
 
 type Draft = { title: string; summary: string; creatorName: string; image: string | null };
@@ -22,6 +23,7 @@ export function ListForm({ name, categories, licences }: { name: string; categor
           <SelectField label="Category" name="categoryId" placeholder="Choose one" options={categories.map((c) => ({ value: c.id, label: c.name }))} />
           <TextField label="Name to credit" name="creatorName" maxLength={80} defaultValue={name} hint="Shown on the listing. Your own name or the one you publish under." />
         </div>
+        <HobbyField legend="Who is it for?" hint="People find it on the pages of these hobbies. Leave them empty if it is for anybody." />
         <TextField label="Link to it elsewhere" name="sourceUrl" type="url" optional maxLength={300} placeholder="https://" hint="Your page on another design library, if it has one." />
         <Choices legend="What may people do with it?" name="licenceId" defaultValue="authorised" options={licences.map((l) => ({ value: l.id, label: l.name, note: l.say }))} />
         <Tick name="confirmsRights" label="I made this, or the person who did has agreed to it being listed here. It does not copy a brand, a character or someone else’s design." />

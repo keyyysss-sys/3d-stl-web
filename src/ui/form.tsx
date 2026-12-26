@@ -60,7 +60,7 @@ export function Form({ action, children, className, clearWhenDone, onDone, onErr
 export function FormMessage({ className }: { className?: string }) {
   const { state } = useForm();
   if (state.error) return <p data-form-error tabIndex={-1} role="alert" className={cx("mt-4 border-l-[6px] border-stop bg-stop-pale px-4 py-3 text-sm outline-none", className)}>{state.error}</p>;
-  if (state.done) return <p role="status" className={cx("mt-4 border-l-[6px] border-ink bg-road px-4 py-3 text-sm", className)}>{state.done}</p>;
+  if (state.done) return <p role="status" className={cx("mt-4 border-l-[6px] border-ink bg-desk px-4 py-3 text-sm", className)}>{state.done}</p>;
   return null;
 }
 
@@ -71,7 +71,7 @@ export function Submit({ children, busy, look = "go", small, className, ...rest 
 
 type Shared = { label: ReactNode; name: string; hint?: ReactNode; optional?: boolean; className?: string; hideLabel?: boolean };
 
-function useField(name: string, hint: ReactNode) {
+export function useField(name: string, hint: ReactNode) {
   const id = useId();
   const error = useForm().state.fields?.[name];
   return { id, error, described: { id, name, "aria-invalid": error ? true : undefined, "aria-describedby": cx(hint ? `${id}-hint` : null, error ? `${id}-error` : null) || undefined } };

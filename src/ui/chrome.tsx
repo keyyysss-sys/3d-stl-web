@@ -11,9 +11,9 @@ import { emailLive } from "@/server/email/outbox";
 import { env } from "@/server/env";
 import { LINKS, Menu, NavLinks, WORK } from "./nav";
 
-/** The name plate: white on black with a line set in, like an old street sign. */
+/** The name, on an offcut of the mat. */
 export function Plate({ className }: { className?: string }) {
-  return <span className={cx("inline-flex h-10 items-center rounded-[7px] bg-ink px-3.5 text-[1.375rem] leading-none font-extrabold tracking-tight text-paper shadow-[inset_0_0_0_2px_#000,inset_0_0_0_3.5px_#fff]", className)}>{BRAND.name}</span>;
+  return <span className={cx("inline-flex h-10 items-center rounded-[7px] bg-mat px-3.5 text-[1.375rem] leading-none font-extrabold tracking-tight text-paper", className)}>{BRAND.name}</span>;
 }
 
 const Count = ({ n, of }: { n: number; of?: string }) => <span className="figures ml-1.5 inline-grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs text-paper">{n}{of && <span className="sr-only"> {of}</span>}</span>;

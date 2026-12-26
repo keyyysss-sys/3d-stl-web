@@ -21,7 +21,7 @@ export function Act({ action, send, label, busy, look = "plain", fields, ask, ye
   if (!fields && !ask) return <Form action={action} quiet className="contents">{hidden}<Submit look={look} small busy={busy}>{label}</Submit><FormMessage className="mt-0 basis-full" /></Form>;
   if (!open) return <button type="button" className={cx(look === "quiet" ? "btn-quiet text-sm" : `btn btn-sm btn-${look}`)} onClick={() => setOpen(true)}>{label}</button>;
   return (
-    <div className="basis-full"><Form action={action} quiet className="max-w-xl border-l-[6px] border-ink bg-road p-4 text-sm" onDone={() => setOpen(false)}>
+    <div className="basis-full"><Form action={action} quiet className="max-w-xl border-l-[6px] border-ink bg-desk p-4 text-sm" onDone={() => setOpen(false)}>
       {hidden}
       {ask && <p className="mb-3 font-bold">{ask}</p>}
       <div className="grid gap-4">

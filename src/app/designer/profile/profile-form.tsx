@@ -3,9 +3,10 @@
 import { saveProfile } from "@/app/actions/designing";
 import { Choices, Form, MoneyField, Submit, TextArea, TextField } from "@/ui/form";
 import { SuburbField, type Suburb } from "@/ui/suburb";
+import { TagFields } from "@/ui/tag-fields";
 import { AVAILABLE } from "@/ui/words";
 
-export type Studio = { displayName: string; company: string | null; headline: string; bio: string; yearsExperience: number; software: string[]; hourlyRateCents: number | null; minimumProjectCents: number; availability: keyof typeof AVAILABLE; suburb: string; state: string; postcode: string; links: { label: string; url: string }[]; specialisationIds: string[]; study: { course: string; school: string; email: string; confirmed: boolean } | null };
+export type Studio = { displayName: string; into: string[]; mat: string; company: string | null; headline: string; bio: string; yearsExperience: number; software: string[]; hourlyRateCents: number | null; minimumProjectCents: number; availability: keyof typeof AVAILABLE; suburb: string; state: string; postcode: string; links: { label: string; url: string }[]; specialisationIds: string[]; study: { course: string; school: string; email: string; confirmed: boolean } | null };
 
 const Group = ({ title, children }: { title: string; children: React.ReactNode }) => <fieldset className="grid gap-5 border-t-2 border-ink pt-5"><legend className="float-left w-full text-xl font-extrabold tracking-tight">{title}</legend><div className="clear-both grid gap-5">{children}</div></fieldset>;
 
@@ -14,8 +15,8 @@ export function StudioForm({ studio: s, kinds, setup, place, studying }: { studi
     <Form action={saveProfile} className="grid gap-10">
       {setup && <input type="hidden" name="setup" value="1" />}
       <div className="grid gap-5">
-        <TextField label="Name customers will see" name="displayName" defaultValue={s?.displayName} maxLength={60} hint="Your own name or your studio’s." />
-        <TextField label="What you do, in one line" name="headline" defaultValue={s?.headline} maxLength={100} hint="It sits under your name everywhere. Say what you are good at, not that you are passionate about it." placeholder="e.g. Small plastic parts that have to fit first time" />
+        <TagFields does="Designs" place={s?.suburb ?? place?.suburb} name={s?.displayName} into={s?.into} mat={s?.mat} hint="Your own name or your studio’s." />
+        <TextField label="What you do, in one line" name="headline" defaultValue={s?.headline} maxLength={100} hint="It sits beside your name tag. Say what you are good at, not that you are passionate about it." placeholder="e.g. Parts that fit first time" />
         <SuburbField className="max-w-md" label="Suburb" hint="Customers see this, not your address." value={s ? { suburb: s.suburb, state: s.state, postcode: s.postcode } : place} />
       </div>
       <div className="group/study">

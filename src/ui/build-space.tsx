@@ -24,7 +24,7 @@ export function BuildSpace({ size: [bx, by, bz], dims, fit, className }: { size:
   return (
     <svg viewBox={box.map((n) => n.toFixed(1)).join(" ")} className={cx("block w-full", className)} role="img" aria-label={`Prints up to ${bx} by ${by} by ${bz} millimetres. A 10 centimetre cube is drawn inside for scale.`}>
       <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
-        <path d={path([p(0, 0, 0), p(bx, 0, 0), p(bx, by, 0), p(0, by, 0)])} className="fill-road" />
+        <path d={path([p(0, 0, 0), p(bx, 0, 0), p(bx, by, 0), p(0, by, 0)])} className="fill-desk" />
         <path d={lines.join("")} strokeWidth=".7" opacity=".45" />
         <path d={path([p(0, 0, 0), p(0, 0, bz)], false)} strokeWidth="1" />
         <path d={path([cube(0, 1, 0), cube(1, 1, 0), cube(1, 1, 1), cube(0, 1, 1)])} fill="currentColor" />

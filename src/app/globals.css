@@ -8,10 +8,8 @@
   --color-ash: #565b60;
   --color-mist: #8a8f94;
   --color-line: #cfd2d5;
-  --color-road: #eff0f1;
+  --color-desk: #eff0f1;
   --color-bed: #d5d7d9;
-  /* The cutting mat everything is laid out on. People pick their own colour: see src/lib/mats.ts. */
-  --color-mat: #0f5c47;
   /* Reserved for the one thing to do next. */
   --color-go: #ffc800;
   --color-go-dark: #eab400;
@@ -20,9 +18,10 @@
   --color-stop-pale: #fbe9e7;
 
   --font-*: initial;
-  --font-sign: var(--face-sign), "Arial Narrow", Arial, sans-serif;
+  --font-main: var(--face-main), "Trebuchet MS", Arial, sans-serif;
   --font-text: var(--face-text), Georgia, serif;
-  --font-drawing: var(--face-drawing), var(--face-sign), sans-serif;
+  --font-drawing: var(--face-drawing), var(--face-main), sans-serif;
+  --font-marker: var(--face-marker), var(--face-main), cursive;
 
   --text-*: initial;
   --text-xs: 0.8125rem;
@@ -45,7 +44,7 @@
   --radius-*: initial;
   --radius-picture: 4px;
   --radius-control: 6px;
-  --radius-sign: 14px;
+  --radius-mat: 12px;
   --radius-full: 999px;
 
   --shadow-*: initial;
@@ -59,10 +58,16 @@
   --ease-*: initial;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
+/* The cutting mat things are laid out on, and the pale ink its lines are printed in. People pick their own (src/lib/mats.ts), so both are read where they are used. */
+@theme inline {
+  --color-mat: var(--mat);
+  --color-print: rgb(var(--print));
+}
 
 @layer base {
+  :root { --mat: #0f5c47; --print: 223 233 168; }
   html {
-    font-family: var(--font-sign);
+    font-family: var(--font-main);
     font-size: 100%;
     color: var(--color-ink);
     background: var(--color-paper);
@@ -86,6 +91,7 @@
   button:disabled, [aria-disabled="true"] { cursor: not-allowed; }
   :focus-visible { outline: 3px solid var(--color-ink); outline-offset: 3px; border-radius: 3px; }
   .on-dark :focus-visible { outline-color: var(--color-go); }
+  .on-dark .bg-paper :focus-visible, .on-dark .bg-paper:focus-visible { outline-color: var(--color-ink); }
   ::selection { background: var(--color-go); color: var(--color-ink); }
   table { border-collapse: collapse; }
   th { text-align: left; font-weight: 700; }
@@ -115,49 +121,69 @@
 @utility figures {
   font-feature-settings: "tnum";
 }
-/* The enamel road sign: a white plate with a black line set in from its edge. */
-@utility sign {
-  background: var(--color-paper);
-  border: 5px solid var(--color-paper);
-  border-radius: var(--radius-sign);
-  box-shadow: inset 0 0 0 3px var(--color-ink);
-}
-/* On a white page the plate's own white edge is invisible, so the line is pulled out to meet the column. */
-@utility sign-flush {
-  margin-inline: -5px;
+/*
+ * A cutting mat, like the one on most hobbyists' desks. Lines are one centimetre apart, heavier every five. `--cm` is the scale:
+ * whatever lies on a mat is sized with it, so its real size can be read off the lines. `--mat` and `--print` set the colours.
+ */
+@utility mat-lines {
+  --line: rgb(var(--print) / 0.16);
+  --line-5: rgb(var(--print) / 0.36);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--cm) * 5 - 1px), var(--line-5) calc(var(--cm) * 5 - 1px) calc(var(--cm) * 5)),
+    repeating-linear-gradient(transparent 0 calc(var(--cm) * 5 - 1px), var(--line-5) calc(var(--cm) * 5 - 1px) calc(var(--cm) * 5)),
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--cm) - 1px), var(--line) calc(var(--cm) - 1px) var(--cm)),
+    repeating-linear-gradient(transparent 0 calc(var(--cm) - 1px), var(--line) calc(var(--cm) - 1px) var(--cm));
 }
 /*
- * A cutting mat, like the one on most hobbyists' desks. Lines are one centimetre apart, heavier every five, numbered along
- * the top and the left. `--cm` is the scale: anything laid on the mat is sized with it, so sizes can be read off the grid.
+ * A mat as wide as the window. Its lines hang from the page's left edge, so text and parts line up with them on every screen.
+ * Goes on a section with a `wrap` inside, which holds a `mat-grid`.
  */
-@utility mat {
-  --cm: 1.5rem;
-  --edge: calc(var(--cm) * 0.7);
-  --line: rgb(223 233 168 / 0.17);
-  --line-5: rgb(223 233 168 / 0.42);
-  position: relative;
-  isolation: isolate;
-  color: var(--color-paper);
-  background-color: var(--mat, var(--color-mat));
-  &::before {
-    content: ""; position: absolute; z-index: -1; inset: var(--edge) 0 0 var(--edge);
-    border: 1px solid var(--line-5); border-width: 1px 0 0 1px;
-    background:
-      repeating-linear-gradient(90deg, transparent 0 calc(var(--cm) * 5 - 1px), var(--line-5) calc(var(--cm) * 5 - 1px) calc(var(--cm) * 5)),
-      repeating-linear-gradient(transparent 0 calc(var(--cm) * 5 - 1px), var(--line-5) calc(var(--cm) * 5 - 1px) calc(var(--cm) * 5)),
-      repeating-linear-gradient(90deg, transparent 0 calc(var(--cm) - 1px), var(--line) calc(var(--cm) - 1px) var(--cm)),
-      repeating-linear-gradient(transparent 0 calc(var(--cm) - 1px), var(--line) calc(var(--cm) - 1px) var(--cm));
-  }
+@utility mat-band {
+  --cm: 1.25rem;
+  position: relative; isolation: isolate; overflow: clip; color: var(--color-paper); background-color: var(--mat);
+  @media (width >= 52rem) { --cm: 1.375rem; }
+  @media (width >= 66rem) { --cm: 1.5rem; }
+  @media (width >= 106rem) { --cm: 1.75rem; }
+  > .wrap { position: relative; }
+}
+@utility mat-grid {
+  /* Sixty centimetres past the text each way covers any window, and keeps the heavy lines on fives. */
+  position: absolute; z-index: -1; inset: calc(var(--cm) * 0.8) calc(var(--cm) * -60) 0 calc(clamp(1rem, 4vw, 3rem) - var(--cm) * 60);
+  border-top: 1px solid rgb(var(--print) / 0.42);
   &::after {
-    content: ""; position: absolute; z-index: -1; inset: 0; opacity: 0.75;
-    background:
-      url("/img/mat-across.svg") var(--edge) 0 / calc(var(--cm) * 120) var(--edge) no-repeat,
-      url("/img/mat-down.svg") 0 var(--edge) / var(--edge) calc(var(--cm) * 120) no-repeat;
+    content: ""; position: absolute; left: calc(var(--cm) * 59); right: 0; bottom: 100%; height: calc(var(--cm) * 0.8); background: rgb(var(--print) / 0.8);
+    mask: url("/img/mat-ruler.svg") 0 0 / calc(var(--cm) * 121) 100% no-repeat;
   }
 }
-/* Something lying on the mat. The light comes from the top left, as it does in the pictures of real parts. */
+/* A mat as an object: rounded corners, and numbers along the top and the left. */
+@utility mat {
+  --cm: 1.25rem;
+  --edge: calc(var(--cm) * 0.75);
+  position: relative; isolation: isolate; overflow: clip; border-radius: var(--radius-mat); color: var(--color-paper); background-color: var(--mat);
+  &::before { content: ""; position: absolute; z-index: -1; inset: var(--edge) 0 0 var(--edge); border: solid rgb(var(--print) / 0.42); border-width: 1px 0 0 1px; @apply mat-lines; }
+  &::after {
+    content: ""; position: absolute; z-index: -1; inset: 0; background: rgb(var(--print) / 0.8);
+    mask: url("/img/mat-across.svg") var(--edge) 0 / calc(var(--cm) * 120) var(--edge) no-repeat, url("/img/mat-down.svg") 0 var(--edge) / var(--edge) calc(var(--cm) * 120) no-repeat;
+  }
+}
+/* Something lying on a mat. The light comes from the top left, as it does in the pictures of the parts. */
 @utility lying {
   box-shadow: 1px 2px 3px rgb(0 0 0 / 0.3), 5px 7px 12px rgb(0 0 0 / 0.22);
+}
+/* The panel that holds the next step: a sheet of paper with the edge of the mat showing all round it. */
+@utility sheet {
+  --cm: 1.25rem;
+  --tick: rgb(var(--print) / 0.5);
+  color: var(--color-ink); border: 10px solid transparent; border-radius: 10px;
+  background:
+    linear-gradient(var(--color-paper), var(--color-paper)) padding-box,
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--cm) - 1px), var(--tick) calc(var(--cm) - 1px) var(--cm)) border-box,
+    repeating-linear-gradient(transparent 0 calc(var(--cm) - 1px), var(--tick) calc(var(--cm) - 1px) var(--cm)) border-box,
+    linear-gradient(var(--mat), var(--mat)) border-box;
+}
+/* Pulls the mat's edge out past the column, so the paper lines up with the text above and below it. */
+@utility sheet-flush {
+  margin-inline: -10px;
 }
 @utility link {
   text-decoration-line: underline;
@@ -177,7 +203,7 @@
   .btn:active:not(:disabled) { transform: translateY(1px); }
   .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; }
   .btn-sm { min-height: 2.75rem; padding-inline: 1.0625rem; font-size: 0.9375rem; }
-  /* One per screen. The keyline makes it read as a sign, not a web button. */
+  /* One per screen. The line inside its edge sets it apart from every other button. */
   .btn-go { background: var(--color-go); color: var(--color-ink); border: 3px solid var(--color-go); box-shadow: inset 0 0 0 2px var(--color-ink); }
   .btn-go:hover:not(:disabled) { background: var(--color-go-dark); border-color: var(--color-go-dark); }
   .btn-plain { background: var(--color-paper); color: var(--color-ink); border: 2px solid var(--color-ink); }
@@ -194,7 +220,7 @@
   .input::placeholder { color: #6b7075; opacity: 1; }
   .input:focus-visible { outline: 3px solid var(--color-go); outline-offset: 0; border-color: var(--color-ink); border-radius: var(--radius-control); }
   .input[aria-invalid="true"] { border: 2px solid var(--color-stop); }
-  .input:disabled { background: var(--color-road); }
+  .input:disabled { background: var(--color-desk); }
   textarea.input { min-height: 7.5rem; resize: vertical; }
   select.input {
     appearance: none; padding-right: 2.75rem; background-repeat: no-repeat; background-position: right 1rem center;
@@ -224,4 +250,4 @@
 @keyframes feed { from { background-position: 0 0; } to { background-position: 28px 0; } }
 .working { height: 8px; border-radius: 2px; background: repeating-linear-gradient(115deg, var(--color-ink) 0 7px, var(--color-go) 7px 14px); background-size: 28px 100%; animation: feed 900ms linear infinite; }
 @keyframes breathe { 50% { opacity: 0.55; } }
-.hold { background: var(--color-road); border-radius: var(--radius-picture); animation: breathe 1.6s ease-in-out infinite; }
+.hold { background: var(--color-desk); border-radius: var(--radius-picture); animation: breathe 1.6s ease-in-out infinite; }

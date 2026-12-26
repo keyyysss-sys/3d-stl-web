@@ -9,8 +9,9 @@ import { cx } from "@/lib/cx";
 import { count, moneyShort } from "@/lib/format";
 import { DemoTag, Rating, Studies } from "@/ui/bits";
 import { Form, FormMessage, Submit, TextArea, TextField } from "@/ui/form";
+import { Into, NameStrip } from "@/ui/name-tag";
 
-export type Option = { id: string; slug: string; name: string; headline: string; place: string; free: string; from: number; isDemo: boolean; ratingSum: number; ratingCount: number; fits: boolean; pictures: string[]; student: { course: string; school: string } | null };
+export type Option = { id: string; slug: string; name: string; headline: string; place: string; free: string; from: number; isDemo: boolean; ratingSum: number; ratingCount: number; fits: boolean; pictures: string[]; student: { course: string; school: string } | null; into: string[]; mat: string };
 
 /** Tick the people you want to hear from. Those who do this kind of work come first, and students first among them. */
 export function ChooseDesigners({ code, options, room, nobody }: { code: string; options: Option[]; room: number; /** The kind of work, when no designer lists it. */ nobody: string | null }) {
@@ -25,12 +26,13 @@ export function ChooseDesigners({ code, options, room, nobody }: { code: string;
         {shown.map((o) => {
           const on = picked.includes(o.id);
           return (
-            <li key={o.id} className={cx("border-b border-line", on && "bg-road")}>
+            <li key={o.id} className={cx("border-b border-line", on && "bg-desk")}>
               <div className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-3 py-4 pr-3 pl-1 sm:grid-cols-[auto_minmax(0,1fr)_16rem]">
                 <input id={`d-${o.id}`} type="checkbox" name="designerIds" value={o.id} className="tick mt-1" checked={on} disabled={!on && full} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, o.id] : p.filter((x) => x !== o.id)))} />
                 <div className="min-w-0">
-                  <label htmlFor={`d-${o.id}`} className="text-lg font-extrabold tracking-tight">{o.name}</label> {o.isDemo && <span className="align-middle"><DemoTag /></span>}
-                  <p className="font-text text-lg leading-snug">{o.headline}</p>
+                  <label htmlFor={`d-${o.id}`} className="cursor-pointer"><NameStrip name={o.name} mat={o.mat} /></label>
+                  <p className="mt-1.5 text-sm"><Into ids={o.into} /> {o.isDemo && <DemoTag />}</p>
+                  <p className="mt-1 font-text text-lg leading-snug">{o.headline}</p>
                   {o.student && <p className="mt-1 text-sm"><Studies s={o.student} /></p>}
                   <p className="mt-1 text-sm text-ash">{o.place}. {o.free}. Projects from {moneyShort(o.from)}. <Rating sum={o.ratingSum} count={o.ratingCount} />. <Link href={`/designers/${o.slug}`} target="_blank" className="link">See their work<span className="sr-only"> (opens in a new tab)</span></Link></p>
                 </div>
@@ -100,7 +102,7 @@ export function CloseBrief({ code, told }: { code: string; told: number }) {
   const [sure, setSure] = useState(false);
   if (!sure) return <button type="button" className="btn-quiet text-sm" onClick={() => setSure(true)}>I no longer need this</button>;
   return (
-    <Form action={closeBrief} quiet className="border-l-[6px] border-ink bg-road p-4 text-sm">
+    <Form action={closeBrief} quiet className="border-l-[6px] border-ink bg-desk p-4 text-sm">
       <input type="hidden" name="code" value={code} />
       <p>Close this brief?{told > 0 && ` We will tell the ${told === 1 ? "designer" : `${told} designers`} you asked, so they can stop working on a price.`}</p>
       <div className="mt-3 flex flex-wrap gap-3"><Submit look="stop" small busy="Closing">Yes, close it</Submit><button type="button" className="btn btn-sm btn-plain" onClick={() => setSure(false)}>Keep it open</button></div>

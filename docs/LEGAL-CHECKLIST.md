@@ -113,5 +113,5 @@ The [privacy page](../src/app/privacy/page.tsx) describes what the code does, in
 | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | AGPL 3.0 | Runs unmodified as a separate program. We link to it in the footer, and do not copy its files into this repository. The container image does contain it. **Ask what that means if you give the image to somebody else** |
 | [GeoNames](https://www.geonames.org), for suburbs | CC BY 4.0 | Credited in the footer |
 | [date-holidays](https://github.com/commenthol/date-holidays), for public holidays | Code ISC, data CC BY-SA 4.0 | Credited in the footer |
-| Overpass, Source Serif 4 and the drawing font | Open Font License | Licence texts are in `src/app/fonts` |
+| National Park, Shantell Sans, Source Serif 4 and the drawing font | Open Font License | Licence texts are in `src/app/fonts` |
 | Code libraries | Mostly MIT and Apache 2.0. `package-lock.json` states each one | Two parts of the image library sharp and the STEP reader `occt-import-js` are LGPL, used unmodified |

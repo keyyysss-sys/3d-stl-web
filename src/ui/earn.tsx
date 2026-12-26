@@ -41,7 +41,7 @@ export function Earn({ jobs, feeBps }: { jobs: Worked[]; feeBps: number }) {
         </div>
         <p className="mt-3 text-sm text-ash">These are starting figures to play with, not a suggestion. You set your own.</p>
       </div>
-      <div aria-live="polite" className="sign sign-flush figures self-start p-6">
+      <div aria-live="polite" className="sheet sheet-flush figures self-start p-6">
         <p className="text-sm">{duration(p.printSeconds)} and {grams(p.grams)} for the {run.model}, from the slicer</p>
         <dl className="mt-3 text-sm">
           {([["Printing time", p.machineCents], ["Plastic", p.materialCents], ["Set-up", p.setupCents]] as const).map(([k, v]) => <div key={k} className="flex justify-between gap-6 border-b border-line py-2"><dt>{k}</dt><dd>{money(v)}</dd></div>)}

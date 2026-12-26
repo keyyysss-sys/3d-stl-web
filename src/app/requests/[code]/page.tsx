@@ -5,6 +5,7 @@ import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { count, date, dayLong, money, moneyShort, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { getViewer } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
@@ -16,6 +17,7 @@ import { DemoTag, Notice, Prose, Rating, Specs, Status, Working } from "@/ui/bit
 import { FileList } from "@/ui/file-list";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { LinkNeeded } from "@/ui/link-needed";
+import { Into, NameStrip, NameTag } from "@/ui/name-tag";
 import { RefundLines } from "@/ui/refund-lines";
 import { one } from "@/ui/searched";
 import { Steps } from "@/ui/steps";
@@ -52,7 +54,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
   const nobody = !p && !closed && v.asked.length > 0 && !are("quoted", "looking").length;
   const choosing = !p && !closed && v.room > 0 && (!v.asked.length || nobody || !!one(q.choose));
   const options: Option[] = choosing ? (await designers({ limit: 200 })).filter((d) => !v.asked.some((a) => a.id === d.id) && d.userId !== viewer.userId).map((d) => ({
-    id: d.id, slug: d.slug, name: d.displayName, headline: d.headline, place: `${d.suburb}, ${d.state}`, free: AVAILABLE[d.availability], from: d.minimumProjectCents, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, student: d.student,
+    id: d.id, slug: d.slug, name: d.displayName, headline: d.headline, place: `${d.suburb}, ${d.state}`, free: AVAILABLE[d.availability], from: d.minimumProjectCents, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, student: d.student, into: d.into, mat: d.mat,
     fits: d.specs.some((s) => s.id === r.specialisationId), pictures: d.portfolio.filter((w) => w.imagePath || w.imageFileId).slice(0, 3).map((w) => w.imagePath ?? `/api/files/${w.imageFileId}`),
   })) : [];
   return (
@@ -68,20 +70,20 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="min-w-0">
           {closed ? (
-            <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">You closed this brief</h2><p className="mt-3 max-w-prose">Nobody is working on it and you owe nothing. If you need it after all, your words and photos are still here.</p><div className="mt-6"><AskSomeoneElse code={r.code} label="Ask again" /></div></section>
-          ) : p && hired ? <Project v={v} name={hired.name} /> : (
+            <section className="sheet sheet-flush p-6 sm:p-8"><h2 className="text-2xl">You closed this brief</h2><p className="mt-3 max-w-prose">Nobody is working on it and you owe nothing. If you need it after all, your words and photos are still here.</p><div className="mt-6"><AskSomeoneElse code={r.code} label="Ask again" /></div></section>
+          ) : p && hired ? <Project v={v} name={hired.name} mat={hired.mat} /> : (
             <>
               {quotes.length > 0 && <Compare code={r.code} quotes={quotes} email={r.email} />}
               {nobody ? (
-                <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">{waiting.length ? "No answer yet" : v.asked.length === 1 ? "They cannot take this one" : "Nobody can take this yet"}</h2><p className="mt-3 max-w-prose">{whatBecame(v.asked)} Choose somebody else below. Your words and photos go with it, so there is nothing to write again.{waiting.length > 0 && ` If ${waiting.length === 1 ? `${waiting[0].name} still answers` : "one of them still answers"}, you will see it here.`}</p></section>
+                <section className="sheet sheet-flush p-6 sm:p-8"><h2 className="text-2xl">{waiting.length ? "No answer yet" : v.asked.length === 1 ? "They cannot take this one" : "Nobody can take this yet"}</h2><p className="mt-3 max-w-prose">{whatBecame(v.asked)} Choose somebody else below. Your words and photos go with it, so there is nothing to write again.{waiting.length > 0 && ` If ${waiting.length === 1 ? `${waiting[0].name} still answers` : "one of them still answers"}, you will see it here.`}</p></section>
               ) : v.asked.length > 0 && !quotes.length && (
-                <section className="sign sign-flush p-6 sm:p-8"><h2 className="text-2xl">Waiting for quotes</h2><p className="mt-3 max-w-prose">{count(are("looking").length, "designer has", "designers have")} your brief. Their prices appear on this page{mails && `, and we will email ${mails}`}. Most people answer faster if you reply to their questions below.</p>{back}</section>
+                <section className="sheet sheet-flush p-6 sm:p-8"><h2 className="text-2xl">Waiting for quotes</h2><p className="mt-3 max-w-prose">{count(are("looking").length, "designer has", "designers have")} your brief. Their prices appear on this page{mails && `, and we will email ${mails}`}. Most people answer faster if you reply to their questions below.</p>{back}</section>
               )}
               {(waiting.length > 0 || out.length > 0) && (
                 <section className="mt-9" aria-labelledby="asked">
                   <h2 id="asked" className="text-lg">{quotes.length ? "Others you asked" : "Who you asked"}</h2>
                   <ul className="mt-2 border-t border-line">
-                    {[...waiting, ...out].map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line py-3"><span>{a.standing === "away" ? <b>{a.name}</b> : <Link className="link font-bold" href={`/designers/${a.slug}`}>{a.name}</Link>} {a.isDemo && <DemoTag />}</span><span className="flex items-center gap-5 text-sm">{a.standing === "passed" ? <span className="text-ash">Cannot take this one</span> : a.standing === "away" ? <span className="text-ash">No longer takes work here</span> : <><Status>{a.standing === "quiet" ? "No answer yet" : "Has your brief"}</Status><Link className="link" href={`/requests/${r.code}?chat=${a.slug}#messages`}>Message{a.thread?.unread && " (new)"}</Link></>}</span></li>)}
+                    {[...waiting, ...out].map((a) => <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-line py-3"><span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><NameStrip name={a.name} mat={a.mat} href={a.standing === "away" ? undefined : `/designers/${a.slug}`} className="text-lg" />{" "}{a.isDemo && <DemoTag />}</span><span className="flex items-center gap-5 text-sm">{a.standing === "passed" ? <span className="text-ash">Cannot take this one</span> : a.standing === "away" ? <span className="text-ash">No longer takes work here</span> : <><Status>{a.standing === "quiet" ? "No answer yet" : "Has your brief"}</Status><Link className="link" href={`/requests/${r.code}?chat=${a.slug}#messages`}>Message{a.thread?.unread && " (new)"}</Link></>}</span></li>)}
                   </ul>
                 </section>
               )}
@@ -106,6 +108,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
           )}
         </div>
         <aside className="lg:border-l lg:border-line lg:pl-10">
+          {p && hired && <div className="mat mb-9 p-4 pt-7 pl-7" style={matStyle(hired.mat)}><NameTag tag={{ does: `Designs in ${hired.suburb}`, ...hired }} href={hired.standing === "away" ? undefined : `/designers/${hired.slug}`} /></div>}
           <h2 className="text-lg">Your brief</h2>
           <Prose className="mt-3 text-base" text={r.description} />
           <FileList className="mt-5" files={v.files} />
@@ -134,7 +137,7 @@ function Compare({ code, quotes, email }: { code: string; quotes: RequestView["a
           return (
             <li key={a.id} className={cx("row-span-6 grid grid-rows-subgrid content-start gap-y-3 border-t-[3px] border-ink pt-4", quotes.length === 1 && "max-w-xl")}>
               <div aria-hidden className="grid grid-cols-3 gap-1.5">{a.pictures.map((s) => <span key={s} className="relative aspect-square overflow-hidden rounded-picture bg-bed"><Image src={s} alt="" fill sizes="8rem" className="object-cover" /></span>)}</div>
-              <div><h3 className="text-xl"><Link className="hover:underline" href={`/designers/${a.slug}`}>{a.name}</Link> {a.isDemo && <span className="align-middle"><DemoTag /></span>}</h3><p className="text-sm text-ash"><Rating sum={a.ratingSum} count={a.ratingCount} /></p></div>
+              <div><h3><NameStrip name={a.name} mat={a.mat} href={`/designers/${a.slug}`} /></h3><p className="mt-1.5 text-sm"><Into ids={a.into} /> {a.isDemo && <DemoTag />}</p><p className="text-sm text-ash"><Rating sum={a.ratingSum} count={a.ratingCount} /></p></div>
               <p className="figures text-3xl font-extrabold">{moneyShort(o.priceCents)}{quotes.length > 1 && o.priceCents === low && <span className="ml-2 align-middle text-sm font-bold tracking-normal">Lowest</span>}</p>
               <Specs rows={[["Ready in", <span key="d">{count(o.deliveryDays, "day")}{quotes.length > 1 && o.deliveryDays === fast && <b> Soonest</b>}</span>], ["Rounds of changes", o.revisions ? String(o.revisions) : "None included"]]} />
               <Prose className="text-base" text={o.scope} />
@@ -147,13 +150,13 @@ function Compare({ code, quotes, email }: { code: string; quotes: RequestView["a
   );
 }
 
-function Project({ v, name }: { v: RequestView; name: string }) {
+function Project({ v, name, mat }: { v: RequestView; name: string; mat: string }) {
   const p = v.project!, [latest, ...older] = v.deliveries, files = latest?.files.filter((f) => f.printable) ?? [];
   const approved = v.deliveries.flatMap((d) => d.files).find((f) => f.id === p.approvedFileId);
   const done = !!p.approvedAt, owed = p.refunds.find((x) => x.status === "failed");
   return (
     <>
-      <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now">
+      <section className="sheet sheet-flush p-6 sm:p-8" style={matStyle(mat)} aria-labelledby="now">
         {p.stage === "cancelled" || ["cancelled", "refunded"].includes(p.order.status) ? (
           <>
             <h2 id="now" className="text-2xl">{p.order.status === "refunded" && !owed ? "Refunded" : "This project has ended"}</h2>
@@ -179,7 +182,7 @@ function Project({ v, name }: { v: RequestView; name: string }) {
           <div className="mt-5 grid gap-6">
             {latest.files.map((f) => (
               <div key={f.id}>
-                {f.reading ? <div className="grid aspect-[16/9] content-center rounded-picture bg-road px-10"><Working>Reading {f.filename}</Working></div> : f.meshId && f.size ? <Viewer className="aspect-[4/3] rounded-picture sm:aspect-[16/9]" meshId={f.meshId} size={f.size} label={`3D view of ${f.filename}. Drag or use the arrow keys to turn it.`} /> : null}
+                {f.reading ? <div className="grid aspect-[16/9] content-center rounded-picture bg-desk px-10"><Working>Reading {f.filename}</Working></div> : f.meshId && f.size ? <Viewer className="aspect-[4/3] rounded-picture sm:aspect-[16/9]" meshId={f.meshId} size={f.size} label={`3D view of ${f.filename}. Drag or use the arrow keys to turn it.`} /> : null}
                 <p className="mt-2 flex flex-wrap items-baseline justify-between gap-x-6 text-sm"><a className="link break-all" href={`/api/files/${f.id}`} download>{f.filename}</a>{f.size && <span className="figures text-ash">{f.size.map((n) => n.toFixed(1)).join(" × ")} mm</span>}</p>
                 {f.problem && <Notice tone="problem" className="mt-2">{f.problem}</Notice>}
               </div>

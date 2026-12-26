@@ -9,7 +9,10 @@ import { count, date, moneyShort } from "@/lib/format";
 import { getViewer } from "@/server/auth/viewer";
 import { designer } from "@/server/public";
 import { isSaved } from "@/server/saved";
-import { DemoTag, Notice, Prose, Rating, Specs, Studies } from "@/ui/bits";
+import { Notice, Prose, Rating, Specs, Studies } from "@/ui/bits";
+import { MatBand } from "@/ui/mat";
+import { IntoLinks, NameTag } from "@/ui/name-tag";
+import { designerTag } from "@/ui/people";
 import { ReportForm } from "@/ui/report-form";
 import { SaveButton } from "@/ui/save-button";
 import { AVAILABLE } from "@/ui/words";
@@ -22,7 +25,7 @@ export async function generateMetadata({ params }: PageProps<"/designers/[slug]"
 }
 
 export default function Page(p: PageProps<"/designers/[slug]">) {
-  return <Suspense fallback={<div className="wrap py-14"><div className="hold h-[70vh]" /></div>}><Profile {...p} /></Suspense>;
+  return <Suspense fallback={<div className="h-[34rem] bg-mat" />}><Profile {...p} /></Suspense>;
 }
 
 async function Profile({ params }: PageProps<"/designers/[slug]">) {
@@ -32,42 +35,47 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
   if (!d) notFound();
   const saved = await isSaved(await getViewer(), { kind: "designer", id: d.id });
   const seen = d.portfolio.filter((w) => w.imagePath || w.imageFileId), linked = d.portfolio.filter((w) => !w.imagePath && !w.imageFileId);
-  // With three or more, the second and third stack beside the first.
-  const beside = seen.length > 2, ask = `/brief?ask=${d.id}`;
+  const ask = `/brief?ask=${d.id}`, onMat = seen.slice(0, 3), rest = seen.slice(3), beside = onMat.length > 2;
   return (
-    <div className="wrap pb-24">
-      <header className="grid items-end gap-x-14 gap-y-6 pt-10 pb-9 md:pt-14 lg:grid-cols-[minmax(0,1fr)_24rem]">
-        <div>
-          <p className="text-lg"><Link href="/designers" className="link">All designers</Link></p>
-          <h1 className="mt-3 text-4xl break-words">{d.displayName}</h1>
-          <p className="mt-4 max-w-2xl font-text text-2xl leading-snug">{d.headline}</p>
-          {d.student && <p className="mt-4"><Studies s={d.student} /></p>}
+    <>
+      <MatBand mat={d.mat} className="pt-[calc(var(--cm)*0.8)] pb-[calc(var(--cm)*2)]">
+        <p className="pt-5 text-sm"><Link href="/designers" className="link bg-mat py-1">Everyone who designs</Link></p>
+        <div className="grid items-start gap-[calc(var(--cm)*1.5)] pt-4 lg:grid-cols-[calc(var(--cm)*18)_minmax(0,1fr)]">
+          <div>
+            <NameTag big as="h1" tag={designerTag(d)} />
+            <div className="lying mt-[var(--cm)] rounded-picture bg-paper p-6 text-ink">
+              <p className="font-text text-xl leading-snug">{d.headline}</p>
+              {d.student && <p className="mt-3 text-sm"><Studies s={d.student} /></p>}
+              <p className={cx("mb-5 text-sm text-ash", d.student ? "mt-0.5" : "mt-3")}>{AVAILABLE[d.availability]}. <Rating sum={d.ratingSum} count={d.ratingCount} /></p>
+              <Link href={ask} className="btn btn-go w-full">Ask {d.displayName} for a price</Link>
+              <SaveButton kind="designer" id={d.id} saved={saved} className="mt-1 text-sm" />
+            </div>
+          </div>
+          {onMat.length > 0 && (
+            <ul aria-label="Work" className={cx("grid gap-[var(--cm)]", beside ? "grid-cols-2 sm:grid-cols-3" : onMat.length === 2 ? "sm:grid-cols-2" : "")}>
+              {onMat.map((w, i) => (
+                <li key={w.id} className={cx("lying flex flex-col rounded-picture bg-paper p-2 text-ink", i === 0 && beside && "col-span-2 sm:row-span-2")}>
+                  <div className={cx("relative overflow-hidden rounded-[2px] bg-bed", i === 0 ? (beside ? "aspect-[5/4] sm:aspect-auto sm:flex-1" : "aspect-[5/4]") : "aspect-square")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt={w.title} fill priority={i === 0} sizes={i || !beside ? "(min-width: 66rem) 22vw, 50vw" : "(min-width: 66rem) 42vw, 100vw"} className="object-cover" /></div>
+                  <Caption w={w} />
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        <div>
-          <p className="mb-3">{AVAILABLE[d.availability]}. {d.suburb}, {d.state}. {d.isDemo && <DemoTag />}</p>
-          <Link href={ask} className="btn btn-go w-full">Ask {d.displayName} for a price</Link>
-          <SaveButton kind="designer" id={d.id} saved={saved} className="mt-1 text-sm" />
-        </div>
-      </header>
-      {d.isDemo && <Notice className="mb-6">This designer is made up, so you can try the site before real people join. Their portfolio pictures are renders of our own designs.</Notice>}
-      {seen.length > 0 && (
-        <section aria-label="Work">
-          <ul className="grid gap-x-4 gap-y-9 sm:grid-cols-2 md:gap-x-6 lg:grid-cols-6">
-            {seen.map((w, i) => (
-              <li key={w.id} className={cx(i === 0 ? "sm:col-span-2 lg:col-span-4" : "lg:col-span-2", i === 0 && beside && "lg:row-span-2 lg:flex lg:flex-col")}>
-                <div className={cx("relative overflow-hidden rounded-picture bg-bed", i > 0 ? "aspect-[4/3]" : beside ? "aspect-[3/2] lg:aspect-auto lg:flex-1" : "aspect-[3/2] lg:aspect-[16/11]")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt={w.title} fill priority={i === 0} sizes={i ? "(min-width: 66rem) 30vw, 50vw" : "(min-width: 66rem) 62vw, 100vw"} className="object-cover" /></div>
-                <h2 className="mt-3 text-base">{w.externalUrl ? <a className="hover:underline" href={w.externalUrl} rel="nofollow noreferrer ugc">{w.title}</a> : w.title}</h2>
-                {w.description && <p className="mt-0.5 max-w-prose text-sm text-ash">{w.description}</p>}
-              </li>
-            ))}
-          </ul>
+      </MatBand>
+      <div className="wrap pb-24">
+      {d.isDemo && <Notice className="mt-10 max-w-3xl">This designer is made up, so you can try the site before real people join. Their portfolio pictures are renders of our own designs.</Notice>}
+      {rest.length > 0 && (
+        <section aria-labelledby="more" className="pt-14">
+          <h2 id="more" className="text-2xl">More of their work</h2>
+          <ul className="mt-6 grid gap-x-6 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">{rest.map((w) => <li key={w.id}><div className="relative aspect-[4/3] overflow-hidden rounded-picture bg-bed"><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt={w.title} fill sizes="(min-width: 66rem) 30vw, 50vw" className="object-cover" /></div><Caption w={w} /></li>)}</ul>
         </section>
       )}
-      <div className="mt-16 grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="mt-14 grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="grid gap-12">
           {d.services.length > 0 && (
             <section aria-labelledby="services">
-              <h2 id="services" className="border-t-2 border-ink pt-5 text-xl">What they offer</h2>
+              <h2 id="services" className="border-t-2 border-ink pt-5 text-2xl">What they offer</h2>
               <ul>
                 {d.services.map((s) => (
                   <li key={s.id} className="grid grid-cols-[1fr_auto] gap-x-8 gap-y-1 border-b border-line py-5">
@@ -80,9 +88,9 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
               </ul>
             </section>
           )}
-          {d.bio && <section aria-labelledby="about"><h2 id="about" className="border-t-2 border-ink pt-5 text-xl">About</h2><Prose className="mt-4" text={d.bio} /></section>}
+          {d.bio && <section aria-labelledby="about"><h2 id="about" className="border-t-2 border-ink pt-5 text-2xl">About {d.displayName}</h2><Prose className="mt-4 text-xl" text={d.bio} />{d.into.length > 0 && <p className="mt-5">See what there is for <IntoLinks ids={d.into} />.</p>}</section>}
           <section aria-labelledby="reviews">
-            <h2 id="reviews" className="border-t-2 border-ink pt-5 text-xl">Reviews</h2>
+            <h2 id="reviews" className="border-t-2 border-ink pt-5 text-2xl">Reviews</h2>
             {d.reviews.length ? <ul className="mt-5 grid gap-7">{d.reviews.map((r) => <li key={r.id}><p><b className="figures">{r.rating} out of 5</b> <span className="text-sm text-ash">{r.author}, {date(r.at)}</span></p>{r.body && <p className="mt-1 font-text text-lg leading-snug">{r.body}</p>}<ReportForm kind="review" id={r.id} className="mt-1.5" /></li>)}</ul> : <p className="mt-3 max-w-prose text-ash">None yet. Only people who have hired them here can leave one.</p>}
           </section>
         </div>
@@ -92,7 +100,7 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
             ...(d.student ? [["School email", `Confirmed at ${d.student.domain}`] as [string, string]] : []),
             ["Uses", d.software.join(", ") || "Not listed"], ...(d.yearsExperience ? [["Experience", count(d.yearsExperience, "year")] as [string, string]] : []),
             ["Smallest project", moneyShort(d.minimumProjectCents)], ...(d.hourlyRateCents ? [["Hourly rate", moneyShort(d.hourlyRateCents)] as [string, string]] : []),
-            ...(d.finished ? [["Finished here", count(d.finished, "project")] as [string, string]] : []), ["Rating", <Rating key="r" sum={d.ratingSum} count={d.ratingCount} />],
+            ...(d.finished ? [["Finished here", `${count(d.finished, "project")} for ${count(d.helped, "person", "people")}`] as [string, string]] : []), ["Rating", <Rating key="r" sum={d.ratingSum} count={d.ratingCount} />],
           ]} />
           {(d.links.length > 0 || linked.length > 0) && (
             <div className="mt-7"><h2 className="text-base">Elsewhere</h2><ul className="mt-2 grid gap-1.5 text-sm">{d.links.map((l) => <li key={l.url}><a className="link break-words" href={l.url} rel="nofollow noreferrer ugc">{l.label}</a></li>)}{linked.map((w) => w.externalUrl && <li key={w.id}><a className="link" href={w.externalUrl} rel="nofollow noreferrer ugc">{w.title}</a></li>)}</ul><p className="mt-2 text-xs text-ash">Links they added themselves. We do not check other sites.</p></div>
@@ -100,5 +108,10 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
         </aside>
       </div>
     </div>
+    </>
   );
+}
+
+function Caption({ w }: { w: { title: string; description: string; externalUrl: string | null } }) {
+  return <div className="px-1 pt-2 pb-1"><h3 className="text-sm leading-snug">{w.externalUrl ? <a className="hover:underline" href={w.externalUrl} rel="nofollow noreferrer ugc">{w.title}</a> : w.title}</h3>{w.description && <p className="mt-0.5 text-xs text-ash">{w.description}</p>}</div>;
 }

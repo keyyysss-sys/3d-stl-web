@@ -23,7 +23,7 @@ export function HandBack({ code, customer, paid }: { code: string; customer: str
   const [open, setOpen] = useState(false);
   if (!open) return <button type="button" className="btn-quiet text-sm" onClick={() => setOpen(true)}>I cannot finish this</button>;
   return (
-    <Form action={handBack} className="border-l-[6px] border-ink bg-road p-4">
+    <Form action={handBack} className="border-l-[6px] border-ink bg-desk p-4">
       <input type="hidden" name="code" value={code} />
       <TextArea label="What happened?" name="reason" rows={3} maxLength={600} hint={`${customer} gets all ${paid} back and reads this. You are not paid.`} />
       <div className="mt-4 flex flex-wrap gap-4"><Submit look="stop" small busy="Handing it back">Hand it back</Submit><button type="button" className="btn-quiet text-sm" onClick={() => setOpen(false)}>Keep it</button></div>

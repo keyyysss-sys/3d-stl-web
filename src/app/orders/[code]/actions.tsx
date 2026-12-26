@@ -22,7 +22,7 @@ export function CancelButton({ code, total, stays, look = "quiet" }: { code: str
   const [sure, setSure] = useState(false);
   if (!sure) return <button type="button" className={look === "quiet" ? "btn-quiet text-sm" : `btn btn-${look}`} onClick={() => setSure(true)}>{look === "quiet" ? "Cancel this order" : `Get ${total} back`}</button>;
   return (
-    <Form action={cancel} quiet className="border-l-[6px] border-ink bg-road p-4 text-sm">
+    <Form action={cancel} quiet className="border-l-[6px] border-ink bg-desk p-4 text-sm">
       <Code code={code} />
       <p>Cancel and get {total} back? {stays && `${stays} `}This cannot be undone.</p>
       <div className="mt-3 flex flex-wrap gap-3"><Submit look="stop" small busy="Cancelling">Yes, cancel it</Submit><button type="button" className="btn btn-sm btn-plain" onClick={() => setSure(false)}>Keep it</button></div>
@@ -37,7 +37,7 @@ export function ProblemForm({ code, design }: { code: string; design?: boolean }
   const [open, setOpen] = useState(false);
   if (!open) return <button type="button" className="btn-quiet text-sm" onClick={() => setOpen(true)}>Report a problem</button>;
   return (
-    <Form action={reportOrder} className="w-full border-l-[6px] border-ink bg-road p-4">
+    <Form action={reportOrder} className="w-full border-l-[6px] border-ink bg-desk p-4">
       <Code code={code} />
       <SelectField label="What went wrong?" name="problem" placeholder="Choose one" options={(design ? DESIGN : PRINT).map((v) => ({ value: v, label: v }))} />
       <TextArea className="mt-4" label="Tell us more" name="detail" rows={4} maxLength={2000} hint="A person reads this. You can add photos in the messages." />

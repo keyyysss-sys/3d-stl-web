@@ -15,5 +15,5 @@ const SAY: Record<Refund["status"], (amount: string) => string> = {
 
 /** Where each refund is up to, in the customer's words. */
 export function RefundLines({ refunds }: { refunds: Refund[] }) {
-  return refunds.map((r) => <p key={r.id} className={cx("mt-3 border-l-[6px] px-4 py-2.5 text-sm", r.status === "failed" ? "border-stop bg-stop-pale" : "border-ink bg-road")}>{SAY[r.status](money(r.amountCents))}{r.note && ` ${r.note}`}</p>);
+  return refunds.map((r) => <p key={r.id} className={cx("mt-3 border-l-[6px] px-4 py-2.5 text-sm", r.status === "failed" ? "border-stop bg-stop-pale" : "border-ink bg-desk")}>{SAY[r.status](money(r.amountCents))}{r.note && ` ${r.note}`}</p>);
 }

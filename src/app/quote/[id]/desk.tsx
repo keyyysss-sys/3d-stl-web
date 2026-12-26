@@ -6,12 +6,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { askMakers, changeQuote, pay, takeHandQuote, tellMePrice, toggleBag, type Change } from "@/app/actions/shop";
 import { ALIKE, apart } from "@/lib/colour";
 import { cx } from "@/lib/cx";
+import { matStyle } from "@/lib/mats";
 import { count, dayLong, dayMonth, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
 import { POLICY } from "@/config";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
 import { pictureOf } from "@/ui/design-card";
 import { Form, FormMessage, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
+import { Into, NameStrip } from "@/ui/name-tag";
 import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
 import { WayBack } from "@/ui/way-back";
@@ -29,7 +31,7 @@ function Units({ part, unit, change }: { part: NonNullable<QuoteView["part"]>; u
   const now = READ_AS.find(([u]) => u === unit)!, tiny = part.issues.some((i) => i.code === "tiny");
   const ways = READ_AS.map(([u, label, per]) => ({ u, label, size: part.size.map((n) => (n / now[2]) * per) as [number, number, number] })).filter((w) => Math.max(...w.size) <= 3000);
   return (
-    <details className={cx("mt-3 text-sm", tiny && "border-l-[6px] border-ink bg-road py-3 pr-4 pl-4")} open={tiny || undefined}>
+    <details className={cx("mt-3 text-sm", tiny && "border-l-[6px] border-ink bg-desk py-3 pr-4 pl-4")} open={tiny || undefined}>
       <summary className="link w-fit cursor-pointer font-bold">{tiny ? `Is this really ${mm(Math.max(...part.size))} mm long?` : "Is the size wrong?"}</summary>
       <fieldset className="mt-2">
         <legend className="mb-3 max-w-prose">This kind of file does not say which unit it was drawn in. We read it as {now[1].toLowerCase()}. Pick the size that looks right.</legend>
@@ -183,7 +185,8 @@ function Quantity({ value, set }: { value: number; set: (n: number) => void }) {
   );
 }
 
-const where = (p: PrinterCard) => (p.distanceKm === null ? p.state : km(p.distanceKm));
+/** "Brunswick, 3 km away", or the state while we do not know where they are. */
+const where = (p: { suburb: string; state: string; distanceKm?: number | null }) => `${p.suburb}${p.distanceKm == null ? ` ${p.state}` : `, ${km(p.distanceKm).toLowerCase()} away`}`;
 
 function Printers({ view, change, busy }: { view: QuoteView; change: (c: Change) => void; busy: boolean }) {
   const [all, setAll] = useState(false);
@@ -193,14 +196,14 @@ function Printers({ view, change, busy }: { view: QuoteView; change: (c: Change)
   return (
     <Group title="Who prints it" lead={<>We chose the nearest maker who can do this job. Every price here includes delivery and comes from its own slicer run on that printer.{view.pinned && <> <button type="button" className="link" onClick={() => change({ printerId: null })}>Go back to the nearest</button></>}</>}>
       <ul className="border-t-[3px] border-ink">
-        {shown.map((p) => {
-          const on = p.printerId === view.printer?.printerId;
+        {shown.map((p, i) => {
+          const on = p.printerId === view.printer?.printerId, again = shown.slice(0, i).some((x) => x.makerSlug === p.makerSlug);
           return (
-            <li key={p.printerId} className={cx("grid grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1 border-b-[1.5px] border-ink py-4", on && "bg-road px-4")}>
+            <li key={p.printerId} className={cx("grid grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1 border-b-[1.5px] border-ink py-4", on && "bg-desk px-4")}>
               <div className="min-w-0">
-                <p className="flex flex-wrap items-baseline gap-x-3"><span className="text-xl font-extrabold tracking-tight">{p.suburb}</span><span className="figures font-bold">{where(p)}</span></p>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm"><Link href={`/printers/${p.makerSlug}`} className="link">{p.makerName}</Link>{p.isDemo && <DemoTag />}<span className="text-ash">{p.model}</span></p>
-                <p className="mt-0.5 text-sm text-ash"><Rating sum={p.ratingSum} count={p.ratingCount} />{p.offer?.arriveTo && `. ${view.delivery === "collect" ? "Ready" : "Arrives"} by ${dayLong(p.offer.arriveTo)}`}</p>
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1"><NameStrip name={p.makerName} mat={p.mat} href={`/printers/${p.makerSlug}`} />{" "}<b className="figures">{where(p)}</b></p>
+                <p className="mt-1.5 text-sm">{again ? "On another of their printers" : <Into ids={p.into} />} {p.isDemo && <DemoTag />}</p>
+                <p className="mt-0.5 text-sm text-ash">{p.model}. <Rating sum={p.ratingSum} count={p.ratingCount} />{p.offer?.arriveTo && `. ${view.delivery === "collect" ? "Ready" : "Arrives"} by ${dayLong(p.offer.arriveTo)}`}</p>
                 {p.limitations && <p className="mt-0.5 text-sm text-ash">{p.limitations}</p>}
               </div>
               <div className="text-right">
@@ -246,7 +249,7 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
     { label: view.delivery === "collect" ? "Collection" : "Delivery", cents: p.shippingCents, note: p.shippingLabel },
   ] : [];
   return (
-    <div className="sign sign-flush px-5 py-6 sm:px-6">
+    <div className="sheet sheet-flush px-5 py-6 sm:px-6" style={matStyle(view.printer?.mat)}>
       {view.over === "gone" ? (
         <div><h2 className="text-xl">No longer listed</h2><p className="mt-2 mb-5 text-sm text-ash">This design has been taken down, either by the person who made it or by us, so we cannot print it any more.</p><Link href="/designs" className="btn btn-go w-full">Explore other designs</Link></div>
       ) : view.over ? (
@@ -257,8 +260,8 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
         <div><h2 className="text-xl">{view.lost} cannot take this now</h2><p className="mt-2 mb-5 text-sm text-ash">They gave you this price, but they are not taking orders at the moment. {view.hand.length ? "You can choose somebody else." : "We can ask other makers. It costs nothing."}</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({ printerId: null })}>{view.hand.length ? (view.hand.length === 1 ? "See the other price" : "See the other prices") : "Ask other makers"}</button></div>
       ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, link, emails, place, busy, change, look }} /> : (
         <>
+          {view.basis === "manual" ? <Chosen {...{ view, busy, change }} /> : view.printer && <By p={view.printer} />}
           <Where {...{ view, wish, place, change }} />
-          {view.basis === "manual" && <Chosen {...{ view, busy, change }} />}
           {waiting && !p ? (
             <div className="mt-6"><Working>{view.status === "analysing" ? "Reading the file and measuring the part." : <>Slicing it for {view.printer ? <>a {view.printer.model} in {view.printer.suburb}</> : "the nearest printer"}. This usually takes under a minute.</>}</Working></div>
           ) : p && (
@@ -356,13 +359,17 @@ function Bagged({ view, changing, look }: { view: QuoteView; changing: boolean; 
   return <><button type="button" className="btn-quiet text-sm" disabled={busy || changing} onClick={async () => { setBusy(true); const r = await toggleBag(view.id, true); setSaid(r.error ?? ""); setBusy(false); look(); }}>{busy ? "Adding" : "Add to bag and keep looking"}</button>{said && <p role="alert" className="text-sm text-stop">{said}</p>}</>;
 }
 
+/** Whose hands it will be in, before anything about money. */
+const By = ({ p }: { p: PrinterCard }) => <div className="mb-5 border-b border-line pb-4"><p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-lg"><NameStrip name={p.makerName} mat={p.mat} href={`/printers/${p.makerSlug}`} />{" "}prints it</p><p className="mt-1 text-sm text-ash">In {where(p)}</p></div>;
+
 /** Who gave the price, for a part a person priced. */
 function Chosen({ view, busy, change }: { view: QuoteView; busy: boolean; change: (c: Change) => void }) {
   const h = view.hand.find((x) => x.chosen);
   if (!h) return null;
   return (
-    <div className="mt-4 text-sm">
-      <p><Link href={`/printers/${h.slug}`} className="link font-bold">{h.maker}</Link>{h.isDemo && <> <DemoTag /></>} in {h.suburb} {h.state} looked at your part and gave you this price.</p>
+    <div className="mb-5 border-b border-line pb-5 text-sm">
+      <p className="mb-2"><NameStrip name={h.maker} mat={h.mat} href={`/printers/${h.slug}`} /></p>
+      <p>In {h.suburb} {h.state}. They looked at your part and gave you this price. {h.isDemo && <DemoTag />}</p>
       {h.note && <p className="mt-1.5 font-text text-base">{h.note}</p>}
       {view.hand.length > 1 && <button type="button" className="link mt-1.5" disabled={busy} onClick={() => change({ printerId: null })}>See the other {view.hand.length === 2 ? "price" : "prices"}</button>}
     </div>
@@ -384,7 +391,7 @@ function ByHand({ view, link, emails, place, busy, change, look }: { view: Quote
       <ul className="mt-4 grid gap-5">
         {view.hand.map((h) => (
           <li key={h.id} className="border-t-2 border-ink pt-4">
-            <p className="flex items-baseline justify-between gap-4"><span><b>{h.maker}</b>{h.isDemo && <> <DemoTag /></>}<span className="block text-sm text-ash">{h.suburb} {h.state}</span></span><b className="figures text-lg">{money(h.itemsCents + h.shippingCents)}</b></p>
+            <p className="flex items-baseline justify-between gap-4"><span><NameStrip name={h.maker} mat={h.mat} />{" "}<span className="mt-1 block text-sm text-ash">{h.suburb} {h.state} {h.isDemo && <DemoTag />}</span></span><b className="figures text-lg">{money(h.itemsCents + h.shippingCents)}</b></p>
             <p className="figures mt-1 text-sm text-ash">{money(h.itemsCents)} plus {h.shippingCents ? `${money(h.shippingCents)} delivery` : "free collection"}. Ready in {count(h.productionDays, "working day")}. Good until {dayMonth(h.until)}.</p>
             {h.note && <p className="mt-2 font-text">{h.note}</p>}
             <Form action={takeHandQuote} onDone={look} className="mt-3"><input type="hidden" name="quoteId" value={view.id} /><input type="hidden" name="manualId" value={h.id} /><Submit className="w-full" look={view.hand.length > 1 ? "plain" : "go"} busy="Choosing">{`Choose ${h.maker}`}</Submit></Form>

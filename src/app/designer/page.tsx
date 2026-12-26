@@ -66,7 +66,7 @@ async function Work() {
 function Asked({ b, first }: { b: AskedBrief; first: boolean }) {
   return (
     <li className="grid items-center gap-x-8 gap-y-4 border-b border-ink py-5 sm:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)_auto]">
-      <Link href={`/designer/requests/${b.code}`} tabIndex={-1} aria-hidden className="block aspect-[4/3] overflow-hidden rounded-picture bg-road">
+      <Link href={`/designer/requests/${b.code}`} tabIndex={-1} aria-hidden className="block aspect-[4/3] overflow-hidden rounded-picture bg-desk">
         {b.image
           // eslint-disable-next-line @next/next/no-img-element -- private file, served with the reader's cookie
           ? <img src={b.image} alt="" className="size-full object-cover" />

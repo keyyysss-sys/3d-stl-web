@@ -118,7 +118,7 @@ const priceAsk = (p: UnusedPrice): Ask[] => (p.offers && p.status !== "priced" ?
 /** Set out like the distance signs on a highway: the name on the left, how far off it is on the right. */
 function OnTheWay({ prints }: { prints: PrintUnderWay[] }) {
   return (
-    <section aria-labelledby="coming" className="sign sign-flush px-5 pt-5 pb-3 sm:px-8 sm:pt-7 sm:pb-5">
+    <section aria-labelledby="coming" className="sheet sheet-flush px-5 pt-5 pb-3 sm:px-8 sm:pt-7 sm:pb-5">
       <h2 id="coming" className="text-2xl">On the way</h2>
       <ul className="mt-4 border-t-[3px] border-ink">
         {prints.map((o) => {

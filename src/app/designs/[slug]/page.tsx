@@ -10,7 +10,9 @@ import { design, designs } from "@/server/public";
 import { isSaved } from "@/server/saved";
 import { Prose, Specs } from "@/ui/bits";
 import { deliveryNote, DesignCard, fitOf, pictureOf } from "@/ui/design-card";
+import { IntoLinks } from "@/ui/name-tag";
 import { PrintButton } from "@/ui/print-button";
+import { RealSize } from "@/ui/real-size";
 import { ReportForm } from "@/ui/report-form";
 import { SaveButton } from "@/ui/save-button";
 import { Track } from "@/ui/track";
@@ -25,7 +27,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default function Page({ params }: Props) {
-  return <Suspense fallback={<div className="h-[70vh] animate-none bg-road" />}><Listing params={params} /></Suspense>;
+  return <Suspense fallback={<div className="h-[70vh] animate-none bg-desk" />}><Listing params={params} /></Suspense>;
 }
 
 async function Listing({ params }: { params: Props["params"] }) {
@@ -45,7 +47,7 @@ async function Listing({ params }: { params: Props["params"] }) {
             <h1 className="mt-3 text-3xl">{d.title}</h1>
             <p className="mt-3 max-w-lg text-lg leading-snug">{d.summary}</p>
             <p className="mt-3 text-sm">By {d.creatorUrl ? <a href={d.creatorUrl} className="link">{d.creatorName}</a> : d.creatorName}</p>
-            <div className="sign mt-7 max-w-md p-7">
+            <div className="sheet sheet-flush mt-7 max-w-md p-6 sm:p-7">
               {printable ? (
                 <>
                   {d.from ? <p className="figures flex items-baseline justify-between gap-4"><span>From</span><span className="text-3xl font-extrabold tracking-tight">{moneyShort(d.from.cents)}</span></p> : <p className="text-lg font-bold">Priced on the next page</p>}
@@ -69,6 +71,8 @@ async function Listing({ params }: { params: Props["params"] }) {
         <div>
           <h2 className="mb-4 text-2xl">About this design</h2>
           <Prose text={d.description || d.summary} />
+          {d.into.length > 0 && <p className="mt-6">Good for people into <IntoLinks ids={d.into} />.</p>}
+          {d.part && <div className="mt-10 max-w-[38rem]"><h2 className="mb-4 text-2xl">How big is it?</h2><RealSize slug={d.slug} title={d.title} size={d.part.size} /></div>}
           <Suspense><ReportForm kind="design" id={d.id} className="mt-8" /></Suspense>
         </div>
         <div>

@@ -32,7 +32,7 @@ async function Reports({ searchParams }: PageProps<"/admin/reports">) {
               <h3 className="text-base">{r.order.code ? <>A maker would not print <Link href={`/admin/orders/${r.order.code}`} className="link">{r.order.title}</Link></> : r.design ? <>The design <Link href={`/designs/${r.design.slug}`} className="link">{r.design.title}</Link></> : <>A review of {r.review?.about}</>}</h3>
               <p className="text-ash">{r.reporter ?? "A visitor"}, {when(r.at)}</p>
               <p className="mt-2 max-w-prose">{r.reason}</p>
-              {r.review?.id && <blockquote className="mt-3 max-w-prose border-l-[6px] border-ink bg-road py-2 pl-3">{r.review.rating} out of 5 from {r.review.author}. {r.review.body || "No words."}</blockquote>}
+              {r.review?.id && <blockquote className="mt-3 max-w-prose border-l-[6px] border-ink bg-desk py-2 pl-3">{r.review.rating} out of 5 from {r.review.author}. {r.review.body || "No words."}</blockquote>}
               <Actions>
                 {r.order.id ? (
                   <>

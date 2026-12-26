@@ -126,7 +126,7 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
         </div>
 
         <aside className="grid grid-cols-[minmax(0,1fr)] content-start gap-10">
-          <section aria-labelledby="paid" className="sign sign-flush p-6">
+          <section aria-labelledby="paid" className="sheet sheet-flush p-6">
             <h2 id="paid" className="mb-3 text-lg">Money</h2>
             <Docket totalCents={o.totalCents} totalLabel="Customer pays" lines={print ? [{ label: "Printing", cents: o.price.itemsCents }, { label: o.price.shippingLabel || "Delivery", cents: o.price.shippingCents, zero: o.delivery === "ship" ? "Included" : undefined }] : [{ label: "Design work", cents: o.totalCents }]} />
             <Specs className="mt-4" rows={[

@@ -4,7 +4,8 @@ import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 import { BRAND } from "@/config";
 import { DraftNotice } from "@/ui/clauses";
-import { NoPrinting } from "./sign";
+import { MatBand } from "@/ui/mat";
+import { NameTag } from "@/ui/name-tag";
 
 export const metadata: Metadata = { title: "What we will not print", description: `Weapons, parts a life depends on, copied brands and hate symbols: what ${BRAND.name} makers will not print or design, and what happens if someone asks.` };
 
@@ -27,20 +28,20 @@ const CARE: [string, ReactNode][] = [
 export default function Page() {
   return (
     <>
-      <section className="wrap grid items-end gap-x-16 md:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="pt-12 pb-10 md:pt-16 md:pb-20">
-          <h1 className="text-4xl">What we will not print</h1>
-          <p className="prose mt-6 text-xl">Makers can turn down any job for any reason. These they must turn down, and designers must not draw them.</p>
+      <MatBand mat="black" aria-labelledby="never" className="grid items-center gap-x-[calc(var(--cm)*3)] gap-y-[calc(var(--cm)*2)] pt-[calc(var(--cm)*3)] pb-[calc(var(--cm)*3)] lg:grid-cols-[minmax(0,1fr)_calc(var(--cm)*16)]">
+        <div>
+          <h1 id="never" className="max-w-[12ch] text-4xl">What we will not print</h1>
+          <p className="mt-6 w-fit max-w-xl bg-mat text-xl leading-relaxed">Makers can turn down any job for any reason. These they must turn down, and designers must not draw them.</p>
         </div>
-        <NoPrinting className="mx-auto w-44 md:w-full" />
-      </section>
-      <section className="border-t-2 border-ink" aria-label="Not allowed">
+        <NameTag big tag={{ does: "What everybody here says to these", name: "No.", into: [], mat: "rust" }} className="max-w-md max-lg:hidden" />
+      </MatBand>
+      <section aria-label="Not allowed">
         <div className="wrap py-10 md:py-14">
           <Suspense><Draft /></Suspense>
           <ul>{NEVER.map(([title, why]) => <li key={title} className="grid gap-x-14 gap-y-2 border-b border-line py-6 md:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]"><h2 className="text-xl">{title}</h2><p className="prose">{why}</p></li>)}</ul>
         </div>
       </section>
-      <section className="bg-road py-14 md:py-20" aria-labelledby="care">
+      <section className="bg-desk py-14 md:py-20" aria-labelledby="care">
         <div className="wrap">
           <h2 id="care" className="text-3xl">Allowed, but think first</h2>
           <dl className="mt-8 grid gap-x-14 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">{CARE.map(([k, v]) => <div key={k}><dt className="text-lg font-extrabold tracking-tight">{k}</dt><dd className="mt-1.5 font-text text-[1.0625rem] leading-relaxed">{v}</dd></div>)}</dl>

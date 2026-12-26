@@ -73,7 +73,7 @@ function Design({ d, view, price }: { d: DesignRow; view: DesignViewName; price?
   return (
     <li className="grid grid-cols-[6.5rem_1fr] gap-x-5 gap-y-3 border-b border-line py-5 text-sm sm:grid-cols-[9rem_1fr]">
       {/* eslint-disable-next-line @next/next/no-img-element -- may be a private upload that has not been approved */}
-      {src ? <img src={src} alt={`${d.title}, as it will be shown`} loading="lazy" className="aspect-square w-full rounded-picture bg-bed object-contain" /> : <span className="grid aspect-square place-items-center rounded-picture bg-road p-2 text-center text-ash">No picture yet</span>}
+      {src ? <img src={src} alt={`${d.title}, as it will be shown`} loading="lazy" className="aspect-square w-full rounded-picture bg-bed object-contain" /> : <span className="grid aspect-square place-items-center rounded-picture bg-desk p-2 text-center text-ash">No picture yet</span>}
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><h2 className="text-base">{d.status === "published" ? <Link href={`/designs/${d.slug}`} className="link">{d.title}</Link> : d.title}</h2>{d.rank !== null && d.status === "published" && <Status tone="on">Homepage {d.rank}</Status>}{d.reports > 0 && <Status tone="problem">Reported</Status>}</div>
         <p className="mt-0.5 max-w-prose">{d.summary}</p>

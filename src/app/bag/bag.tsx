@@ -9,6 +9,7 @@ import type { QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, PageHead } from "@/ui/bits";
 import { pictureOf } from "@/ui/design-card";
 import { Form, FormMessage, RemindTick, Submit, TextField } from "@/ui/form";
+import { NameStrip } from "@/ui/name-tag";
 import { Tile } from "@/ui/look";
 import { SuburbField, suburbText } from "@/ui/suburb";
 import { plain } from "@/ui/words";
@@ -76,8 +77,8 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { p
             return (
               <section key={i.id} className="border-t-2 border-ink" aria-label={by ? `${ship ? "Posted" : "Collected"} from ${by.makerName}` : undefined}>
                 <ul>{prints.map(row)}</ul>
-                <div className="figures flex items-baseline justify-between gap-6 bg-road px-4 py-3 text-sm">
-                  <span>{by && <>{ship ? (prints.length > 1 ? "Posted together by" : "Posted by") : "Collect from"} <b>{by.makerName}</b>, {by.suburb}{by.isDemo && <> <DemoTag /></>}</>}{timing?.arriveFrom && timing.arriveTo && <span className="block text-ash">{ship ? "Arriving" : "Ready"} {ship ? dayRange(timing.arriveFrom, timing.arriveTo) : day(timing.arriveTo)}</span>}</span>
+                <div className="figures flex items-center justify-between gap-6 border-t border-line py-4 text-sm">
+                  <span>{by && <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">{ship ? (prints.length > 1 ? "Printed and posted together by" : "Printed and posted by") : "Printed by, and collected from,"} <NameStrip name={by.makerName} mat={by.mat} className="text-lg" /> in {by.suburb} {by.isDemo && <DemoTag />}</span>}{timing?.arriveFrom && timing.arriveTo && <span className="mt-1 block text-ash">{ship ? "Arriving" : "Ready"} {ship ? dayRange(timing.arriveFrom, timing.arriveTo) : day(timing.arriveTo)}</span>}</span>
                   <span className="text-right whitespace-nowrap"><b>{cents ? money(cents) : "Free"}</b><span className="block text-ash">{ship ? "delivery" : "collection"}</span></span>
                 </div>
               </section>
@@ -85,7 +86,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { p
           })}
           {stuck.length > 0 && <section className="border-t-2 border-ink"><ul>{stuck.map(row)}</ul></section>}
         </div>
-        <div className="sign sign-flush self-start px-5 py-6 sm:px-6 lg:sticky lg:top-5">
+        <div className="sheet sheet-flush self-start px-5 py-6 sm:px-6 lg:sticky lg:top-5">
           {error && <Notice tone="problem" className="mb-4">{error}</Notice>}
           {ready.length > 0 ? <Docket lines={[{ label: count(ready.length, "print"), cents: items, note: stuck.length && !waiting ? `${count(stuck.length, "print")} not included` : undefined }, { label: "Delivery", cents: post, note: ready.length > 1 && posted.length ? count(posted.length, "parcel") : undefined }]} totalCents={items + post} />
             : waiting ? <><h2 className="text-xl">Working out the price</h2><p className="mt-2 text-sm text-ash">This usually takes a few seconds.</p></>

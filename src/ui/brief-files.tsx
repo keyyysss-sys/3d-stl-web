@@ -14,7 +14,7 @@ export function BriefFiles({ files, closed }: { files: BriefFile[]; /** Why they
       {pics.length > 0 && (
         <ul className={cx("grid gap-3 sm:gap-4", pics.length > 1 && "grid-cols-2", pics.length > 2 && "[&>li:first-child]:col-span-2")}>
           {/* eslint-disable-next-line @next/next/no-img-element -- private file, served with the reader's cookie */}
-          {pics.map((f, i) => <li key={f.id}><a href={`/api/files/${f.id}`} className="block"><img src={`/api/files/${f.id}`} alt={f.filename} className={cx("w-full rounded-picture bg-road", pics.length === 1 || (i === 0 && pics.length > 2) ? "max-h-[30rem] object-contain" : "aspect-[4/3] object-cover")} /></a></li>)}
+          {pics.map((f, i) => <li key={f.id}><a href={`/api/files/${f.id}`} className="block"><img src={`/api/files/${f.id}`} alt={f.filename} className={cx("w-full rounded-picture bg-desk", pics.length === 1 || (i === 0 && pics.length > 2) ? "max-h-[30rem] object-contain" : "aspect-[4/3] object-cover")} /></a></li>)}
         </ul>
       )}
       {models.map((f) => <Viewer key={f.id} className="aspect-[4/3] rounded-picture sm:aspect-[16/9]" meshId={f.meshId!} size={f.size!} label={`3D view of ${f.filename}. Drag or use the arrow keys to turn it.`} />)}

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count, money } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { connections, funnel, takings, workload, type WorkKind } from "@/server/admin/queries";
 import { requireStaff } from "@/server/auth/viewer";
 import { Status } from "@/ui/bits";
@@ -42,23 +43,21 @@ async function Overview({ searchParams }: PageProps<"/admin">) {
   return (
     <>
       <h1 className="sr-only">To do</h1>
-      <section aria-labelledby="todo" className="on-dark mt-10 rounded-sign bg-ink p-2 text-paper">
-        <div className="rounded-[10px] px-4 pt-5 pb-3 shadow-[inset_0_0_0_2px_#fff] sm:px-7 sm:pt-7">
-          <h2 id="todo" className="border-b-2 border-paper pb-3 text-2xl">{waiting.length ? "Waiting for us" : "Nothing is waiting"}</h2>
+      <section aria-labelledby="todo" className="sheet sheet-flush mt-10 px-4 pt-5 pb-3 sm:px-7 sm:pt-7" style={matStyle("black")}>
+          <h2 id="todo" className="border-b-2 border-ink pb-3 text-2xl">{waiting.length ? "Waiting for us" : "Nothing is waiting"}</h2>
           {waiting.length ? (
             <ul>
               {waiting.map((w, i) => (
-                <li key={w.kind} className="border-b border-paper/30 last:border-0">
+                <li key={w.kind} className="border-b border-line last:border-0">
                   <Link href={WORK[w.kind].href} className="group grid grid-cols-[3.25rem_1fr] items-center gap-x-4 py-3 sm:grid-cols-[4.5rem_1fr_auto] sm:gap-x-6">
-                    <span className={cx("figures grid h-11 place-items-center rounded-control text-xl font-extrabold tracking-tight", i ? "border-2 border-paper/60" : "bg-go text-ink")}>{w.n}</span>
-                    <span><span className="text-lg leading-snug font-extrabold tracking-tight group-hover:underline sm:text-xl">{w.n === 1 ? WORK[w.kind].one : WORK[w.kind].many}</span><span className="block text-sm text-paper/75">{WORK[w.kind].why}</span></span>
-                    <span className="col-start-2 text-sm text-paper/75 sm:col-start-3 sm:text-right">{w.hours !== null && `Oldest: ${ago(w.hours)}`}</span>
+                    <span className={cx("figures grid h-11 place-items-center rounded-control text-xl font-extrabold tracking-tight", i ? "border-2 border-ink" : "bg-go text-ink")}>{w.n}</span>
+                    <span><span className="text-lg leading-snug font-extrabold tracking-tight group-hover:underline sm:text-xl">{w.n === 1 ? WORK[w.kind].one : WORK[w.kind].many}</span><span className="block text-sm text-ash">{WORK[w.kind].why}</span></span>
+                    <span className="col-start-2 text-sm text-ash sm:col-start-3 sm:text-right">{w.hours !== null && `Oldest: ${ago(w.hours)}`}</span>
                   </Link>
                 </li>
               ))}
             </ul>
           ) : <p className="py-5">Orders are moving, everyone new has been checked, and no money is held up.</p>}
-        </div>
       </section>
 
       <div className="mt-14 flex flex-wrap items-end justify-between gap-x-10 gap-y-2 border-b-2 border-ink pb-2">

@@ -4,20 +4,21 @@ import { useState } from "react";
 import { saveProfile } from "@/app/actions/making";
 import { Choices, Form, SelectField, Submit, TextArea, TextField, Tick } from "@/ui/form";
 import { SuburbField, type Suburb } from "@/ui/suburb";
+import { TagFields } from "@/ui/tag-fields";
 import { WEEK } from "@/ui/words";
 import { SpotField } from "./spot-field";
 
-export type Profile = { displayName: string; bio: string; addressLine1: string | null; precision: string | null; suburb: string; state: string; postcode: string; dailyPrintHours: number; maxOpenJobs: number; handlingDays: number; cutoffHour: number; workdays: number[]; offersShipping: boolean; offersCollection: boolean; collectionNotes: string; abn: string | null; gstRegistered: boolean };
+export type Profile = { displayName: string; into: string[]; mat: string; bio: string; addressLine1: string | null; precision: string | null; suburb: string; state: string; postcode: string; dailyPrintHours: number; maxOpenJobs: number; handlingDays: number; cutoffHour: number; workdays: number[]; offersShipping: boolean; offersCollection: boolean; collectionNotes: string; abn: string | null; gstRegistered: boolean };
 const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: h === 0 ? "Midnight" : h === 12 ? "Midday" : h < 12 ? `${h} am` : `${h - 12} pm` }));
 
-export function ProfileForm({ profile: p, setup, place }: { profile?: Profile; setup?: boolean; place?: Suburb | null }) {
+export function ProfileForm({ profile: p, setup, place, tag }: { profile?: Profile; setup?: boolean; place?: Suburb | null; /** What a newcomer wrote on the tag they tried. */ tag?: Pick<Profile, "displayName" | "into" | "mat"> }) {
   const [collect, setCollect] = useState(p?.offersCollection ?? false), [abn, setAbn] = useState(p?.abn ?? "");
   return (
     <Form action={saveProfile} className="grid gap-10">
       {setup && <input type="hidden" name="setup" value="1" />}
       <div className="grid gap-5">
-        <TextField label="Name customers will see" name="displayName" defaultValue={p?.displayName} maxLength={60} hint="A workshop name or your first name both work. It does not have to be a registered business." />
-        <TextArea label="A few words about you" name="bio" rows={4} defaultValue={p?.bio} maxLength={1200} hint="What you like printing, how you check your work, when people can reach you." />
+        <TagFields does="Prints" place={p?.suburb ?? place?.suburb} {...(p ? { name: p.displayName, into: p.into, mat: p.mat } : tag && { name: tag.displayName, into: tag.into, mat: tag.mat })} hint="Your first name is plenty. A workshop name is fine too, and it does not have to be a registered business." />
+        <TextArea label="A few words about you" name="bio" rows={4} defaultValue={p?.bio} maxLength={1200} hint="What got you into printing, what you like making, and when people can reach you." />
       </div>
       <fieldset className="grid gap-5 border-t-2 border-ink pt-5">
         <legend className="float-left w-full text-xl font-extrabold tracking-tight">Where are you?</legend>

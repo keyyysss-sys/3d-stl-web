@@ -9,7 +9,7 @@ import { WorkBar } from "@/ui/work-bar";
 export const metadata: Metadata = { title: { default: "Your account", template: "%s | Your account" }, robots: { index: false } };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <><Suspense fallback={<div className="h-36 border-b-2 border-ink bg-road" />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
+  return <><Suspense fallback={<div className="h-40 bg-mat" />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
 }
 
 async function Bar() {
@@ -24,7 +24,7 @@ async function Bar() {
   const h = await hats(userId);
   return (
     <WorkBar
-      label="Your account" name={user.name}
+      label="Your account" person name={user.name}
       action={
         <nav aria-label="Your other pages" className="flex flex-wrap items-center gap-x-6 text-sm">
           {h.maker && <Link href="/maker" className="link py-2 font-bold">Your workshop</Link>}

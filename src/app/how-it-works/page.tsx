@@ -8,29 +8,30 @@ import { env } from "@/server/env";
 import { designs, materials, printerFacts, printerSources } from "@/server/public";
 import { deliveryNote } from "@/ui/design-card";
 import { PrinterMatrix } from "@/ui/printer-matrix";
-import { StripMap } from "./strip-map";
+import { Turns, Ways } from "./turns";
 
 export const metadata: Metadata = { title: "How it works", description: "From an idea, a 3D file or a ready-made design to a finished part: who makes it, what it costs, and what happens if something goes wrong." };
 
 export default function Page() {
   return (
     <>
-      <section className="wrap pt-12 pb-12 md:pt-16 md:pb-16">
-        <h1 className="text-4xl">Join wherever you are up to</h1>
-        <p className="prose mt-6 text-xl">Some people arrive with a finished 3D file. Others have a snapped bracket and a photo of it. From there it is the same road, and you do not need to know anything about 3D printing.</p>
+      <section className="wrap pt-12 pb-16 md:pt-16 md:pb-24">
+        <h1 className="max-w-[14ch] text-4xl">You ask. Somebody near you makes it.</h1>
+        <p className="prose mt-6 text-xl">You might have a finished 3D file, or a snapped bracket and a photo of it. You do not need to know anything about 3D printing, because the person at the other end does.</p>
+        <Ways />
       </section>
-      <section className="bg-road pt-14 pb-16 md:pt-20 md:pb-24" aria-label="From idea to finished part"><div className="wrap"><Suspense fallback={<div className="hold h-[80rem]" />}><Road /></Suspense></div></section>
+      <Suspense fallback={<div className="h-[80rem] bg-mat" />}><Both /></Suspense>
       <section className="wrap py-16 md:py-24" aria-labelledby="cost"><Suspense fallback={<div className="hold h-96" />}><Costs /></Suspense></section>
       <section className="border-t-2 border-ink" aria-labelledby="plastic"><div className="wrap py-16 md:py-24"><Suspense fallback={<div className="hold h-96" />}><Plastics /></Suspense></div></section>
-      <section className="bg-road py-16 md:py-24" aria-labelledby="wrong"><div className="wrap"><Wrong /></div></section>
+      <section className="bg-desk py-16 md:py-24" aria-labelledby="wrong"><div className="wrap"><Wrong /></div></section>
       <section id="printers" className="wrap scroll-mt-6 py-16 md:py-24" aria-labelledby="which"><Suspense fallback={<div className="hold h-96" />}><Printers /></Suspense></section>
     </>
   );
 }
 
-async function Road() {
+async function Both() {
   await io();
-  return <StripMap hoursToAnswer={env().MAKER_RESPONSE_HOURS} />;
+  return <Turns hoursToAnswer={env().MAKER_RESPONSE_HOURS} />;
 }
 
 /** Real designs at today's lowest prices. With no makers yet there is nothing honest to show, so the table goes. */
@@ -81,7 +82,7 @@ async function Plastics() {
             <p className="font-text text-[1.0625rem] leading-relaxed">{m.goodFor}</p>
             <p className="font-text text-[1.0625rem] leading-relaxed text-ash">{m.watchOut}</p>
             <div className="figures text-sm md:pt-1">
-              {m.heatC ? <><p>Softens near {m.heatC} °C</p><div aria-hidden className="mt-2 h-1.5 max-w-40 bg-road"><div className="h-full bg-ink" style={{ width: `${(m.heatC / HOTTEST) * 100}%` }} /></div></> : <p className="text-ash">Softening point not given</p>}
+              {m.heatC ? <><p>Softens near {m.heatC} °C</p><div aria-hidden className="mt-2 h-1.5 max-w-40 bg-desk"><div className="h-full bg-ink" style={{ width: `${(m.heatC / HOTTEST) * 100}%` }} /></div></> : <p className="text-ash">Softening point not given</p>}
             </div>
           </li>
         ))}

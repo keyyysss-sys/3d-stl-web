@@ -19,7 +19,7 @@ export default function Page() {
   );
 }
 
-const Rows = ({ rows }: { rows: [string, ReactNode][] }) => <dl className="border-t border-line">{rows.map(([k, v]) => <div key={k} className="border-b border-line py-3"><dt className="font-sign text-base font-bold">{k}</dt><dd className="mt-0.5">{v}</dd></div>)}</dl>;
+const Rows = ({ rows }: { rows: [string, ReactNode][] }) => <dl className="border-t border-line">{rows.map(([k, v]) => <div key={k} className="border-b border-line py-3"><dt className="font-main text-base font-bold">{k}</dt><dd className="mt-0.5">{v}</dd></div>)}</dl>;
 
 /**
  * Describes what the code does, not what a template says. The companies listed are the ones switched on in this
@@ -41,7 +41,7 @@ async function Policy() {
       ["When you ask designers or makers for a price", "What you tell them, and for a designer your first name. You can ask us to email you when somebody answers, and only then do we need your email."],
       ["When you look for somebody near you", "Your suburb. If you press “Use my location”, your browser sends us a position rounded to about a kilometre, and we keep only the suburb it falls in."],
       ["When you upload or write something", "Your 3D files and photos, and what you put in briefs, messages, reviews and problem reports."],
-      ["When you work with us", "Makers give us a street address, their printers and their prices. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. Those who are studying can add their course, their school and a school email, which we use to check it and to ask again once a year. An ABN is optional."],
+      ["When you work with us", "Makers give us a street address, their printers and their prices. Anybody who works with us can say what they are into, or leave it out. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. Those who are studying can add their course, their school and a school email, which we use to check it and to ask again once a year. An ABN is optional."],
       ["While you use the site", <>The internet address and browser you signed in from, which helps us spot somebody else using your account. We also count which steps people reach, such as “saw a price”, under a random number that is not linked to your name.</>],
     ]} /> },
     { id: "sees", title: "Who sees what", body: <Rows rows={[
@@ -49,7 +49,7 @@ async function Policy() {
       ["The maker who takes it", "Your full name and delivery address as well, if they are posting it. They lose the address and the model when the order is finished or moves to somebody else. If you report a problem later, they can open the model again until it is settled."],
       ["Designers you send a brief to", "Your first name, the brief and its files. Never your email or address. Once you hire one, the others can no longer open the files. The one you hired can until the project is finished, and while a problem you report is being settled."],
       ["Somebody you write to", "Your messages and any files you add to them. Those stay in the conversation."],
-      ["Anyone visiting the site", <>Reviews, signed with your first name and one initial. For makers: a name, a suburb and a map point moved by a few hundred metres. For designers: the profile they wrote, and for students their course, their school and the part of their school email after the @. Nothing else about you.</>],
+      ["Anyone visiting the site", <>Reviews, signed with your first name and one initial. For makers and designers: the page they wrote, with the name they go by, their suburb, what they are into, and their prices. Makers also get a point on the map, moved by a few hundred metres. Students also show their course, their school and the part of their school email after the @. Nothing else about you.</>],
       ["A customer collecting from a maker", "The maker’s street address, after they have paid and the maker has accepted."],
       ["Our staff", "Orders, messages, files and account details, so they can help and sort out problems. What they change is recorded."],
       ["The police and courts", "Only what the law makes us hand over, or what we have to report."],
@@ -58,7 +58,7 @@ async function Policy() {
     { id: "computer", title: "What a computer decides", body: <>
       <p>Some decisions here are made by a program, with no person involved. These are the ones that could matter to you.</p>
       <Rows rows={[
-        ["Which maker is offered a job", "The nearest one whose printer, plastic, delivery options and queue suit it. The program uses the maker’s location, printers, stock, working days and open jobs, and the customer’s location. It does not look at reviews, or at who anybody is."],
+        ["Which maker is offered a job", "The nearest one whose printer, plastic, delivery options and queue suit it. The program uses the maker’s location, printers, stock, working days and open jobs, and the customer’s location. It does not look at reviews, at what anybody is into, or at who anybody is."],
         ["Which designer is listed first", "Students whose school email we have confirmed. After that, whoever can start soonest, then whoever has the best reviews. When you choose who sees a brief, people who do that kind of work come before everybody else."],
         ["What a print costs", "Worked out from the model, the settings you pick and the maker’s own rates. The only thing about you that changes it is where it is going."],
         ["When a job moves on", `If a maker does not answer within ${count(e.MAKER_RESPONSE_HOURS, "hour")}, it goes to somebody else. For a price worked out by hand, we ask another maker as well after ${count(POLICY.askHours, "hour")}.`],

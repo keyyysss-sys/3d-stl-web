@@ -8,7 +8,7 @@ const ELSEWHERE = {
 export function Searched({ q, here }: { q: string; here: keyof typeof ELSEWHERE }) {
   const others = (Object.keys(ELSEWHERE) as (keyof typeof ELSEWHERE)[]).filter((k) => k !== here);
   return (
-    <p className="border-b border-line bg-road">
+    <p className="border-b border-line bg-desk">
       <span className="wrap block py-3 text-sm">
         You searched for “{q}”. Not what you meant? You can{" "}
         {others.map((k, i) => <span key={k}>{i > 0 && (i === others.length - 1 ? " or " : ", ")}<Link className="link" href={`${ELSEWHERE[k][0]}?${new URLSearchParams({ q, ...(k === "designs" && { words: q }) })}`}>{ELSEWHERE[k][1]}</Link></span>)}.

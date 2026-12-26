@@ -18,7 +18,7 @@ export function PayoutSetup({ e, page, back, again }: { e: Data; page: "maker" |
   return (mode === "off" ? <Notice title="Payouts are not connected yet">This site has no Stripe keys, so nobody can be paid. You can finish the rest of your set-up and come back.</Notice> : isReady(a) ? (
             <div className="border-[3px] border-ink p-5"><h2 className="text-lg">Payouts are set up</h2><p className="mt-2 text-sm">{a.payoutsActive ? "Money goes to your balance when a job finishes, then to your bank." : "Money goes to your balance when a job finishes. Your bank transfers are still being switched on."}</p>{mode === "simulated" ? <p className="mt-2 text-sm">This is a test site, so these payouts are simulated and no money moves.</p> : <div className="mt-3"><PayoutButton page={page} look="quiet">Change your details with Stripe</PayoutButton></div>}</div>
           ) : (
-            <div className="sign sign-flush p-6">
+            <div className="sheet sheet-flush p-6">
               <h2 className="text-xl">{a ? "Finish setting up payouts" : "Tell us where to send your money"}</h2>
               <p className="mt-3 text-sm">{mode === "simulated" ? "This test site uses a stand-in for Stripe. No real details are asked for and no money moves." : "Stripe checks who you are and keeps your bank details. We never see them."}</p>
               {back && a && <p className="mt-3 text-sm font-bold">Stripe still needs {due.length ? due.join(", ") : "a moment to check your details"}.</p>}

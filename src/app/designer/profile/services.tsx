@@ -48,7 +48,7 @@ export function Services({ list, first }: { list: Service[]; /** Only the set-up
         </ul>
       )}
       {open === "new"
-        ? <div className={list.length ? "mt-7 bg-road p-5 sm:p-7" : ""}>{list.length > 0 && <h3 className="mb-5 text-lg">Another service</h3>}<ServiceForm key={list.length} look={first && !list.length ? "go" : "plain"} onDone={() => setOpen(null)} />{list.length > 0 && <button type="button" className="btn-quiet mt-1 text-sm" onClick={() => setOpen(null)}>Not now</button>}</div>
+        ? <div className={list.length ? "mt-7 bg-desk p-5 sm:p-7" : ""}>{list.length > 0 && <h3 className="mb-5 text-lg">Another service</h3>}<ServiceForm key={list.length} look={first && !list.length ? "go" : "plain"} onDone={() => setOpen(null)} />{list.length > 0 && <button type="button" className="btn-quiet mt-1 text-sm" onClick={() => setOpen(null)}>Not now</button>}</div>
         : <button type="button" className="btn btn-sm btn-plain mt-5" onClick={() => setOpen("new")}>Add a service</button>}
     </div>
   );

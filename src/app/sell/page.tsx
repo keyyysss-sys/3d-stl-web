@@ -8,11 +8,15 @@ import { getViewer } from "@/server/auth/viewer";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { makerForUser } from "@/server/orders/core";
+import { getPlace } from "@/server/place";
 import { printerFacts, worked } from "@/server/public";
 import { Earn } from "@/ui/earn";
+import { MatBand } from "@/ui/mat";
+import { NameTag } from "@/ui/name-tag";
+import { makerTag } from "@/ui/people";
 import { PrinterMatrix } from "@/ui/printer-matrix";
 import { Track } from "@/ui/track";
-import { WindowSign } from "./sign";
+import { TryTag } from "./try-tag";
 
 export const metadata: Metadata = { title: "Sell printing services", description: "Print for people near you. Set your own prices, choose your jobs and pause whenever you like." };
 
@@ -20,25 +24,29 @@ export default function Page() {
   return (
     <>
       <Track event="landing" journey="sell" />
-      <section className="wrap grid items-center gap-x-16 gap-y-12 pt-12 pb-16 md:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] md:pt-16 md:pb-24">
-        <div>
-          <h1 className="text-4xl">Print for people near you</h1>
-          <p className="prose mt-6 text-xl">Somebody close by has a broken part, a good idea or a design they like, and no printer. You have one. We bring the jobs, the prices worked out by a real slicer, and the payments. You choose what to take and when to stop.</p>
-          <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3"><Suspense fallback={<Link href="/sell/start" className="btn btn-go">Set up your workshop</Link>}><Start /></Suspense></div>
-          <p className="mt-4 text-sm text-ash">Free to join. It helps to have your printer’s model and your filament prices handy.</p>
-        </div>
-        <WindowSign />
-      </section>
-      <section className="bg-road py-14 md:py-20" aria-labelledby="earn"><div className="wrap"><h2 id="earn" className="text-3xl">What would a job earn you?</h2><p className="prose mt-4 mb-9">Real print times and weights from our slicer, at whatever prices you like.</p><Suspense fallback={<div className="hold h-96" />}><Calculator /></Suspense></div></section>
+      <Suspense fallback={<div className="h-[42rem] bg-mat" />}><Hello /></Suspense>
+      <section className="bg-desk py-14 md:py-20" aria-labelledby="earn"><div className="wrap"><h2 id="earn" className="text-3xl">What would a job earn you?</h2><p className="prose mt-4 mb-9">Real print times and weights from our slicer, at whatever prices you like.</p><Suspense fallback={<div className="hold h-96" />}><Calculator /></Suspense></div></section>
       <Suspense fallback={<div className="hold h-96" />}><Rest /></Suspense>
     </>
   );
 }
 
-async function Start() {
-  const { userId } = await getViewer(), m = userId ? await makerForUser(db, userId) : undefined;
-  if (m && m.status !== "draft") return <Link href="/maker" className="btn btn-go">Go to your workshop</Link>;
-  return <Link href="/sell/start" className="btn btn-go">{m ? "Carry on setting up" : "Set up your workshop"}</Link>;
+/** A tag to write on, or your own if you already have one. */
+async function Hello() {
+  const { userId } = await getViewer(), [m, place] = await Promise.all([userId ? makerForUser(db, userId) : undefined, getPlace()]);
+  const words = (
+    <>
+      <h1 id="sell" className="max-w-[10ch] text-4xl">Print for people near you</h1>
+      <p className="mt-5 w-fit max-w-xl bg-mat text-lg leading-relaxed sm:text-xl">Somebody close by has a broken part or a good idea, and no printer. You have one, and you know how to use it. We bring the jobs, the prices and the payments. You choose what to take and when to stop.</p>
+    </>
+  );
+  if (!m) return <TryTag place={place?.suburb ?? null}>{words}</TryTag>;
+  return (
+    <MatBand mat={m.mat} aria-labelledby="sell" className="grid items-center gap-x-[calc(var(--cm)*3)] gap-y-[calc(var(--cm)*2)] pt-[calc(var(--cm)*3)] pb-[calc(var(--cm)*3)] lg:grid-cols-[minmax(0,1fr)_calc(var(--cm)*20)]">
+      <div>{words}</div>
+      <div className="grid gap-[var(--cm)]"><NameTag big tag={makerTag(m)} /><Link href={m.status === "draft" ? "/sell/start" : "/maker"} className="btn btn-go w-full">{m.status === "draft" ? "Carry on setting up" : "Go to your workshop"}</Link></div>
+    </MatBand>
+  );
 }
 async function Calculator() {
   await io();

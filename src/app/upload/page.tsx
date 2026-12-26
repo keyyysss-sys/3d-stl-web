@@ -24,7 +24,7 @@ export default function Page({ searchParams }: PageProps<"/upload">) {
       <Suspense><Said params={searchParams} /></Suspense>
       <div className="wrap pb-20">
         <PageHead title="Upload a 3D file">You will see the price before you tell us who you are.</PageHead>
-        <div className="-mx-1 rounded-sign bg-bed p-4 sm:p-8 md:p-12"><ModelDrop /></div>
+        <ModelDrop />
         <dl className="mt-12 grid gap-x-10 gap-y-8 md:grid-cols-3">
           {NOTES.map(([t, d]) => <div key={t} className="border-t-[3px] border-ink pt-4"><dt className="text-lg font-extrabold tracking-tight">{t}</dt><dd className="mt-2 font-text text-[1.0625rem] leading-relaxed">{d}</dd></div>)}
         </dl>

@@ -5,6 +5,7 @@ import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { casualWage } from "@/lib/wage";
 import { count, moneyShort, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { requireUser } from "@/server/auth/viewer";
 import { env } from "@/server/env";
 import { Refused } from "@/server/errors";
@@ -49,7 +50,7 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
           )}
         </div>
         <aside className="order-first lg:order-none">
-          <div className="sign sign-flush p-5 sm:p-7 lg:sticky lg:top-6">
+          <div className="sheet sheet-flush p-5 sm:p-7 lg:sticky lg:top-6" style={matStyle(v.designer.mat)}>
             {v.state === "open" && <><h2 className="mb-5 text-2xl">Quote for {b.customer}</h2><QuoteForm code={b.code} customer={b.customer} feeBps={feeBps} wage={casualWage()} /><div className="mt-3"><Pass code={b.code} /></div><p className="mt-3 text-sm text-ash">If you cannot take it, please pass, so {b.customer} can ask somebody else. After {POLICY.designerDays} days we suggest that anyway, and you can still quote.</p></>}
             {v.state === "quoted" && v.quote && (
               <>
