@@ -20,10 +20,12 @@ export default function Page({ searchParams }: PageProps<"/designs">) {
 
 async function Catalogue({ params }: { params: PageProps<"/designs">["searchParams"] }) {
   const p = await params;
-  const asked = one(p.q), words = one(p.words) ?? asked, page = whole(one(p.page), 1, 500);
+  const asked = one(p.q), words = one(p.words) ?? asked, at = whole(one(p.page), 1, 500);
   const cats = await categories();
   const cat = cats.find((c) => c.id === one(p.in)), into = hobby(one(p.into));
-  const { items, total } = await designs({ q: words, categoryId: cat?.id, into: into?.id, limit: PER_PAGE, offset: (page - 1) * PER_PAGE });
+  const read = (n: number) => designs({ q: words, categoryId: cat?.id, into: into?.id, limit: PER_PAGE, offset: (n - 1) * PER_PAGE });
+  // Past the end they get the last page.
+  const first = await read(at), page = Math.min(at, Math.max(1, Math.ceil(first.total / PER_PAGE))), { items, total } = page === at ? first : await read(page);
   const to = (x: Record<string, string | null>) => {
     const s = new URLSearchParams(Object.entries({ q: asked, words: words === asked ? null : words, in: cat?.id ?? null, into: into?.id ?? null, page: null, ...x }).filter((e): e is [string, string] => !!e[1]));
     return s.size ? `/designs?${s}` : "/designs";

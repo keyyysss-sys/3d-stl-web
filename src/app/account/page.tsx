@@ -5,6 +5,7 @@ import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { count, date, day, dayMonth, dayRange, money, moneyShort, when } from "@/lib/format";
+import { whole } from "@/lib/typed";
 import { briefsUnderWay, markSeen, news, pastOrders, printsUnderWay, unusedPrices, waitingHere, type BriefUnderWay, type PastOrder, type PrintUnderWay, type UnusedPrice } from "@/server/account";
 import type { Look } from "@/server/look";
 import { getViewer } from "@/server/auth/viewer";
@@ -23,9 +24,12 @@ export default function Page(p: PageProps<"/account">) {
   return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Home {...p} /></Suspense>;
 }
 
+/** Past orders come 200 at a time, up to this many times. */
+const FARTHEST = 5;
+
 async function Home({ searchParams }: PageProps<"/account">) {
-  const q = await searchParams, v = await getViewer(), { user, userId } = v, all = one(q.all) === "1";
-  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(v), briefsUnderWay(v), unusedPrices(v), pastOrders(v, all ? 200 : 8), userId ? news(userId) : []]);
+  const q = await searchParams, v = await getViewer(), { user, userId } = v, far = whole(one(q.all), 0, FARTHEST);
+  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(v), briefsUnderWay(v), unusedPrices(v), pastOrders(v, far * 200 || 8), userId ? news(userId) : []]);
   after(() => markSeen(userId));
   const asks = [...prints.flatMap(printAsk), ...briefs.flatMap(briefAsk), ...prices.flatMap(priceAsk)];
   const quiet = new Set(asks.map((a) => a.key)), rest = <T extends { code?: string; id?: string }>(list: T[]) => list.filter((x) => !quiet.has((x.code ?? x.id)!));
@@ -73,7 +77,7 @@ async function Home({ searchParams }: PageProps<"/account">) {
               </section>
             )}
             {unused.length > 0 && <Prices list={unused} />}
-            {past.orders.length > 0 && <Past list={past.orders} more={past.more} />}
+            {past.orders.length > 0 && <Past list={past.orders} next={past.more && far < FARTHEST ? far + 1 : null} />}
             {!user && <ForgetMe />}
           </div>
           {latest.length > 0 && (
@@ -160,7 +164,7 @@ function Prices({ list }: { list: UnusedPrice[] }) {
   );
 }
 
-function Past({ list, more }: { list: PastOrder[]; more: boolean }) {
+function Past({ list, next }: { list: PastOrder[]; next: number | null }) {
   return (
     <section aria-labelledby="past" id="all" className="scroll-mt-6">
       <h2 id="past" className="text-xl">Past orders</h2>
@@ -180,7 +184,7 @@ function Past({ list, more }: { list: PastOrder[]; more: boolean }) {
           })}
         </tbody>
       </table>
-      {more && <p className="mt-4"><Link href="/account?all=1#all" className="link text-sm">Show all your orders</Link></p>}
+      {next && <p className="mt-4"><Link href={`/account?all=${next}#all`} scroll={next < 2} className="link text-sm">{next < 2 ? "Show all your orders" : "Show older orders"}</Link></p>}
     </section>
   );
 }

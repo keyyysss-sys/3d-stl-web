@@ -76,7 +76,7 @@ export async function listedPages() {
   const [ds, ms, gs] = await Promise.all([
     db.select({ slug: D.slug, at: D.updatedAt }).from(D).where(eq(D.status, "published")),
     db.select({ slug: M.slug, at: M.updatedAt }).from(M).where(and(eq(M.status, "active"), eq(M.isDemo, false))),
-    db.select({ slug: G.slug, at: G.updatedAt }).from(G).where(and(eq(G.status, "active"), eq(G.isDemo, false))),
+    db.select({ slug: G.slug, at: G.updatedAt }).from(G).where(designerTakesWork(false)),
   ]);
   return [...ds.map((x) => ({ path: `/designs/${x.slug}`, at: x.at })), ...ms.map((x) => ({ path: `/printers/${x.slug}`, at: x.at })), ...gs.map((x) => ({ path: `/designers/${x.slug}`, at: x.at }))];
 }

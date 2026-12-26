@@ -20,7 +20,7 @@ async function Bar() {
   const n = await briefsWaiting(d.id), live = d.status === "active", open = live && !d.pausedAt;
   return (
     <WorkBar
-      label="Your studio" person mat={d.mat} name={live ? <Link href={`/designers/${d.slug}`} className="hover:underline">{d.displayName}</Link> : d.displayName} isDemo={d.isDemo}
+      label="Your studio" person mat={d.mat} name={open ? <Link href={`/designers/${d.slug}`} className="hover:underline">{d.displayName}</Link> : d.displayName} isDemo={d.isDemo}
       state={<Taking open={open}>{open ? "Taking briefs" : live ? "Paused" : d.status === "pending_review" ? "Being checked" : d.status === "suspended" ? "Suspended" : "Not live yet"}</Taking>}
       action={live && <PauseStudio paused={!!d.pausedAt} />}
       tabs={[{ href: "/designer", label: "Briefs and projects", n }, { href: "/designer/profile", label: "Your page" }, { href: "/designer/payouts", label: "Earnings" }]}

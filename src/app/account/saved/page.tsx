@@ -37,7 +37,7 @@ async function Saved() {
             {designers.map((d) => (
               <li key={d.id} className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-x-5 gap-y-3 border-b border-line py-4 sm:grid-cols-[8rem_minmax(0,1fr)_auto]">
                 <span aria-hidden className="relative aspect-[4/3] overflow-hidden rounded-picture bg-bed">{d.picture && <Image src={d.picture} alt="" fill sizes="8rem" className="object-cover" />}</span>
-                <div className="min-w-0"><h3 className="text-lg"><Link href={`/designers/${d.slug}`} className="hover:underline">{d.name}</Link> {d.isDemo && <span className="align-middle"><DemoTag /></span>}</h3><p className="font-text text-lg leading-snug">{d.headline}</p><p className="mt-1 text-sm text-ash">{d.suburb}, {d.state}. {d.pausedAt ? "Not taking work right now." : `${AVAILABLE[d.availability]}. Projects from ${moneyShort(d.from)}.`}</p></div>
+                <div className="min-w-0"><h3 className="text-lg">{d.pausedAt ? d.name : <Link href={`/designers/${d.slug}`} className="hover:underline">{d.name}</Link>} {d.isDemo && <span className="align-middle"><DemoTag /></span>}</h3><p className="font-text text-lg leading-snug">{d.headline}</p><p className="mt-1 text-sm text-ash">{d.suburb}, {d.state}. {d.pausedAt ? "Not taking work right now." : `${AVAILABLE[d.availability]}. Projects from ${moneyShort(d.from)}.`}</p></div>
                 <div className="col-start-2 flex items-center gap-6 sm:col-start-auto">{!d.pausedAt && <Link href={`/brief?ask=${d.id}`} className="btn btn-sm btn-plain">Ask for a price</Link>}<SaveButton kind="designer" id={d.id} saved remove="Remove" className="text-sm" /></div>
               </li>
             ))}

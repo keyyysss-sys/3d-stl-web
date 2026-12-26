@@ -108,7 +108,7 @@ async function Brief({ params, searchParams }: PageProps<"/requests/[code]">) {
           )}
         </div>
         <aside className="lg:border-l lg:border-line lg:pl-10">
-          {p && hired && <div className="mat mb-9 p-4 pt-7 pl-7" style={matStyle(hired.mat)}><NameTag tag={{ does: `Designs in ${hired.suburb}`, ...hired }} href={hired.standing === "away" ? undefined : `/designers/${hired.slug}`} /></div>}
+          {p && hired && <div className="mat mb-9 p-4 pt-7 pl-7" style={matStyle(hired.mat)}><NameTag tag={{ does: `Designs in ${hired.suburb}`, ...hired }} href={hired.page} /></div>}
           <h2 className="text-lg">Your brief</h2>
           <Prose className="mt-3 text-base" text={r.description} />
           <FileList className="mt-5" files={v.files} />
@@ -137,7 +137,7 @@ function Compare({ code, quotes, email }: { code: string; quotes: RequestView["a
           return (
             <li key={a.id} className={cx("row-span-6 grid grid-rows-subgrid content-start gap-y-3 border-t-[3px] border-ink pt-4", quotes.length === 1 && "max-w-xl")}>
               <div aria-hidden className="grid grid-cols-3 gap-1.5">{a.pictures.map((s) => <span key={s} className="relative aspect-square overflow-hidden rounded-picture bg-bed"><Image src={s} alt="" fill sizes="8rem" className="object-cover" /></span>)}</div>
-              <div><h3><NameStrip name={a.name} mat={a.mat} href={`/designers/${a.slug}`} /></h3><p className="mt-1.5 text-sm"><Into ids={a.into} /> {a.isDemo && <DemoTag />}</p><p className="text-sm text-ash"><Rating sum={a.ratingSum} count={a.ratingCount} /></p></div>
+              <div><h3><NameStrip name={a.name} mat={a.mat} href={a.page} /></h3><p className="mt-1.5 text-sm"><Into ids={a.into} /> {a.isDemo && <DemoTag />}</p><p className="text-sm text-ash"><Rating sum={a.ratingSum} count={a.ratingCount} /></p></div>
               <p className="figures text-3xl font-extrabold">{moneyShort(o.priceCents)}{quotes.length > 1 && o.priceCents === low && <span className="ml-2 align-middle text-sm font-bold tracking-normal">Lowest</span>}</p>
               <Specs rows={[["Ready in", <span key="d">{count(o.deliveryDays, "day")}{quotes.length > 1 && o.deliveryDays === fast && <b> Soonest</b>}</span>], ["Rounds of changes", o.revisions ? String(o.revisions) : "None included"]]} />
               <Prose className="text-base" text={o.scope} />

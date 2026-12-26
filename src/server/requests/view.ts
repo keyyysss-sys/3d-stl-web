@@ -51,6 +51,7 @@ export async function requestView(viewer: Viewer & { orderKeys?: Record<string, 
     files,
     asked: invited.map(({ d, standing: s, at }) => ({
       id: d.id, name: d.displayName, slug: d.slug, into: d.into, mat: d.mat, headline: d.headline, suburb: d.suburb, state: d.state, isDemo: d.isDemo, ratingSum: d.ratingSum, ratingCount: d.ratingCount, standing: s, at,
+      /** Their page, unless they have hidden it for now. */ page: d.status === "active" && !d.pausedAt ? `/designers/${d.slug}` : undefined,
       pictures: portfolio.filter((p) => p.designerId === d.id && (p.imagePath || p.imageFileId)).slice(0, 3).map((p) => p.imagePath ?? `/api/files/${p.imageFileId}`),
       thread: threads.filter((t) => t.designerId === d.id).map((t) => ({ id: t.id, last: t.lastMessageAt, unread: !!t.lastMessageAt && t.lastMessageAt > (t.customerReadAt ?? new Date(0)) }))[0] ?? null,
       quote: proposals.filter((p) => s === "quoted" && p.designerId === d.id).map((p) => ({ id: p.id, priceCents: p.priceCents, deliveryDays: p.deliveryDays, revisions: p.revisions, scope: p.scope, at: p.createdAt }))[0] ?? null,

@@ -10,9 +10,9 @@ import { readThread, sendMessage, threadFor } from "@/server/messages/service";
 import { acceptOrder } from "@/server/orders/maker";
 import { handQuotes, makerJob, makerJobs } from "@/server/orders/maker-view";
 import { orderView } from "@/server/orders/view";
-import { listDesigners } from "@/server/people/designers";
+import { listDesigners, setDesignerPaused } from "@/server/people/designers";
 import { listMakers } from "@/server/people/makers";
-import { designer as designerPage, hobbies, maker as makerPage } from "@/server/public";
+import { designer as designerPage, hobbies, listedPages, maker as makerPage } from "@/server/public";
 import { designerBrief, designerProject, designerWork } from "@/server/requests/designer-view";
 import { createRequest, designerForUser, getRequestFor } from "@/server/requests/service";
 import { requestView } from "@/server/requests/view";
@@ -177,5 +177,16 @@ describe("an address nobody was given", () => {
   it("finds suburbs around it", async () => {
     expect(await searchPlaces(nul)).toEqual(await searchPlaces("ab"));
     expect((await searchPlaces("cob\0urg vic", 1))[0].suburb).toBe("Coburg");
+  });
+});
+
+describe("somebody who hides their page for a while", () => {
+  it("is not in the list for search engines, and no page links to theirs", async () => {
+    const sam: Viewer = { ...visitor(), userId: (await user("Sam Nguyen")).id }, d = await designer("Priya Designs"), slug = await slugOf(d.id), path = `/designers/${slug}`;
+    const r = await createRequest(sam, { kind: "design", specialisationId: "replacement", title: "A hook", description: "It holds a towel.", name: "Sam", email: "sam@example.test", whatBroke: null, productModel: null, measurements: null, budgetCents: null, urgency: "week", fileIds: [], designerIds: [d.id] });
+    const seen = async () => ({ listed: (await listedPages()).some((p) => p.path === path), link: (await requestView(sam, r.code)).asked[0].page, opens: !!(await designerPage(slug)) });
+    expect(await seen()).toEqual({ listed: true, link: path, opens: true });
+    await setDesignerPaused(d.user.id, true);
+    expect(await seen()).toEqual({ listed: false, link: undefined, opens: false });
   });
 });
