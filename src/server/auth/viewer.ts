@@ -38,5 +38,5 @@ export async function requireStaff(role: "support" | "admin" = "support"): Promi
 }
 
 export async function clientIp(): Promise<string> {
-  return visitorAddress((await headers()).get("x-forwarded-for"), env().TRUSTED_PROXIES);
+  return visitorAddress(await headers(), { proxies: env().TRUSTED_PROXIES, header: env().VISITOR_ADDRESS_HEADER });
 }

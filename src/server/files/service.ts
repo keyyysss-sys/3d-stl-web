@@ -6,7 +6,7 @@ import { env } from "../env";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
 import { storage, UPLOAD_MINUTES, type UploadTarget } from "../storage";
-import { cleanName } from "../../lib/filename";
+import { cleanName, disposition } from "../../lib/filename";
 import { uuidv7 } from "../../lib/ids";
 import { Refused } from "../errors";
 
@@ -17,6 +17,8 @@ export type Viewer = { userId: string | null; visitorId: string | null; staff?: 
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"];
 const IMAGE_LIMIT_MB = 25;
+/** The only kinds that open in the browser. Anything else, including SVG, is a download. */
+export const PICTURES = ["image/jpeg", "image/png", "image/webp"];
 const mb = (n: number) => n * 1024 * 1024;
 
 /** Checks a proposed upload before any bytes move, with messages a customer can act on. */
@@ -54,6 +56,15 @@ export async function startUpload(viewer: Viewer, i: { filename: string; bytes: 
 
 export async function getFile(id: string, conn: Conn = db): Promise<FileRow | undefined> {
   return (await conn.select().from(schema.files).where(eq(schema.files.id, id)))[0];
+}
+
+/**
+ * Where to send somebody who may have this file, when it is big and lives in a bucket. The site would have to hold all of it in memory
+ * to pass it on, and some hosts cut a long answer off: Netlify does after 20 MB. Null means the site hands it over itself.
+ */
+export async function linkTo(f: Pick<FileRow, "bytes" | "contentType" | "filename" | "storageKey">): Promise<string | null> {
+  if (f.bytes <= mb(4) || PICTURES.includes(f.contentType)) return null;
+  return storage().link(f.storageKey, { contentType: f.contentType, disposition: disposition("attachment", f.filename) });
 }
 
 export const ownsFile = (f: Pick<FileRow, "ownerId" | "visitorId">, v: Viewer) => (!!v.userId && f.ownerId === v.userId) || (!!v.visitorId && f.visitorId === v.visitorId);

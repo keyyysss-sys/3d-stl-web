@@ -1,6 +1,6 @@
 import { build } from "esbuild";
 import { NextRequest } from "next/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { proxy } from "@/proxy";
 
 const ID = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
@@ -25,6 +25,9 @@ it("resizes an uploaded picture only while anybody may open it", async () => {
     answers(status);
     expect((await picture(`/api/files/${ID}`)).status).toBe(404);
   }
+  // So is no answer at all.
+  vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
+  expect((await picture(`/api/files/${ID}`)).status).toBe(404);
 });
 
 it("asks its own server directly where there is one, and passes no cookies on", async () => {
@@ -40,4 +43,42 @@ it("needs no question for our own pictures, and refuses any other address", asyn
   expect((await picture("/renders/hook.webp")).status).toBe(200);
   for (const url of ["https://elsewhere.example/a.png", "/api/files/../health", "/img/a.png", ""]) expect((await picture(url)).status).toBe(404);
   expect(asked).not.toHaveBeenCalled();
+});
+
+describe("a site that lacks a setting it cannot run without", () => {
+  const visit = (path: string) => proxy(new NextRequest(`https://shop.example${path}`));
+  const live = (set: Record<string, string>) => {
+    vi.stubEnv("NODE_ENV", "production");
+    for (const k of ["APP_URL", "AUTH_SECRET", "DATABASE_URL", "STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) vi.stubEnv(k, set[k] ?? "");
+  };
+  const basics = { APP_URL: "https://shop.example", AUTH_SECRET: "x".repeat(40), DATABASE_URL: "postgres://somewhere/fettle" };
+  const listed = async (res: Response) => [...(await res.text()).matchAll(/<li><code>(.*?)<\/code>/g)].map((m) => m[1]);
+
+  it("says which one, on every page, and is not remembered by anybody", async () => {
+    live({ APP_URL: basics.APP_URL });
+    const res = await visit("/designs");
+    expect([res.status, res.headers.get("cache-control"), res.headers.get("content-security-policy")]).toEqual([503, "no-store", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"]);
+    expect(await listed(res)).toEqual(["AUTH_SECRET", "DATABASE_URL"]);
+    const api = await visit("/api/localities?q=coburg");
+    expect([api.status, await api.json()]).toEqual([503, { error: "The site is not open yet." }]);
+  });
+
+  it("opens once they are all there", async () => {
+    live(basics);
+    expect((await visit("/designs")).status).toBe(200);
+  });
+
+  it("asks for a bucket where nothing written to disk is kept", async () => {
+    live(basics);
+    vi.stubGlobal("Netlify", {});
+    expect(await listed(await visit("/"))).toEqual(["STORAGE_DRIVER=s3", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]);
+    live({ ...basics, STORAGE_DRIVER: "s3", S3_ENDPOINT: "https://bucket.example", S3_BUCKET: "files", S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret" });
+    expect((await visit("/")).status).toBe(200);
+  });
+
+  it("leaves people who are working on the code alone", async () => {
+    live({});
+    vi.stubEnv("NODE_ENV", "development");
+    expect((await visit("/")).status).toBe(200);
+  });
 });

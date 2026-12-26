@@ -1,4 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { notOpenYet } from "./lib/not-open";
+import { missingSettings } from "./lib/settings";
 import { cookieOptions, VISITOR_COOKIE } from "./server/auth/cookies";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -30,8 +32,8 @@ async function openToAll(req: NextRequest, id: string): Promise<boolean> {
   const port = process.env.PORT;
   const res = await fetch(new URL(`/api/files/${id}/open`, port ? `http://127.0.0.1:${port}` : req.nextUrl.origin), {
     headers: port ? {} : { cookie: req.headers.get("cookie") ?? "" }, cache: "no-store", redirect: "manual",
-  });
-  return res.status === 204;
+  }).catch(() => null);
+  return res?.status === 204;
 }
 
 /** The resizer keeps its copies and has no way to drop one, so the question whether anybody may see a picture is asked here, every time. */
@@ -40,8 +42,20 @@ async function resizable(req: NextRequest): Promise<boolean> {
   return !!found && (!found[1] || (UUID.test(found[1]) && (await openToAll(req, found[1]))));
 }
 
+/** Answers for the whole site until it has what it needs, and says what that is. */
+function notOpen(req: NextRequest): NextResponse | null {
+  // Netlify keeps nothing that is written to disk.
+  const missing = process.env.NODE_ENV === "production" ? missingSettings(process.env, !("Netlify" in globalThis)) : [];
+  if (!missing.length) return null;
+  const headers = { "cache-control": "no-store", "retry-after": "3600" };
+  if (req.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "The site is not open yet." }, { status: 503, headers });
+  return new NextResponse(notOpenYet(missing), { status: 503, headers: { ...headers, "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
+}
+
 /** Gives each browser a private id, so uploads, quotes and the bag work without an account. */
 export async function proxy(req: NextRequest) {
+  const closed = notOpen(req);
+  if (closed) return closed;
   if (req.nextUrl.pathname.startsWith("/_next/image")) return (await resizable(req)) ? NextResponse.next() : new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   const known = UUID.test(req.cookies.get(VISITOR_COOKIE)?.value ?? "");
   const id = known ? "" : crypto.randomUUID();

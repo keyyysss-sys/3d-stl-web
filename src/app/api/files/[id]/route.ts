@@ -3,10 +3,9 @@ import { disposition } from "@/lib/filename";
 import { getViewer } from "@/server/auth/viewer";
 import { readableFile } from "@/server/files/access";
 import { openToAll } from "@/server/files/listed";
-import { getFile } from "@/server/files/service";
+import { getFile, linkTo, PICTURES } from "@/server/files/service";
 import { storage } from "@/server/storage";
 
-const PICTURES = ["image/jpeg", "image/png", "image/webp"];
 const nothing = () => new Response("Not found", { status: 404, headers: { "cache-control": "no-store" } });
 
 /** Every file goes through this door. `openToAll` and `readableFile` decide who may pass. */
@@ -19,13 +18,14 @@ export async function GET(req: Request, { params }: RouteContext<"/api/files/[id
   // every time it wants to show it. That way it stops working for somebody the moment they may no longer see it.
   const headers = { etag: `"${file.id}"`, "cache-control": open ? "public, max-age=3600" : "private, no-cache" };
   if (req.headers.get("if-none-match")?.includes(headers.etag)) return new Response(null, { status: 304, headers });
+  const link = await linkTo(file);
+  if (link) return new Response(null, { status: 302, headers: { location: link, "cache-control": "no-store" } });
   const data = await storage().get(file.storageKey);
   return new Response(new Uint8Array(data), {
     headers: {
       ...headers,
       "content-type": file.contentType,
       "content-length": String(data.length),
-      // Only plain pictures open in the browser. Anything else, including SVG, is a download.
       "content-disposition": disposition(PICTURES.includes(file.contentType) ? "inline" : "attachment", file.filename),
       "content-security-policy": "default-src 'none'; sandbox",
       "x-content-type-options": "nosniff",

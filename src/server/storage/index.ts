@@ -16,6 +16,8 @@ export interface Storage {
   size(key: string): Promise<number | null>;
   remove(key: string): Promise<void>;
   uploadTarget(fileId: string, key: string, contentType: string): Promise<UploadTarget>;
+  /** An address that hands this one file over for a minute, or null where files are on our own disk. */
+  link(key: string, as: { contentType: string; disposition: string }): Promise<string | null>;
 }
 
 export const UPLOAD_MINUTES = 60;
@@ -53,6 +55,7 @@ function local(): Storage {
       const expires = Date.now() + UPLOAD_MINUTES * 60_000;
       return { url: `/api/files/${fileId}/content?expires=${expires}&sig=${signUpload(fileId, expires)}`, method: "PUT", headers: { "content-type": contentType } };
     },
+    link: async () => null,
   };
 }
 
@@ -87,6 +90,10 @@ function s3(): Storage {
     async uploadTarget(_id, key, contentType) {
       const signed = await client.sign(`${url(key)}?X-Amz-Expires=${UPLOAD_MINUTES * 60}`, { method: "PUT", headers: { "content-type": contentType }, aws: { signQuery: true, allHeaders: true } });
       return { url: signed.url, method: "PUT", headers: { "content-type": contentType } };
+    },
+    async link(key, as) {
+      const q = new URLSearchParams({ "X-Amz-Expires": "60", "response-content-type": as.contentType, "response-content-disposition": as.disposition });
+      return (await client.sign(`${url(key)}?${q}`, { aws: { signQuery: true } })).url;
     },
   };
 }

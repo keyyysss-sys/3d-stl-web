@@ -18,8 +18,8 @@ function pool(): pg.Pool {
     max: 10,
     // A database that does not answer, or a stuck query, should fail the request, not hang it.
     connectionTimeoutMillis: 10_000,
-    statement_timeout: 30_000,
-    idle_in_transaction_session_timeout: 60_000,
+    // Set once connected instead of while connecting: the poolers in front of managed databases refuse to connect with them.
+    onConnect: (client) => client.query("set statement_timeout = '30s'; set idle_in_transaction_session_timeout = '60s'"),
   });
   // When the database restarts it drops connections nobody is using. The pool replaces them, but only if someone listens:
   // without this line the whole process would stop.

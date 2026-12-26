@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { missingSettings } from "../lib/settings";
 
 /**
  * Every setting the app reads, in one place. Optional integrations stay undefined
@@ -13,6 +14,8 @@ const schema = z.object({
 
   /** How many proxies stand between the internet and the site: 1 for a load balancer, 2 for a CDN in front of one. */
   TRUSTED_PROXIES: z.coerce.number().int().min(1).default(1),
+  /** A header in which the host itself writes the visitor's address. With it, TRUSTED_PROXIES is not used. */
+  VISITOR_ADDRESS_HEADER: z.string().optional(),
 
   STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
   STORAGE_LOCAL_DIR: z.string().default(".data/storage"),
@@ -66,11 +69,10 @@ export function env(): Env {
   const e = parsed.data;
   const building = process.env.NEXT_PHASE === "phase-production-build";
   if (e.NODE_ENV === "production" && !building) {
-    const problems: string[] = [];
-    if (e.AUTH_SECRET.startsWith("dev-only")) problems.push("AUTH_SECRET must be set");
+    const problems = missingSettings(raw).map((k) => `${k} must be set`);
+    if (raw.AUTH_SECRET?.startsWith("dev-only")) problems.push("AUTH_SECRET must be a secret of your own");
     if (e.PAYMENTS === "simulated" && process.env.ALLOW_SIMULATED_PAYMENTS !== "local-only") problems.push("PAYMENTS=simulated is refused in production");
     if (e.PAYMENTS === "stripe" && (!e.STRIPE_SECRET_KEY || !e.STRIPE_WEBHOOK_SECRETS.length)) problems.push("PAYMENTS=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRETS");
-    if (e.STORAGE_DRIVER === "s3" && (!e.S3_ENDPOINT || !e.S3_BUCKET || !e.S3_ACCESS_KEY_ID || !e.S3_SECRET_ACCESS_KEY)) problems.push("STORAGE_DRIVER=s3 needs the S3_* settings");
     if (problems.length) throw new Error(`Refusing to start:\n  ${problems.join("\n  ")}`);
   }
   cached = e;
