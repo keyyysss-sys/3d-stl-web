@@ -1,6 +1,7 @@
 import { and, arrayContains, eq, getTableName, inArray, isNull, ne, sql } from "drizzle-orm";
 import { km } from "../../lib/format";
 import { uuidv7 } from "../../lib/ids";
+import { BRAND } from "../../config";
 import { db, schema, type Conn } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
@@ -20,6 +21,13 @@ export async function freeSlug(table: typeof M | typeof schema.designers | typeo
   const taken = new Set((await tx.select({ slug: table.slug }).from(table).where(sql`${table.slug} = ${base} or ${table.slug} like ${`${base}-%`}`)).map((r) => r.slug));
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** The name on a page is what customers go by. Nobody may sound like us, and once we have checked a page we write down what it was called before. */
+export async function rename(tx: Conn, userId: string, was: { displayName: string; status: Maker["status"] } | undefined, name: string): Promise<void> {
+  if (was?.displayName === name) return;
+  if (name.toLowerCase().replace(/[^a-z]/g, "").includes(BRAND.name.toLowerCase())) throw new Refused(`Choose a name without “${BRAND.name}” in it, so nobody takes you for us.`);
+  if (was && was.status !== "draft") await tx.insert(schema.auditLog).values({ actorUserId: userId, action: "page.renamed", target: name, detail: `It was ${was.displayName}` });
 }
 
 export type MakerProfile = Pick<Maker, "displayName" | "bio" | "addressLine1" | "suburb" | "state" | "postcode" | "dailyPrintHours" | "maxOpenJobs" | "handlingDays" | "cutoffHour" | "workdays" | "offersShipping" | "offersCollection" | "collectionNotes" | "abn" | "gstRegistered"> & Partial<Pick<Maker, "into" | "mat">>;
@@ -53,9 +61,11 @@ export async function saveMakerProfile(userId: string, i: MakerProfile, spot?: P
   const id = existing?.id ?? uuidv7();
   const pub = publicPoint(id, point);
   const values = { ...i, lat: point.lat, lng: point.lng, precision: exact ? ("device" as const) : ("locality" as const), publicLat: pub.lat, publicLng: pub.lng };
-  if (existing) return (await db.update(M).set(values).where(eq(M.id, id)).returning())[0];
   // The button may have been pressed twice.
-  return db.transaction(async (tx) => (await tx.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName, tx) }).onConflictDoUpdate({ target: M.userId, set: i }).returning())[0]);
+  return db.transaction(async (tx) => {
+    await rename(tx, userId, existing ?? undefined, i.displayName);
+    return (await (existing ? tx.update(M).set(values).where(eq(M.id, id)).returning() : tx.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName, tx) }).onConflictDoUpdate({ target: M.userId, set: i }).returning()))[0];
+  });
 }
 
 export type PrinterInput = Pick<typeof P.$inferInsert, "modelId" | "nickname" | "nozzleHardened" | "hasEnclosure" | "hasFiltration" | "limitations" | "hourlyRateCents" | "setupFeeCents" | "minimumJobCents"> & { materials: { materialId: string; pricePerKgCents: number; colours: { name: string; hex: string }[]; inStock: boolean }[] };

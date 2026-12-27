@@ -4,7 +4,7 @@ import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
 import { getFile, ownsFile } from "../files/service";
 import { limit } from "../limits";
-import { freeSlug } from "./makers";
+import { freeSlug, rename } from "./makers";
 import { sendSchoolLink, STUDENT, STUDYING, studyColumns, type Study } from "./students";
 
 const { designers: D, designerSpecialisations: DS, designerServices: SV, portfolioItems: PI } = schema;
@@ -30,6 +30,7 @@ export async function saveDesignerProfile(userId: string, i: DesignerProfile): P
   if (wanted && wanted !== seen?.email) await limit(`school:${userId}`, 5, 86_400, TOO_MANY_LINKS);
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(D).where(eq(D.userId, userId)).for("update");
+    await rename(tx, userId, existing, i.displayName);
     const values = { ...rest, ...studyColumns(existing, study), links: cleanLinks(i.links) };
     const [d] = existing ? await tx.update(D).set(values).where(eq(D.id, existing.id)).returning() : await tx.insert(D).values({ ...values, userId, slug: await freeSlug(D, i.displayName, tx) }).onConflictDoUpdate({ target: D.userId, set: values }).returning();
     await tx.delete(DS).where(eq(DS.designerId, d.id));

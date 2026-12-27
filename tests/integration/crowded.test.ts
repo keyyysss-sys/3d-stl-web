@@ -1,5 +1,4 @@
 import { readdir } from "node:fs/promises";
-import { Readable } from "node:stream";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { reviewDesign } from "@/server/admin/service";
@@ -231,11 +230,12 @@ it("works out the price somebody waits for before the prices others compare it w
   expect(await db.select({ key: J.dedupeKey, background: J.background }).from(J).where(and(eq(J.kind, "slice.run"), eq(J.status, "queued"))).orderBy(J.background, J.runAt)).toEqual(waiting);
 });
 
+const streamOf = (parts: AsyncGenerator<Uint8Array>) => new ReadableStream({ async pull(c) { const { done, value } = await parts.next(); if (done) c.close(); else c.enqueue(value); } });
 it("takes a file in bit by bit, and keeps nothing of one that is too large or cut off", async () => {
   const v = visitor(), part = binaryStl(boxTris(30, 20, 10)), max = env().MAX_UPLOAD_MB * 1024 * 1024;
   const send = async (from: () => AsyncGenerator<Uint8Array>) => {
     const { id, upload: to } = await startUpload(v, { filename: "part.stl", bytes: part.length, purpose: "model" });
-    const r = await PUT(new Request(new URL(to.url, "http://localhost"), { method: "PUT", body: Readable.toWeb(Readable.from(from())), duplex: "half" } as RequestInit), { params: Promise.resolve({ id }) });
+    const r = await PUT(new Request(new URL(to.url, "http://localhost"), { method: "PUT", body: streamOf(from()), duplex: "half" } as RequestInit), { params: Promise.resolve({ id }) });
     const [row] = await db.select().from(schema.files).where(eq(schema.files.id, id));
     return { id, status: r.status, kept: await storage().size(row.storageKey) };
   };
