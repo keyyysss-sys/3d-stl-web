@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { BRAND } from "../../config";
@@ -8,6 +9,7 @@ import { uuidv7 } from "../../lib/ids";
 import { db, schema, type Conn } from "../db";
 import { sendEmail } from "../email/outbox";
 import { env } from "../env";
+import { hash, renew, verify } from "./password";
 
 const short = (t: string) => createHash("sha256").update(t).digest("hex").slice(0, 24);
 
@@ -27,6 +29,7 @@ function create() {
     user: { additionalFields: { role: { type: "string", input: false, defaultValue: "member" } } },
     emailAndPassword: {
       enabled: true,
+      password: { hash, verify },
       minPasswordLength: 10,
       maxPasswordLength: 128,
       autoSignIn: true,
@@ -46,6 +49,13 @@ function create() {
         await attachPastWork(user.id, user.email);
         await sendEmail(db, { kind: "welcome", to: user.email, dedupeKey: `welcome:${user.id}`, subject: `Welcome to ${BRAND.name}`, body: ["Your account is ready. Orders and design projects you start will show up in one place, and anything you bought earlier with this email is there too.", "If you own a 3D printer or like to draw things in CAD, you can take on work here as well."], action: { label: "Open your account", url: `${e.APP_URL}/account` } });
       },
+    },
+    hooks: {
+      // The settings page checks the password before it signs a link over what is stored, so the entry has to be renewed there as well.
+      after: createAuthMiddleware(async (c) => {
+        const who = c.path === "/sign-in/email" ? c.context.newSession : c.path === "/verify-password" ? c.context.session : null;
+        if (who) await renew(who.user.id, c.body.password);
+      }),
     },
     telemetry: { enabled: false },
     plugins: [nextCookies()],

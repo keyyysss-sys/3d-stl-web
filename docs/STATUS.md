@@ -73,7 +73,6 @@ What is still open:
 - **A flood from many addresses at once.** The limits stop one address, not ten thousand. That takes a service in front, such as Cloudflare.
 - **A maker with a second email** can still order from themselves, pay our commission and review themselves.
 - **Signing up says when an address already has an account.** Somebody can find out that way who is a member.
-- **Passwords** are stored scrambled with what the sign-in library brings. A stronger way needs one more package, `@node-rs/argon2`. It is written and waits for your yes.
 
 ## What was not checked
 
