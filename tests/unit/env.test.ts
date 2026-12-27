@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { env, resetEnvForTests } from "@/server/env";
 
-const KEYS = ["APP_URL", "AUTH_SECRET", "DATABASE_URL", "PAYMENTS", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRETS", "ALLOW_SIMULATED_PAYMENTS", "STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "NEXT_PHASE"];
+const KEYS = ["APP_URL", "AUTH_SECRET", "DATABASE_URL", "PAYMENTS", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRETS", "ALLOW_SIMULATED_PAYMENTS", "STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "SUPPORT_EMAIL", "NEXT_PHASE"];
 const LIVE = { APP_URL: "https://shop.example", AUTH_SECRET: "x".repeat(40), DATABASE_URL: "postgres://somewhere/fettle" };
 const start = (set: Record<string, string>, mode = "production") => {
   vi.stubEnv("NODE_ENV", mode);
@@ -22,6 +22,12 @@ describe("starting for real", () => {
     expect(() => start({ ...LIVE, AUTH_SECRET: "dev-only-secret-change-me-in-production-000000" })).toThrow(/a secret of your own/);
     expect(() => start({ ...LIVE, PAYMENTS: "simulated" })).toThrow(/refused in production/);
     expect(() => start({ ...LIVE, PAYMENTS: "stripe" })).toThrow(/needs STRIPE_SECRET_KEY/);
+  });
+
+  it("does not take money while nobody would hear that something went wrong with it", () => {
+    const paying = { ...LIVE, PAYMENTS: "stripe", STRIPE_SECRET_KEY: "sk_test_made_up", STRIPE_WEBHOOK_SECRETS: "whsec_made_up" };
+    expect(() => start(paying)).toThrow(/needs SUPPORT_EMAIL/);
+    expect(start({ ...paying, SUPPORT_EMAIL: "help@shop.example" }).PAYMENTS).toBe("stripe");
   });
 
   it("needs nothing to try things out, or to build", () => {

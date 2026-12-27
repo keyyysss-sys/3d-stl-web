@@ -3,7 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import type Stripe from "stripe";
 import { date, money } from "../../lib/format";
 import { db, schema } from "../db";
-import { notify, sendEmail } from "../email/outbox";
+import { notify, sendEmail, tellStaff } from "../email/outbox";
 import { env } from "../env";
 import { enqueue } from "../jobs/queue";
 import { closeCheckout } from "../orders/attempts";
@@ -59,7 +59,26 @@ export async function processStripeEvent(eventId: string): Promise<void> {
   }
 }
 
+/** Job: we stored a message and could not act on it, however often we tried. Somebody may have paid for something they are not getting. */
+export async function messageStuck(eventId: string, error: string): Promise<void> {
+  const [row] = await db.select({ type: schema.webhookEvents.type }).from(schema.webhookEvents).where(eq(schema.webhookEvents.id, eventId));
+  if (!row) return;
+  await tellStaff(db, {
+    kind: "staff-payment", dedupeKey: `staff-message:${eventId}`, subject: "A message from Stripe could not be handled",
+    body: ["Stripe told us about a payment, refund or payout, and we could not put it on record. A customer may have paid without getting their order.", [["Message", `${row.type}, ${eventId}`], ["What went wrong", error.slice(0, 300)]], "Look at it in Stripe’s dashboard, then try it again on the system page."], action: { label: "Open the system page", url: site("/admin/system") },
+  });
+}
+
+/**
+ * Whether a message is about this site's own money. Stripe sends a live site test messages from makers' accounts as well,
+ * and says to check: https://docs.stripe.com/connect/webhooks. What happens inside somebody else's account only matters
+ * to us when it is a payout to their bank.
+ */
+const isOurs = (event: { livemode: boolean; account?: string; type: string }) =>
+  event.livemode === !!env().STRIPE_SECRET_KEY?.includes("_live_") && (!event.account || event.type.startsWith("payout."));
+
 async function handle(event: Stripe.Event & { related_object?: { id: string }; account?: string }): Promise<void> {
+  if (!isOurs(event)) return;
   const type = event.type as string;
   if (type.startsWith("v2.core.account")) {
     if (event.related_object) await syncPayoutAccount(event.related_object.id);
@@ -71,6 +90,8 @@ async function handle(event: Stripe.Event & { related_object?: { id: string }; a
       const s = event.data.object as Stripe.Checkout.Session;
       // Bank debits complete the page before the money arrives. Only "paid" counts.
       if (s.payment_status !== "paid") return;
+      // The same Stripe account may sell something else as well. Every page of ours carries our number for it.
+      if (!s.client_reference_id && !s.metadata?.checkout_id) return;
       const paymentIntentId = idOf(s.payment_intent)!;
       const pi = await stripe().paymentIntents.retrieve(paymentIntentId);
       await recordPaid({ sessionId: s.id, paymentIntentId, chargeId: idOf(pi.latest_charge), amountCents: s.amount_total!, livemode: s.livemode });

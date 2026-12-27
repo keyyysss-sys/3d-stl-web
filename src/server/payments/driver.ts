@@ -20,6 +20,8 @@ export interface PaymentDriver {
   createSession(i: { checkoutId: string; email: string; lines: Line[]; successUrl: string; cancelUrl: string; expiresAt: Date; attempt: string }): Promise<{ sessionId: string; url: string }>;
   /** Closes an unpaid page. Says `complete` if the customer got there first. */
   expireSession(sessionId: string): Promise<"expired" | "complete">;
+  /** Asks what became of a payment page. Null unless the money has really been taken. */
+  paidOn(sessionId: string): Promise<{ paymentIntentId: string; chargeId: string | null; amountCents: number; livemode: boolean } | null>;
   refund(i: { id: string; tries: number; paymentIntentId: string; amountCents: number }): Promise<{ id: string; status: "succeeded" | "processing" | "failed" }>;
   /** What an earlier `transfer` for this id did, in case its answer never reached us. */
   findTransfer(i: { id: string; group: string }): Promise<{ id: string; sentCents: number } | null>;

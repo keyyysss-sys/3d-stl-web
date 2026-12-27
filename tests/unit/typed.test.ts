@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeOf, noNul, whole } from "@/lib/typed";
+import { codeOf, noNul, oneLine, whole, withoutLinks } from "@/lib/typed";
 import { f, read } from "@/server/action";
 import { one } from "@/ui/searched";
 import { z } from "zod";
@@ -24,5 +24,16 @@ describe("the character NUL", () => {
     const form = new FormData();
     for (const [k, v] of [["name", "Sam\0"], ["empty", "\0"], ["ids", "a\0"], ["ids", "\0"], ["json", JSON.stringify([{ label: "Post\0" }])]]) form.append(k, v);
     expect(read(form, { name: f.text("your name"), empty: f.maybe(), ids: z.array(z.string()), json: f.json(z.array(z.object({ label: z.string() }))) })).toEqual({ name: "Sam", empty: null, ids: ["a"], json: [{ label: "Post" }] });
+  });
+});
+
+describe("a title in an email", () => {
+  it("stays on one line", () => {
+    expect(oneLine("Gear\r\nBcc: everyone@example.test\u2028 for a\tdrill ")).toBe("Gear Bcc: everyone@example.test for a drill");
+  });
+
+  it("has nothing in it that a mail program turns into a link, and keeps its measurements", () => {
+    expect(withoutLinks("Win at https://evil.example/now or www.evil.co.uk, evil。example")).toBe("Win at evil example/now or www evil co uk, evil example");
+    for (const fine of ["Spacer M4.5x20, 0.4 mm. It broke.", "Knob for the 1.5 L kettle", "$120.00"]) expect(withoutLinks(fine)).toBe(fine);
   });
 });

@@ -6,12 +6,16 @@ import { db, schema, type Conn } from "../db";
 export class TooFast extends Error {
   constructor(message: string, readonly seconds: number) { super(message); }
 }
+/** This one has to wait for its turn, and the rest of its kind does not. That does not count as a try either. */
+export class NotYet extends Error {
+  constructor(message: string, readonly seconds: number) { super(message); }
+}
 /** Work of a kind that has to wait, and until when. Each worker keeps its own. */
 const resting = new Map<JobKind, number>();
 
 /** Every background job and what it needs. */
 export type JobPayloads = {
-  "model.analyse": { fileId: string };
+  "model.analyse": { fileId: string; /** Stands for the address it was sent from. */ from?: string };
   "slice.run": { sliceId: string };
   "order.offer": { orderId: string };
   "order.offer-expired": { assignmentId: string };
@@ -84,9 +88,9 @@ export function backoffSeconds(attempts: number, random = Math.random()): number
 
 /** Returns true when the job will not be tried again. */
 export async function markFailed(job: Job, error: unknown): Promise<boolean> {
-  if (error instanceof TooFast) {
+  if (error instanceof TooFast || error instanceof NotYet) {
     const until = Date.now() + error.seconds * 1000;
-    resting.set(job.kind as JobKind, until);
+    if (error instanceof TooFast) resting.set(job.kind as JobKind, until);
     await db.update(schema.jobs).set({ status: "queued", attempts: job.attempts - 1, runAt: new Date(until), lastError: describeError(error), lockedAt: null }).where(eq(schema.jobs.id, job.id));
     return false;
   }

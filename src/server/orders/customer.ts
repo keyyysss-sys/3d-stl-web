@@ -115,7 +115,7 @@ export async function adoptRefund(i: { id: string; paymentIntentId: string | nul
     // One of ours failed and someone paid the same amount from the dashboard instead. That is the one it settles.
     const [failed, ...more] = await tx.select({ id: R.id }).from(R).where(and(eq(R.paymentId, p.id), eq(R.amountCents, i.amountCents), refundOwed("refunds")));
     if (failed && !more.length) {
-      await tx.update(R).set({ providerRefundId: i.id }).where(eq(R.id, failed.id));
+      await tx.update(R).set({ providerRefundId: i.id, status: "processing" }).where(eq(R.id, failed.id));
       return;
     }
     const orders = await tx.select({ id: O.id }).from(O).where(eq(O.checkoutId, p.checkoutId)).orderBy(O.id);

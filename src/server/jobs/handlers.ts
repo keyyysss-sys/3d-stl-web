@@ -6,13 +6,15 @@ import { analyseFile } from "../mesh/service";
 import { checkWaitlist, expireOffer, offerOrder } from "../orders/assign";
 import { watchBalance } from "../payments/balance";
 import { autoComplete, refundStopped, runRefund, runTransfer } from "../payments/service";
-import { processStripeEvent } from "../payments/webhooks";
+import { messageStuck, processStripeEvent } from "../payments/webhooks";
 import { checkAsking, keepAsking } from "../quotes/manual";
 import { refreshWaitingQuotes } from "../quotes/service";
 import { forgetUnused } from "../retention";
 import { giveUpOnSlice, runSlice } from "../slicing/service";
+import { spend } from "../limits";
+import { POLICY } from "../../config";
 import { storage } from "../storage";
-import type { Job, JobKind, JobPayloads } from "./queue";
+import { NotYet, type Job, type JobKind, type JobPayloads } from "./queue";
 
 type Handler<K extends JobKind> = { run: (p: JobPayloads[K]) => Promise<unknown>; /** Runs once when retries are used up. */ dead?: (p: JobPayloads[K], error: string) => Promise<void> };
 
@@ -23,8 +25,15 @@ async function quotesAfterSlice(sliceId: string) {
 
 export const HANDLERS: { [K in JobKind]: Handler<K> } = {
   "model.analyse": {
-    run: async ({ fileId }) => {
-      await analyseFile(fileId);
+    run: async ({ fileId, from }) => {
+      const key = `analyse:${from}`, started = Date.now();
+      // A file can be made to take as long as we allow. Whoever sends many of those waits, and everybody else's go first.
+      if (from && (await spend(key, 0, 3600)) > POLICY.readingSecondsAnHour) throw new NotYet("Files from this address have already had their share of this hour", 600);
+      try {
+        await analyseFile(fileId);
+      } finally {
+        if (from) await spend(key, Math.round((Date.now() - started) / 1000), 3600);
+      }
       await refreshWaitingQuotes({ fileId });
     },
     dead: async ({ fileId }) => {
@@ -53,7 +62,7 @@ export const HANDLERS: { [K in JobKind]: Handler<K> } = {
     dead: ({ refundId }, error) => refundStopped(refundId, error),
   },
   "payment.balance": { run: () => watchBalance() },
-  "webhook.process": { run: ({ eventId }) => processStripeEvent(eventId) },
+  "webhook.process": { run: ({ eventId }) => processStripeEvent(eventId), dead: ({ eventId }, error) => messageStuck(eventId, error) },
   "design.sync": { run: ({ sourceId }) => syncSource(sourceId) },
   "waitlist.check": { run: async () => { await checkWaitlist(); await checkAsking(); } },
   "quote.ask": { run: ({ quoteId }) => keepAsking(quoteId) },

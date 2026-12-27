@@ -38,7 +38,8 @@ Stripe [lists Australia](https://docs.stripe.com/connect/separate-charges-and-tr
 5. Each destination has its own signing secret (`whsec_…`). Put all three in `STRIPE_WEBHOOK_SECRETS`, separated by commas.
 6. Under payment methods, start with **cards only** (Apple Pay and Google Pay come with them). Others work, but some take days to clear and have their own refund rules.
 7. Set your business name, logo and the name on card statements, so customers recognise the charge.
-8. Restart the site and the worker.
+8. Set `SUPPORT_EMAIL` to a mailbox that somebody reads. The site does not start with `PAYMENTS=stripe` without it, because that is where it writes when a payment needs a person.
+9. Restart the site and the worker.
 
 These steps come from Stripe's documentation as it was in December 2026. Nobody has followed them in a real account yet, so a label in the dashboard may be called something else.
 

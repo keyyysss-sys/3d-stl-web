@@ -12,7 +12,7 @@ import { earnings } from "@/server/orders/maker-view";
 import { orderView } from "@/server/orders/view";
 import { ourBalance, watchBalance } from "@/server/payments/balance";
 import { payments } from "@/server/payments/driver";
-import { startPayoutSetup } from "@/server/payments/service";
+import { startPayoutSetup, syncPayoutAccount } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { disputeEvent, refundEvent, type signedEvent } from "./fake-stripe";
 import { bought, contact, emails, home, openShop, order, priced } from "./shop";
@@ -108,6 +108,19 @@ describe("paying a maker", () => {
     expect((await order()).status).toBe("refunded");
     expect([...stripe.transfers.values()].map((t) => t.amount - t.amount_reversed)).toEqual([0]);
     expect(await transfer()).toMatchObject({ status: "reversed", amountCents: 0, sentCents: 0 });
+  });
+
+  it("looks again when their details come through while a payment is being held back for want of them", async () => {
+    const { o, share } = await finished(), [acct] = await db.select().from(schema.payoutAccounts);
+    await db.update(schema.payoutAccounts).set({ transfersActive: false });
+    // One worker has looked, found no details, and is about to write that down. Another hears that they are finished.
+    const [looking] = await db.update(schema.jobs).set({ status: "running", lockedAt: new Date() }).where(sql`kind = 'payment.transfer'`).returning();
+    await syncPayoutAccount(acct.providerAccountId);
+    await db.update(schema.transfers).set({ status: "blocked", blockedReason: "Payout details are not finished." });
+    await db.update(schema.jobs).set({ status: "done" }).where(sql`id = ${looking.id}`);
+    await drain();
+    expect(await transfer()).toMatchObject({ orderId: o.id, status: "paid", sentCents: share });
+    expect(stripe.transfers.size).toBe(1);
   });
 
   it("asks Stripe for an account again after someone corrects a name it refused", async () => {
@@ -252,6 +265,14 @@ describe("refunding a customer", () => {
     expect(await payment()).toMatchObject({ refundedCents: 0 });
     expect((await emails()).filter((k) => k === "refund-bounced" || k === "staff-refund").toSorted()).toEqual(["refund-bounced", "staff-refund"]);
     expect((await workload()).find((w) => w.kind === "refunds")!.n).toBe(1);
+    expect(await mismatches()).toEqual([]);
+  });
+
+  it("still owes it when Stripe's older message, that it had arrived, turns up last", async () => {
+    const { o, r, page } = await bounced();
+    await say(refundEvent("refund.updated", { ...r, intent: (await payment()).paymentIntentId!, status: "succeeded" }));
+    expect(await page()).toEqual([`failed ${o.totalCents}`]);
+    expect(await payment()).toMatchObject({ refundedCents: 0 });
     expect(await mismatches()).toEqual([]);
   });
 

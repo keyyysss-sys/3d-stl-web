@@ -9,8 +9,9 @@ import type { Viewer } from "@/server/files/service";
 import { checkoutQuotes } from "@/server/orders/checkout";
 import { confirmReceived, reportProblem } from "@/server/orders/customer";
 import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
-import { startPayoutSetup } from "@/server/payments/service";
+import { askIfPaid, startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
+import { tick } from "@/server/jobs/schedule";
 import { disputeEvent, refundEvent, signedEvent } from "./fake-stripe";
 import { bought, contact, emails, home, openShop, order, priced } from "./shop";
 import { drain, maker, pay, visitor } from "./world";
@@ -64,6 +65,96 @@ describe("payouts to a maker's bank", () => {
     const { row } = await withAccount();
     await say(signedEvent("payout.paid", { id: "po_9", object: "payout", amount: 1, status: "paid", arrival_date: 0 }, { account: "acct_stranger", secret: SIGNED_BY.connect }));
     expect(await row()).toBeUndefined();
+  });
+});
+
+describe("a message that never comes", () => {
+  /** The customer has paid on Stripe's page, and Stripe's message about it does not reach us. */
+  async function paidInSilence(v = visitor()) {
+    await maker("Coburg Prints", "coburg vic");
+    const q = await priced(v);
+    await checkoutQuotes(v, { quoteIds: [q.id], contact, shipTo: home, agreedTotalCents: q.price!.totalCents });
+    const o = await order(), session = [...stripe.sessions.values()].at(-1)!;
+    session.status = "complete";
+    const runOut = () => db.update(schema.checkouts).set({ expiresAt: new Date(Date.now() - 20 * 60_000) });
+    return { o, session, runOut };
+  }
+
+  it("is made up for as soon as the customer is back from paying", async () => {
+    const { o, session } = await paidInSilence();
+    expect(await askIfPaid(o.checkoutId)).toBe("paid");
+    await drain();
+    expect((await order()).status).toBe("finding_maker");
+    expect(await payment()).toMatchObject({ status: "succeeded", paymentIntentId: session.id.replace("cs_", "pi_"), chargeId: session.id.replace("cs_", "ch_") });
+    // The message turns up after all.
+    await pay(stripe, o.checkoutId);
+    await drain();
+    expect((await emails()).filter((k) => k === "order-paid")).toHaveLength(1);
+  });
+
+  it("is made up for when the page runs out, for a customer who never came back, and staff hear of it", async () => {
+    process.env.SUPPORT_EMAIL = "help@example.test";
+    resetEnvForTests();
+    try {
+      const { runOut } = await paidInSilence();
+      await runOut();
+      await tick();
+      expect((await order()).status).toBe("finding_maker");
+      const [told] = await db.select().from(schema.emails).where(eq(schema.emails.kind, "staff-payment"));
+      expect(told.subject).toMatch(/messages/);
+    } finally {
+      delete process.env.SUPPORT_EMAIL;
+      resetEnvForTests();
+    }
+  });
+
+  it("does not count money that is still on its way", async () => {
+    const { o, session, runOut } = await paidInSilence();
+    session.unpaid = true;
+    expect(await askIfPaid(o.checkoutId)).toBe("open");
+    await runOut();
+    await tick();
+    expect((await order()).status).toBe("awaiting_payment");
+  });
+
+  it("goes to a person when it came and could not be handled", async () => {
+    process.env.SUPPORT_EMAIL = "help@example.test";
+    resetEnvForTests();
+    try {
+      const ev = signedEvent("checkout.session.completed", { id: "cs_lost", object: "checkout.session", payment_status: "paid", payment_intent: "pi_lost", amount_total: 100, metadata: { checkout_id: "gone" }, livemode: false });
+      await acceptStripeEvent(ev.payload, ev.signature);
+      await db.update(schema.jobs).set({ maxAttempts: 1 });
+      await drain({ expectFailures: true });
+      expect((await emails())).toContain("staff-payment");
+    } finally {
+      delete process.env.SUPPORT_EMAIL;
+      resetEnvForTests();
+    }
+  });
+});
+
+describe("messages that are not about our money", () => {
+  it("leaves alone what another product in the same Stripe account sold", async () => {
+    await say(signedEvent("checkout.session.completed", { id: "cs_theirs", object: "checkout.session", payment_status: "paid", payment_intent: "pi_theirs", amount_total: 100, metadata: {}, livemode: false }));
+    expect((await db.select().from(schema.webhookEvents))[0].processedAt).not.toBeNull();
+  });
+
+  it("does not take a test payout for a real one, or the other way round", async () => {
+    const m = await maker("Coburg Prints", "coburg vic");
+    await startPayoutSetup(m.user, "/maker/payouts");
+    const [acct] = await db.select().from(schema.payoutAccounts);
+    await say(signedEvent("payout.paid", { id: "po_other", object: "payout", amount: 4200, status: "paid", arrival_date: 0 }, { account: acct.providerAccountId, secret: SIGNED_BY.connect, live: true }));
+    expect(await db.select().from(schema.payouts)).toEqual([]);
+  });
+
+  it("does not let a maker's own refunds in their own account touch an order", async () => {
+    const m = await maker("Coburg Prints", "coburg vic");
+    const { o } = await bought(stripe), { paymentIntentId } = await payment();
+    await acceptOrder(m.user.id, o.id);
+    const { payload } = refundEvent("refund.created", { id: "re_own", amount: o.totalCents, intent: paymentIntentId! });
+    const ev = signedEvent("refund.created", JSON.parse(payload).data.object, { account: "acct_somebody", secret: SIGNED_BY.connect });
+    await say(ev);
+    expect((await order()).status).toBe("accepted");
   });
 });
 

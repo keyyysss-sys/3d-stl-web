@@ -2,7 +2,7 @@ import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { POLICY } from "../../config";
 import { db, schema, type Conn } from "../db";
-import { notify, sendEmail, type EmailContent } from "../email/outbox";
+import { notify, sendEmail, tellStaff } from "../email/outbox";
 import { describeError } from "../../lib/describe-error";
 import { env } from "../env";
 import { Refused } from "../errors";
@@ -78,6 +78,20 @@ export async function recordPaid(i: { sessionId: string; paymentIntentId: string
   return outcome;
 }
 
+/**
+ * Asks the payment company itself whether a page was paid. Its message normally says so first. This is for when that
+ * message is late, lost, or was sent to the wrong address, because the customer's money has left them either way.
+ */
+export async function askIfPaid(checkoutId: string): Promise<"paid" | "open"> {
+  const [pay] = await db.select().from(P).where(and(eq(P.checkoutId, checkoutId), eq(P.status, "pending")));
+  const driver = payments();
+  if (!pay?.sessionId || driver?.name !== pay.provider) return "open";
+  const paid = await driver.paidOn(pay.sessionId);
+  if (!paid) return "open";
+  await recordPaid({ sessionId: pay.sessionId, ...paid });
+  return "paid";
+}
+
 /** Closes the brief to everyone who was not hired, and starts the clock on delivery. */
 async function openProject(tx: Conn, projectId: string): Promise<void> {
   const { projects: Proj, proposals: Prop, designRequests: Req } = schema;
@@ -119,12 +133,6 @@ function driverFor(provider: PaymentDriver["name"]): PaymentDriver {
   const driver = payments();
   if (driver?.name !== provider) throw new Error(`This was paid through ${provider}, which is not switched on.`);
   return driver;
-}
-
-/** Puts a money problem in the support inbox as well as on the staff pages, because someone is out of pocket until it is dealt with. */
-async function tellStaff(tx: Conn, e: Pick<EmailContent, "kind" | "dedupeKey" | "orderId" | "subject" | "body" | "action">): Promise<void> {
-  const inbox = env().SUPPORT_EMAIL;
-  if (inbox) await sendEmail(tx, { ...e, to: inbox });
 }
 
 /** Job: ask the payment company to send the money back. */
@@ -178,6 +186,8 @@ export async function settleRefund(at: { id: string; ours?: string }, status: "s
     const o = await lockOrder(tx, about.orderId);
     const [r] = await tx.select().from(R).where(which).for("update");
     if (!r || r.status === status) return;
+    // Once Stripe says one has failed, that is the end of it. An older message, that it had arrived, can still turn up after that.
+    if (status === "succeeded" && r.status === "failed" && r.providerRefundId === at.id) return;
     if (status === "succeeded") return refundArrived(tx, { ...r, providerRefundId: at.id }, o);
     const why = error ?? "no reason given";
     const [failed] = await tx.update(R).set({ status, error: why, providerRefundId: at.id, tries: r.tries + 1 }).where(eq(R.id, r.id)).returning();
@@ -422,6 +432,6 @@ export async function syncPayoutAccount(providerAccountId: string): Promise<void
   await db.transaction(async (tx) => {
     await tx.update(PA).set(s).where(eq(PA.id, acct.id));
     if (!s.transfersActive) return;
-    for (const t of await tx.select().from(T).where(and(eq(T.payeeUserId, acct.userId), inArray(T.status, ["blocked", "failed"])))) await payNow(tx, t.orderId);
+    for (const t of await tx.select().from(T).where(and(eq(T.payeeUserId, acct.userId), inArray(T.status, acct.transfersActive ? ["blocked", "failed"] : ["pending", "blocked", "failed"])))) await payNow(tx, t.orderId);
   });
 }
