@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import type { ReactNode } from "react";
 import { decideRefund, payAgain, refund, refundedByHand, resendRefund } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";

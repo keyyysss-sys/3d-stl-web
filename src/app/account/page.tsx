@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { Suspense, type ReactNode } from "react";

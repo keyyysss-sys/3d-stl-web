@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { askMakers, changeQuote, pay, takeHandQuote, tellMePrice, toggleBag, type Change } from "@/app/actions/shop";
 import { ALIKE, apart } from "@/lib/colour";

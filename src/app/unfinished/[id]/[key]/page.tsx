@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { count, money, when } from "@/lib/format";
 import { Refused } from "@/server/errors";

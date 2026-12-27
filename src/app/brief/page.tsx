@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { getViewer } from "@/server/auth/viewer";
 import { firstName } from "@/server/orders/maker-view";

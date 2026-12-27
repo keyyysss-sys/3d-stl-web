@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Fragment, Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense, type ReactNode } from "react";
 import { movingTo } from "@/server/auth/move";
 import { requireUser } from "@/server/auth/viewer";

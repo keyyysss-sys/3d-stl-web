@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { cx } from "@/lib/cx";
 import { money, moneyShort } from "@/lib/format";
 import { PrintButton } from "./print-button";

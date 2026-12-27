@@ -16,7 +16,7 @@ export default defineConfig({
     { name: "phone", use: { ...devices["Pixel 5"] } },
   ],
   webServer: [
-    { name: "site", command: "node .next/standalone/server.js", url: `${BASE}/api/health`, env: { ...RUN_ENV, PORT: String(PORT), HOSTNAME: "localhost" }, stdout: "ignore", stderr: "pipe" },
+    { name: "site", command: "node .next/standalone/serve.mjs", url: `${BASE}/api/health`, env: { ...RUN_ENV, PORT: String(PORT), HOSTNAME: "localhost", WEB_COPIES: "2" }, stdout: "ignore", stderr: "pipe" },
     { name: "worker", command: "node dist/index.js", url: `http://localhost:${WORKER_PORT}`, env: { ...RUN_ENV, WORKER_HEALTH_PORT: String(WORKER_PORT), WORKER_CONCURRENCY: "3" }, stdout: "ignore", stderr: "pipe", gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 } },
   ],
 });

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { io } from "next/cache";
 import { Suspense } from "react";
 import { licences, sources } from "@/server/public";

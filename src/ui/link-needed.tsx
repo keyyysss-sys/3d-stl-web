@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 
 /** Says how to get in without confirming whether the order exists. */
 export function LinkNeeded({ what, back, signedIn }: { what: "order" | "brief"; back: string; signedIn: boolean }) {

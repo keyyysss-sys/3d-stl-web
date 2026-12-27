@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { decidePrinter, decideProvider } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";

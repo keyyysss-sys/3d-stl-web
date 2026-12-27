@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/ui/link";
 import { useState } from "react";
 import { savePrinterForm } from "@/app/actions/making";
 import { cx } from "@/lib/cx";

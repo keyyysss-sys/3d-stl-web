@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build && node scripts/pack.mjs",
-    "start": "NODE_ENV=production node --env-file-if-exists=.env.local .next/standalone/server.js",
+    "start": "NODE_ENV=production node --env-file-if-exists=.env.local .next/standalone/serve.mjs",
     "lint": "eslint",
     "setup": "npm run db:migrate && npm run db:seed && npm run profiles && npm run originals:publish",
     "staff": "tsx --env-file-if-exists=.env.local scripts/grant-role.ts",

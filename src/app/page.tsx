@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { io } from "next/cache";
 import { Suspense, type CSSProperties, type ReactNode } from "react";
 import { cx } from "@/lib/cx";

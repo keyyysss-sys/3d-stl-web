@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { notOpenYet } from "./lib/not-open";
 import { missingSettings } from "./lib/settings";
-import { cookieOptions, VISITOR_COOKIE } from "./server/auth/cookies";
+import { cookieOptions, NEW_COOKIE, VISITOR_COOKIE } from "./server/auth/cookies";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -63,9 +63,12 @@ export async function proxy(req: NextRequest) {
   const res = known ? NextResponse.next() : NextResponse.next({ request: { headers: new Headers(req.headers) } });
   if (!known) {
     res.cookies.set(VISITOR_COOKIE, id, cookieOptions(365));
+    if (req.method === "GET") res.cookies.set(NEW_COOKIE, "1", cookieOptions(365));
     // Pages that are the same for everyone may be kept by a CDN. With an id on it, it would hand one person's bag and uploads to everybody.
     res.headers.set("cache-control", "private, no-store");
   }
+  // They did something, so from now on there may be things here that are theirs. Counting a visit is not something they did.
+  if (req.method !== "GET" && req.method !== "HEAD" && req.cookies.has(NEW_COOKIE) && req.nextUrl.pathname !== "/api/track") res.cookies.set(NEW_COOKIE, "", cookieOptions(0));
   // Uploaded files never come through here. They set a stricter policy of their own.
   if (!req.nextUrl.pathname.startsWith("/api/")) {
     const local = ["localhost", "127.0.0.1"].includes(req.nextUrl.hostname);

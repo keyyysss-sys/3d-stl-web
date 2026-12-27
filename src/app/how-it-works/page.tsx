@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 import { count, date, duration, grams, money } from "@/lib/format";

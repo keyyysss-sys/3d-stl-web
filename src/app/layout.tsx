@@ -19,6 +19,12 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: "#ffffff" };
 
+/**
+ * What a link preloads must be the same for everybody. The header reads cookies, and without this every link on screen
+ * makes the server draw a page for one person who may never open it.
+ */
+export const ensureStatic = "shell";
+
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-AU" className={`${main.variable} ${text.variable} ${marker.variable} ${drawing.variable}`}>

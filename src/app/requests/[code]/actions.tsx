@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { useState } from "react";
 import { approve, askSomeoneElse, closeBrief, hire, invite, requestChanges } from "@/app/actions/briefs";
 import { printProject } from "@/app/actions/shop";

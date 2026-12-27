@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { POLICY } from "@/config";
 import { date, day, money, when } from "@/lib/format";
 import type { earnings } from "@/server/orders/maker-view";

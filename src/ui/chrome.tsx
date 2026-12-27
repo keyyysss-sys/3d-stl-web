@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { io } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { cache, Suspense } from "react";

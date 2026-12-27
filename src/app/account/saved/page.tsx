@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { moneyShort } from "@/lib/format";
 import { savedThings } from "@/server/account";

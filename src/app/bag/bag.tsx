@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/ui/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useOptimistic, useState, useTransition } from "react";
 import { changeQuote, pay, toggleBag } from "@/app/actions/shop";

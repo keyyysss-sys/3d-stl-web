@@ -1,4 +1,6 @@
 export const VISITOR_COOKIE = "fettle_visitor";
+/** Says that this browser has only looked around. Until it does something, `scripts/ready.mjs` gives it the same pages as everybody else. */
+export const NEW_COOKIE = "fettle_new";
 /** Orders, briefs and prices this browser may open because someone followed the private link in an email. */
 export const KEYS_COOKIE = "fettle_orders";
 export const PLACE_COOKIE = "fettle_place";

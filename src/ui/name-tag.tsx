@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Fragment, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { hobbiesOf, intoText, joined } from "@/lib/hobbies";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { after } from "next/server";
 import { cx } from "@/lib/cx";
 import { fileSize, when } from "@/lib/format";

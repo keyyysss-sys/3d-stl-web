@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { EmptyMat } from "@/ui/empty-mat";
 
 /** Server messages never reach the browser. The code matches the full error in the server's log. */

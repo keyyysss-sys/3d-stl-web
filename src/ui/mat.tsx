@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import type { ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import { matStyle } from "@/lib/mats";

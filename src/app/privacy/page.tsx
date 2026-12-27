@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 import { BRAND, LEGAL, POLICY } from "@/config";
@@ -67,10 +67,11 @@ async function Policy() {
       <p>People, not programs, decide who can sell here, whose account is suspended, what happens to a problem you report, and which reviews and designs come down.</p>
     </> },
     { id: "cookies", title: "Cookies", body: <>
-      <p>Four, all ours. The site does not work properly without them, and none of them follows you anywhere else.</p>
+      <p>Five, all ours. The site does not work properly without them, and none of them follows you anywhere else.</p>
       <ul>
         <li>One keeps you signed in, for up to 30 days.</li>
         <li>One gives your browser a random number, so your uploads, prices, briefs, bag and saved things are still there if you have no account. It lasts a year.</li>
+        <li>One says that this browser has only looked around so far. It goes when you do something, such as upload a file.</li>
         <li>One remembers your suburb for a year.</li>
         <li>One lets this browser open an order, a brief or a price from the private link in an email. It lasts six months.</li>
       </ul>
