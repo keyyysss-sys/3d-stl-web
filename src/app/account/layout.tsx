@@ -3,13 +3,14 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { hats } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
+import { BarHold } from "@/ui/hold";
 import { SignOut } from "@/ui/sign-out";
 import { WorkBar } from "@/ui/work-bar";
 
 export const metadata: Metadata = { title: { default: "Your account", template: "%s | Your account" }, robots: { index: false } };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <><Suspense fallback={<div className="h-40 bg-mat" />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
+  return <><Suspense fallback={<BarHold tabs={4} />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
 }
 
 async function Bar() {

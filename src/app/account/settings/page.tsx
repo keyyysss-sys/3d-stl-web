@@ -5,6 +5,7 @@ import { movingTo } from "@/server/auth/move";
 import { requireUser } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { Notice, Status } from "@/ui/bits";
+import { Block, Holding, Line } from "@/ui/hold";
 import { ResendButton } from "@/ui/resend-button";
 import { one } from "@/ui/searched";
 import { EmailForm, NameForm, PasswordForm } from "./forms";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Settings" };
 
 type Props = PageProps<"/account/settings">;
 export default function Page({ searchParams }: Props) {
-  return <Suspense fallback={<div className="hold mt-10 h-[50vh]" />}><Settings params={searchParams} /></Suspense>;
+  return <Suspense fallback={<Holding><h1 className="mt-10 mb-6 text-2xl">Settings</h1>{[0, 1, 2].map((i) => <div key={i} className="grid gap-x-10 gap-y-4 border-t border-line py-8 md:grid-cols-[15rem_minmax(0,28rem)]"><Line className="w-28 text-lg" /><Block className="h-32" /></div>)}</Holding>}><Settings params={searchParams} /></Suspense>;
 }
 
 const Row = ({ title, children }: { title: string; children: ReactNode }) => <section className="grid gap-x-10 gap-y-4 border-t border-line py-8 first:border-t-2 first:border-ink md:grid-cols-[15rem_minmax(0,28rem)]"><h2 className="text-lg">{title}</h2><div>{children}</div></section>;

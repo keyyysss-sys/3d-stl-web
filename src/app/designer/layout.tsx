@@ -5,13 +5,14 @@ import { Suspense, type ReactNode } from "react";
 import { requireUser } from "@/server/auth/viewer";
 import { briefsWaiting } from "@/server/requests/designer-view";
 import { designerForUser } from "@/server/requests/service";
+import { BarHold } from "@/ui/hold";
 import { Taking, WorkBar } from "@/ui/work-bar";
 import { PauseStudio } from "./controls";
 
 export const metadata: Metadata = { title: { default: "Your studio", template: "%s | Your studio" }, robots: { index: false } };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <><Suspense fallback={<div className="h-40 bg-mat" />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
+  return <><Suspense fallback={<BarHold tabs={3} />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
 }
 
 async function Bar() {

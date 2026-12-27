@@ -12,6 +12,7 @@ import { savedAmong } from "@/server/saved";
 import { Notice, Prose, Rating, Specs, Swatch } from "@/ui/bits";
 import { BuildSpace } from "@/ui/build-space";
 import { UploadButton } from "@/ui/drop";
+import { Block, Holding, Line, LinesHold, Paper, TagHold } from "@/ui/hold";
 import { cm, MatBand, Thing, topOf, type Top } from "@/ui/mat";
 import { IntoLinks, NameTag } from "@/ui/name-tag";
 import { Chips, coloursOf, makerTag } from "@/ui/people";
@@ -26,8 +27,24 @@ export async function generateMetadata({ params }: PageProps<"/printers/[slug]">
 }
 
 export default function Page(p: PageProps<"/printers/[slug]">) {
-  return <Suspense fallback={<div className="h-[34rem] bg-mat" />}><Profile {...p} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Profile {...p} /></Suspense>;
 }
+
+const Coming = () => (
+  <Holding>
+    <MatBand className="pt-[calc(var(--cm)*0.8)] pb-[calc(var(--cm)*2)]">
+      <Line className="w-36 pt-5 text-sm" />
+      <div className="grid items-start gap-[calc(var(--cm)*1.5)] pt-4 xl:grid-cols-[calc(var(--cm)*19)_minmax(0,1fr)]">
+        <div className="max-xl:grid max-xl:items-start max-xl:gap-x-[calc(var(--cm)*1.5)] max-xl:lg:grid-cols-2">
+          <div><TagHold big /><Block className="mt-[var(--cm)] h-[calc(var(--cm)*2.1)] max-w-xs" /></div>
+          <Paper className="mt-[var(--cm)] p-6 max-xl:lg:mt-0"><Line className="w-56 text-xl" /><Line n={2} className="mt-2 mb-5 text-sm" /><Block className="h-13" /><Line n={2} className="mt-3 text-sm" /></Paper>
+        </div>
+        <div className="ml-auto hidden size-[calc(var(--cm)*25.6)] rounded-control border-[3px] border-dashed border-print xl:block" />
+      </div>
+    </MatBand>
+    <div className="wrap grid gap-x-16 gap-y-8 pt-12 pb-24 md:pt-16 lg:grid-cols-[minmax(0,1fr)_24rem]"><div><Line className="w-80 max-w-full text-3xl" /><Line n={4} className="prose mt-5 text-xl" /></div><LinesHold n={5} /></div>
+  </Holding>
+);
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 function daysText(d: number[]) {

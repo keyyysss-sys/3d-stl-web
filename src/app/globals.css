@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/*
+ * For the moment before our own faces arrive: fonts nearly every computer has, stretched until the words of this site run as wide as
+ * they will in ours. Then lines break in the same places and the page does not move. Bold needs its own, because ours is wider there.
+ */
+@font-face { font-family: "Main stand-in"; font-weight: 200 599; src: local("Arial"), local("Liberation Sans"); size-adjust: 99%; ascent-override: 97%; descent-override: 26.3%; line-gap-override: 0%; }
+@font-face { font-family: "Main stand-in"; font-weight: 600 900; src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold"); size-adjust: 102%; ascent-override: 94.1%; descent-override: 25.5%; line-gap-override: 0%; }
+@font-face { font-family: "Text stand-in"; src: local("Times New Roman"), local("TimesNewRomanPSMT"), local("Liberation Serif"); size-adjust: 117.6%; ascent-override: 88.1%; descent-override: 28.5%; line-gap-override: 0%; }
+
 /* The stock palette, sizes and shadows are removed, so nothing off-system can slip in. */
 @theme {
   --color-*: initial;
@@ -18,8 +26,8 @@
   --color-stop-pale: #fbe9e7;
 
   --font-*: initial;
-  --font-main: var(--face-main), "Trebuchet MS", Arial, sans-serif;
-  --font-text: var(--face-text), Georgia, serif;
+  --font-main: var(--face-main), "Main stand-in", "Trebuchet MS", Arial, sans-serif;
+  --font-text: var(--face-text), "Text stand-in", Georgia, serif;
   --font-drawing: var(--face-drawing), var(--face-main), sans-serif;
   --font-marker: var(--face-marker), var(--face-main), cursive;
 
@@ -251,3 +259,7 @@
 .working { height: 8px; border-radius: 2px; background: repeating-linear-gradient(115deg, var(--color-ink) 0 7px, var(--color-go) 7px 14px); background-size: 28px 100%; animation: feed 900ms linear infinite; }
 @keyframes breathe { 50% { opacity: 0.55; } }
 .hold { background: var(--color-desk); border-radius: var(--radius-picture); animation: breathe 1.6s ease-in-out infinite; }
+.on-dark .hold { background: rgb(var(--print) / 0.24); }
+.on-dark .bg-paper .hold { background: var(--color-desk); }
+/* While part of a page is still to come, the footer would stand in the wrong place and then be pushed away. So it waits. Pages left behind stay in the document, hidden, and do not count. */
+main:has(.hold:not([style*="display: none"], [style*="display: none"] *)) + footer { visibility: hidden; }

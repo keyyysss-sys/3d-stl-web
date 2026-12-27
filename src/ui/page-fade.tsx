@@ -13,12 +13,14 @@ export function PageFade() {
   useEffect(() => {
     // Back and forward go straight there. Phones that swipe back have already moved the page themselves.
     const back = () => { shown.current = location.pathname; };
-    addEventListener("popstate", back, true);
-    return () => removeEventListener("popstate", back, true);
+    addEventListener("popstate", back);
+    return () => removeEventListener("popstate", back);
   }, []);
   useLayoutEffect(() => {
     if (shown.current === path) return;
     shown.current = path;
+    // Next hears about it before the listener above does, and a page it still has is there at once.
+    if (window.event?.type === "popstate") return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     document.getElementById("main")?.animate({ opacity: [0.3, 1] }, { duration: 150, easing: "ease-out" });
   }, [path]);

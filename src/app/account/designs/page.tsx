@@ -6,6 +6,7 @@ import { listingsBy } from "@/server/account";
 import { requireUser } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { Empty, Notice, Status, type Tone } from "@/ui/bits";
+import { Holding, RowsHold } from "@/ui/hold";
 import { Tile } from "@/ui/look";
 import { Seen } from "@/ui/seen";
 import { TakeDown } from "./take-down";
@@ -13,7 +14,7 @@ import { TakeDown } from "./take-down";
 export const metadata: Metadata = { title: "Your designs" };
 
 export default function Page(p: PageProps<"/account/designs">) {
-  return <Suspense fallback={<div className="hold mt-10 h-[50vh]" />}><Listings {...p} /></Suspense>;
+  return <Suspense fallback={<Holding><h1 className="mt-10 mb-6 text-2xl">Your designs</h1><RowsHold n={3} picture="w-28" /></Holding>}><Listings {...p} /></Suspense>;
 }
 
 type Row = Awaited<ReturnType<typeof listingsBy>>[number];

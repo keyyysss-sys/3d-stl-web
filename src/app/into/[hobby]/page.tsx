@@ -9,6 +9,7 @@ import { getPlace } from "@/server/place";
 import { anybody, designers, designs, hobbies, makers, near } from "@/server/public";
 import { DesignCard, PricesNote } from "@/ui/design-card";
 import { UploadButton, UploadTile } from "@/ui/drop";
+import { Block, CardsHold, Holding, Line } from "@/ui/hold";
 import { MatBand, Thing, topOf, type Top } from "@/ui/mat";
 import { NameTag } from "@/ui/name-tag";
 import { DesignerCard, designerTag, MakerCard, makerTag, PEOPLE } from "@/ui/people";
@@ -25,8 +26,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default function Page({ params }: Props) {
-  return <Suspense fallback={<div className="h-[26rem] bg-mat" />}><Into params={params} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Into params={params} /></Suspense>;
 }
+
+const Coming = () => (
+  <Holding>
+    <MatBand className="min-h-[46rem] pt-[calc(var(--cm)*3)] pb-[calc(var(--cm)*3)] sm:min-h-[35rem] lg:min-h-0"><Line n={2} className="max-w-[9ch] text-4xl" /><Line n={2} className="mt-6 max-w-md text-xl" /><div className="mt-8 flex flex-wrap gap-3"><Block className="h-13 w-48" /><Block className="h-13 w-56" /></div></MatBand>
+    <div className="wrap pt-14 pb-20 md:pt-20"><Line className="w-72 text-3xl" /><CardsHold n={4} className="mt-8 grid grid-cols-2 gap-x-4 gap-y-9 md:gap-x-6 lg:grid-cols-4" /></div>
+  </Holding>
+);
 
 const SHOWN = 8, PRINT = 6, DRAW = 3;
 

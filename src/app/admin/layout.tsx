@@ -3,12 +3,13 @@ import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { workload, type WorkKind } from "@/server/admin/queries";
 import { requireStaff } from "@/server/auth/viewer";
+import { BarHold } from "@/ui/hold";
 import { WorkBar } from "@/ui/work-bar";
 
 export const metadata: Metadata = { title: { default: "Staff tools", template: "%s | Staff tools" }, robots: { index: false } };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <><Suspense fallback={<div className="h-40 bg-mat" />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
+  return <><Suspense fallback={<BarHold mat="black" tabs={8} />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
 }
 
 async function Bar() {

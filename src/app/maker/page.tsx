@@ -11,6 +11,7 @@ import { makerJobs, setupOf, type MakerJob } from "@/server/orders/maker-view";
 import { add, titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Nothing, Notice, Status } from "@/ui/bits";
+import { Holding, RowsHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Tile } from "@/ui/look";
 import { one } from "@/ui/searched";
@@ -18,7 +19,7 @@ import { Suspended } from "@/ui/suspended";
 import { plain } from "@/ui/words";
 
 export default function Page(p: PageProps<"/maker">) {
-  return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Jobs {...p} /></Suspense>;
+  return <Suspense fallback={<Holding><RowsHold className="mt-20" title="w-32 text-xl" picture="w-14" /></Holding>}><Jobs {...p} /></Suspense>;
 }
 
 async function Jobs({ searchParams }: PageProps<"/maker">) {

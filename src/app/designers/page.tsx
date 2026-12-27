@@ -9,17 +9,36 @@ import { matStyle } from "@/lib/mats";
 import { whole } from "@/lib/typed";
 import { designers, specialisations } from "@/server/public";
 import { PageHead, Rating, Studies } from "@/ui/bits";
+import { Block, HeadHold, Holding, Line, Paper, TagHold } from "@/ui/hold";
 import { NameTag } from "@/ui/name-tag";
 import { designerTag } from "@/ui/people";
 import { one, Searched } from "@/ui/searched";
+import { WidePicture } from "@/ui/wide-picture";
 import { AVAILABLE } from "@/ui/words";
 
 export const metadata: Metadata = { title: "Find a designer", description: "Students, hobbyists and working designers who can draw, fix or rebuild a part and hand it to a printer near you." };
 const PAGE = 60;
+const ROW = "mat grid items-start gap-[var(--cm)] p-4 pt-7 pl-7 md:p-[calc(var(--cm)*1.75)] md:pl-[calc(var(--cm)*2)] lg:grid-cols-[minmax(0,1fr)_21rem]", WORK = "flex gap-3 md:gap-[var(--cm)]", PHOTO = "lying relative block aspect-square max-w-[18rem] flex-1 overflow-hidden rounded-[3px] border-[6px] border-paper bg-bed md:border-8", TAG = "-mt-8 md:-mt-12 md:ml-[var(--cm)]";
 
 export default function Page({ searchParams }: PageProps<"/designers">) {
-  return <Suspense fallback={<div className="wrap py-14"><div className="hold h-[70vh]" /></div>}><Directory params={searchParams} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Directory params={searchParams} /></Suspense>;
 }
+
+const Coming = () => (
+  <Holding>
+    <div className="wrap pb-24">
+      <HeadHold wide="w-96" aside={<Block className="h-13 w-60" />} />
+      <div className="flex gap-x-6 gap-y-1 overflow-hidden border-t-2 border-ink pt-3 md:flex-wrap md:pt-4">{["w-20", "w-48", "w-24", "w-32", "w-48", "w-44", "w-28", "w-48", "w-40", "w-28", "w-36"].map((w, i) => <Line key={i} className={cx("shrink-0 border-b-[3px] border-transparent py-1.5", w)} />)}</div>
+      <div className="mt-14 border-t-2 border-ink pt-6"><Line className="w-40 text-2xl" /><Line n={2} className="mt-1 max-w-prose" /></div>
+      <div className="mt-7 grid gap-8">{[0, 1].map((i) => (
+        <div key={i} className={ROW}>
+          <div><div className={WORK}>{[0, 1, 2].map((w) => <div key={w} className={cx(PHOTO, w > 1 && "max-md:hidden")} />)}</div><TagHold className={cx("relative z-10 w-full max-w-[21rem]", TAG)} /></div>
+          <Paper className="p-5"><Line n={3} className="font-text text-xl leading-snug" /><Line n={4} className="mt-3 text-sm" /><div className="mt-4 flex justify-between border-t border-line pt-4"><Line className="w-32" /><Block className="h-11 w-32" /></div></Paper>
+        </div>
+      ))}</div>
+    </div>
+  </Holding>
+);
 
 async function Directory({ params }: { params: PageProps<"/designers">["searchParams"] }) {
   const p = await params, q = one(p.q), kinds = await specialisations();
@@ -69,6 +88,12 @@ function Group({ id, title, children, ...rows }: Shown & { id: string; title: st
   );
 }
 
+/** One picture of their work. The first row's are the biggest thing on the first screen, and phones show two of them. */
+function Photo({ src, first, hidden }: { src: string; first?: boolean; hidden: boolean }) {
+  const p = { src, alt: "", fill: true, sizes: "(min-width: 52rem) 22vw, 45vw", className: "object-cover" };
+  return first && hidden ? <WidePicture from="52rem" {...p} /> : <Image {...p} alt="" priority={first} />;
+}
+
 /** Their work lying on their mat, with their name tag, because people choose a designer by the work. */
 function Rows({ list, brief, first, level: Name }: Shown & { level: "h2" | "h3" }) {
   return (
@@ -77,12 +102,12 @@ function Rows({ list, brief, first, level: Name }: Shown & { level: "h2" | "h3" 
         const work = d.portfolio.filter((w) => w.imagePath || w.imageFileId).slice(0, 4);
         return (
           <li key={d.id}>
-            <div className="mat grid items-start gap-[var(--cm)] p-4 pt-7 pl-7 md:p-[calc(var(--cm)*1.75)] md:pl-[calc(var(--cm)*2)] lg:grid-cols-[minmax(0,1fr)_21rem]" style={matStyle(d.mat)}>
+            <div className={ROW} style={matStyle(d.mat)}>
               <div>
-                <div aria-hidden className="flex gap-3 md:gap-[var(--cm)]">
-                  {work.map((w, i) => <span key={w.id} className={cx("lying relative block aspect-square max-w-[18rem] flex-1 overflow-hidden rounded-[3px] border-[6px] border-paper bg-bed md:border-8", i > 1 && "max-md:hidden")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt="" fill priority={first && row === 0 && i < 2} sizes="(min-width: 52rem) 22vw, 45vw" className="object-cover" /></span>)}
+                <div aria-hidden className={WORK}>
+                  {work.map((w, i) => <span key={w.id} className={cx(PHOTO, i > 1 && "max-md:hidden")}><Photo src={w.imagePath ?? `/api/files/${w.imageFileId}`} first={first && row === 0} hidden={i > 1} /></span>)}
                 </div>
-                <NameTag tag={designerTag(d)} as={Name} href={`/designers/${d.slug}`} className={cx("z-10 w-full max-w-[21rem]", work.length > 0 && "-mt-8 md:-mt-12 md:ml-[var(--cm)]")} />
+                <NameTag tag={designerTag(d)} as={Name} href={`/designers/${d.slug}`} className={cx("z-10 w-full max-w-[21rem]", work.length > 0 && TAG)} />
               </div>
               <div className="lying rounded-picture bg-paper p-5 text-sm text-ink">
                 <p className="font-text text-xl leading-snug">{d.headline}</p>

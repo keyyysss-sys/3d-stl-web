@@ -55,7 +55,7 @@ async function takenDown(url: string): Promise<boolean> {
   return !!id && (await rows("select 1 from designs where image_file_id = $1 and status = 'hidden'", [id])).length > 0;
 }
 
-type Fixtures = { open: (who: string, opts?: { expect404?: boolean }) => Promise<Person> };
+type Fixtures = { open: (who: string, opts?: { expect404?: boolean; /** Its connection is going to drop. */ expectDrops?: boolean }) => Promise<Person> };
 
 export const test = base.extend<Fixtures>({
   /** Opens a separate browser for each person, and fails the test if any page complained in the console. */
@@ -66,7 +66,7 @@ export const test = base.extend<Fixtures>({
       const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": `10.${info.parallelIndex}.${info.workerIndex % 250}.${++address % 250}` } });
       contexts.push(context);
       const page = await context.newPage();
-      const note = (s: string, url = "") => { if (!/GPU stall|swiftshader|GroupMarkerNotSet/i.test(s) && !(opts.expect404 && /status of 404/.test(s))) said.push({ what: `${who} at ${new URL(page.url()).pathname}: ${s.slice(0, 400)} ${url}`, url }); };
+      const note = (s: string, url = "") => { if (!/GPU stall|swiftshader|GroupMarkerNotSet/i.test(s) && !(opts.expect404 && /status of 404/.test(s)) && !(opts.expectDrops && /net::ERR_CONNECTION_RESET/.test(s))) said.push({ what: `${who} at ${new URL(page.url()).pathname}: ${s.slice(0, 400)} ${url}`, url }); };
       page.on("console", (m) => ["error", "warning"].includes(m.type()) && note(m.text(), m.location().url));
       page.on("pageerror", (e) => note(`uncaught ${String(e)}`));
       page.on("dialog", (d) => void d.accept());

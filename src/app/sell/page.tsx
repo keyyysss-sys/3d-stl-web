@@ -24,26 +24,26 @@ export default function Page() {
   return (
     <>
       <Track event="landing" journey="sell" />
-      <Suspense fallback={<div className="h-[42rem] bg-mat" />}><Hello /></Suspense>
+      <Suspense fallback={<MatBand className="grid h-[69rem] items-center gap-x-[calc(var(--cm)*3)] py-[calc(var(--cm)*3)] max-lg:content-start lg:h-[44.75rem] lg:grid-cols-[minmax(0,1fr)_calc(var(--cm)*20)]"><div>{WORDS}</div></MatBand>}><Hello /></Suspense>
       <section className="bg-desk py-14 md:py-20" aria-labelledby="earn"><div className="wrap"><h2 id="earn" className="text-3xl">What would a job earn you?</h2><p className="prose mt-4 mb-9">Real print times and weights from our slicer, at whatever prices you like.</p><Suspense fallback={<div className="hold h-96" />}><Calculator /></Suspense></div></section>
       <Suspense fallback={<div className="hold h-96" />}><Rest /></Suspense>
     </>
   );
 }
 
+const WORDS = (
+  <>
+    <h1 id="sell" className="max-w-[10ch] text-4xl">Print for people near you</h1>
+    <p className="mt-5 w-fit max-w-xl bg-mat text-lg leading-relaxed sm:text-xl">Somebody close by has a broken part or a good idea, and no printer. You have one, and you know how to use it. We bring the jobs, the prices and the payments. You choose what to take and when to stop.</p>
+  </>
+);
 /** A tag to write on, or your own if you already have one. */
 async function Hello() {
   const { userId } = await getViewer(), [m, place] = await Promise.all([userId ? makerForUser(db, userId) : undefined, getPlace()]);
-  const words = (
-    <>
-      <h1 id="sell" className="max-w-[10ch] text-4xl">Print for people near you</h1>
-      <p className="mt-5 w-fit max-w-xl bg-mat text-lg leading-relaxed sm:text-xl">Somebody close by has a broken part or a good idea, and no printer. You have one, and you know how to use it. We bring the jobs, the prices and the payments. You choose what to take and when to stop.</p>
-    </>
-  );
-  if (!m) return <TryTag place={place?.suburb ?? null}>{words}</TryTag>;
+  if (!m) return <TryTag place={place?.suburb ?? null}>{WORDS}</TryTag>;
   return (
     <MatBand mat={m.mat} aria-labelledby="sell" className="grid items-center gap-x-[calc(var(--cm)*3)] gap-y-[calc(var(--cm)*2)] pt-[calc(var(--cm)*3)] pb-[calc(var(--cm)*3)] lg:grid-cols-[minmax(0,1fr)_calc(var(--cm)*20)]">
-      <div>{words}</div>
+      <div>{WORDS}</div>
       <div className="grid gap-[var(--cm)]"><NameTag big tag={makerTag(m)} /><Link href={m.status === "draft" ? "/sell/start" : "/maker"} className="btn btn-go w-full">{m.status === "draft" ? "Carry on setting up" : "Go to your workshop"}</Link></div>
     </MatBand>
   );

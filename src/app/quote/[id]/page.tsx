@@ -11,14 +11,25 @@ import { paymentMode } from "@/server/payments/driver";
 import { getPlace } from "@/server/place";
 import { quoteLink } from "@/server/quotes/service";
 import { lastDelivery, quoteView, type QuoteView } from "@/server/quotes/view";
+import { Block, Holding, Line, LinesHold, SheetHold } from "@/ui/hold";
 import { one } from "@/ui/searched";
 import { Desk } from "./desk";
 
 export const metadata: Metadata = { title: "Your price", robots: { index: false } };
 
 export default function Page({ params, searchParams }: PageProps<"/quote/[id]">) {
-  return <Suspense fallback={<div className="wrap grid gap-10 py-10 lg:grid-cols-[1fr_27rem]" role="status" aria-label="Loading your price"><div className="hold aspect-[4/3]" /><div className="hold h-[34rem]" /></div>}><Load params={params} searchParams={searchParams} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Load params={params} searchParams={searchParams} /></Suspense>;
 }
+
+const Coming = () => (
+  <Holding>
+    <div className="wrap grid grid-cols-1 gap-x-12 gap-y-8 pt-6 pb-32 lg:grid-cols-[minmax(0,1fr)_27rem] lg:grid-rows-[auto_1fr] lg:pb-20">
+      <div><Line className="w-96 max-w-full text-2xl" /><Line className="mt-1.5 w-72 max-w-full text-sm" /><Block className="mt-4 aspect-[4/3] sm:aspect-[16/10]" /></div>
+      <SheetHold className="self-start px-5 py-6 sm:px-6 lg:col-start-2 lg:row-span-2 lg:row-start-1"><Line className="w-48 text-xl" /><Line className="mt-2 w-56 text-sm" />{[0, 1, 2].map((i) => <Block key={i} className={i ? "mt-2 h-16" : "mt-10 h-16"} />)}<LinesHold n={4} className="mt-6" /><div className="mt-4 flex justify-between"><Line className="w-16" /><Line className="w-32 text-2xl" /></div><Block className="mt-8 h-13" /></SheetHold>
+      <div className="mt-2"><Line className="mb-3 w-28 text-lg" /><div className="grid gap-2 sm:grid-cols-2">{[0, 1, 2, 3].map((i) => <Block key={i} className="h-24" />)}</div></div>
+    </div>
+  </Holding>
+);
 
 async function Load({ params, searchParams }: PageProps<"/quote/[id]">) {
   const id = z.uuid().safeParse((await params).id);

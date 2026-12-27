@@ -14,6 +14,7 @@ import { titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { orderView, printSteps, type OrderView } from "@/server/orders/view";
 import { Docket, Notice, Said, Specs } from "@/ui/bits";
+import { Block, Holding, Line, LinesHold, Paper, SheetHold, TagHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { LinkNeeded } from "@/ui/link-needed";
 import { NameTag } from "@/ui/name-tag";
@@ -29,8 +30,27 @@ import { AgainButton, AskThemButton, CancelButton, ProblemForm, ReceivedButton, 
 export const metadata: Metadata = { title: "Your order", robots: { index: false }, referrer: "no-referrer" };
 
 export default function Page(p: PageProps<"/orders/[code]">) {
-  return <Suspense fallback={<div className="wrap py-12"><div className="hold h-[70vh]" /></div>}><Order {...p} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Order {...p} /></Suspense>;
 }
+
+const Coming = () => (
+  <Holding>
+    <div className="wrap pb-20">
+      <div className="pt-8 pb-6 md:pt-12"><Line className="w-64 max-w-full text-sm" /><Line className="mt-1 w-[28rem] max-w-full text-3xl" /></div>
+      <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="min-w-0">
+          <SheetHold className="p-6 sm:p-8"><Line className="w-80 max-w-full text-2xl" /><Line n={2} className="mt-3" /></SheetHold>
+          <div className="mt-9 flex gap-3">{[0, 1, 2, 3, 4, 5].map((i) => <Block key={i} className="h-[22px] flex-1" />)}</div>
+          <div className="mt-20 border-t-2 border-ink pt-5"><Line className="mb-5 w-56 text-xl" /><Block className="h-40" /></div>
+        </div>
+        <div>
+          <div className="mat grid gap-4 p-4 pt-7 pl-7"><Paper className="rounded-[3px]! p-1.5"><Block className="aspect-[4/3]" /></Paper><TagHold className="z-10 -mt-12 ml-4 w-full max-w-[min(18rem,calc(100%-1rem))]" /></div>
+          <LinesHold n={5} className="mt-3" /><LinesHold n={3} className="mt-8" />
+        </div>
+      </div>
+    </div>
+  </Holding>
+);
 
 async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
   const { code } = await params, viewer = await getViewer();

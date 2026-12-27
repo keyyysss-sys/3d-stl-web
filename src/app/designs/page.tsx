@@ -9,14 +9,28 @@ import { categories, designs } from "@/server/public";
 import { PageHead } from "@/ui/bits";
 import { DesignCard, PricesNote } from "@/ui/design-card";
 import { UploadButton } from "@/ui/drop";
+import { Block, CardsHold, HeadHold, Holding, Line } from "@/ui/hold";
 import { one, Searched } from "@/ui/searched";
 
 export const metadata: Metadata = { title: "Designs to print", description: "Ready-made designs with a price on every one. Pick one and a maker near you prints it." };
 const PER_PAGE = 24;
 
 export default function Page({ searchParams }: PageProps<"/designs">) {
-  return <Suspense fallback={<div className="wrap py-14"><div className="hold h-[70vh]" /></div>}><Catalogue params={searchParams} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Catalogue params={searchParams} /></Suspense>;
 }
+
+const GRID = "grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6";
+const Coming = () => (
+  <Holding>
+    <div className="wrap pb-20">
+      <HeadHold wide="w-96" aside={<Block className="h-13 w-full sm:w-[25rem]" />} />
+      <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[13rem_1fr]">
+        <div className="flex gap-5 overflow-hidden border-t-2 border-ink pt-3 lg:block lg:pt-0">{["w-24", "w-32", "w-36", "w-28", "w-20", "w-36", "w-32", "w-28"].map((w, i) => <Line key={i} className={cx("shrink-0 py-1.5 lg:border-b lg:border-line lg:py-2.5", w, "lg:w-full")} />)}</div>
+        <div><Line className="mb-5 w-[28rem] max-w-full text-sm" /><CardsHold n={6} className={GRID} /></div>
+      </div>
+    </div>
+  </Holding>
+);
 
 async function Catalogue({ params }: { params: PageProps<"/designs">["searchParams"] }) {
   const p = await params;
@@ -57,7 +71,7 @@ async function Catalogue({ params }: { params: PageProps<"/designs">["searchPara
             {into && <p className="mb-4 flex flex-wrap items-baseline gap-x-5 gap-y-1"><b>Only designs for people into {into.name}</b><Link href={to({ into: null })} className="link text-sm">Show all designs</Link></p>}
             <PricesNote items={items} className="mb-5" />
             {items.length ? (
-              <ul className="grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 md:gap-x-6">{items.map((d, i) => <li key={d.id} className="flex"><DesignCard d={d} className="w-full" priority={i < 3} sizes="(min-width: 66rem) 24vw, (min-width: 52rem) 33vw, 50vw" /></li>)}</ul>
+              <ul className={GRID}>{items.map((d, i) => <li key={d.id} className="flex"><DesignCard d={d} className="w-full" priority={i < 3} sizes="(min-width: 66rem) 24vw, (min-width: 52rem) 33vw, 50vw" /></li>)}</ul>
             ) : (
               <div className="border-y-2 border-ink py-10">
                 <h2 className="text-xl">{words ? `Nothing here matches “${words}” yet` : into ? `Nothing here for ${into.name} yet` : "Nothing in this category yet"}</h2>

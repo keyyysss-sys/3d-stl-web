@@ -9,10 +9,9 @@ import { describeError } from "@/lib/describe-error";
 import { unreadNews, waitingHere } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
 import { bagIds } from "@/server/bag";
-import { emailLive } from "@/server/email/outbox";
-import { env } from "@/server/env";
+import { notices } from "@/server/notices";
 import { anybody } from "@/server/public";
-import { LINKS, Menu, NavLinks, WORK } from "./nav";
+import { LINKS, Menu, NavLinks, PlainLinks, WORK } from "./nav";
 
 /** The name, on an offcut of the mat. */
 export function Plate({ className }: { className?: string }) {
@@ -40,12 +39,12 @@ async function Who() {
     const v = await getViewer();
     return [v, ...await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0, here()])] as const;
   });
-  if (!got) return <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag</Link>;
+  if (!got) return <Bag />;
   const [v, bag, news, guest] = got, n = v.user ? news : guest.answers;
   return (
     <>
       <Link href={v.user || guest.any ? "/account" : "/sign-in"} className={cx("py-1 text-sm font-bold whitespace-nowrap hover:underline", !n && !guest.any && "hidden sm:inline")}>{v.user ? "Account" : guest.any ? "Your things" : "Sign in"}{n > 0 && <Count n={n} of={v.user ? "new" : "waiting for you"} />}</Link>
-      <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag{bag.length > 0 && <Count n={bag.length} />}</Link>
+      <Bag n={bag.length} />
     </>
   );
 }
@@ -64,30 +63,37 @@ async function MenuFoot() {
   );
 }
 
-/** Says plainly when the people, the payments or the emails promised on screen are not real, and when there is nobody to print anything. */
+const TEST = "bg-ink px-4 py-2 text-center text-xs text-paper", THERE = "border-b-2 border-ink px-4 py-2.5 text-center text-sm";
+/** Says plainly what on this site is not real, and when there is nobody to print anything. */
 async function Strip() {
   await io();
-  const e = env(), there = await known(anybody) ?? "open";
-  const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", e.PAYMENTS === "off" && "nothing can be ordered yet", !emailLive() && "no email is sent"].filter((x) => x !== false);
+  const n = notices(await known(anybody) ?? "open");
   return (
     <>
-      {says.length > 0 && <p className="bg-ink px-4 py-2 text-center text-xs text-paper">Test site: {new Intl.ListFormat("en-AU").format(says)}.</p>}
-      {there !== "open" && <p className="border-b-2 border-ink px-4 py-2.5 text-center text-sm">{there === "empty" ? "We are just getting started, and nobody is taking print orders yet." : "Nobody is taking print orders right now."} Got a printer? <Link href="/sell" className="link font-bold">{there === "empty" ? "Be the first" : "Join in"}</Link>.</p>}
+      {n.test && <p className={TEST}>{n.test}</p>}
+      {n.there && <p className={THERE}>{n.there.say} <Link href="/sell" className="link font-bold">{n.there.join}</Link>.</p>}
     </>
   );
 }
+/** Stands exactly where the strip will. `/frame.css` puts the same words in, and shows only what this site has to say now. */
+const StripRoom = () => <><p className={cx("strip-test hidden", TEST)} /><p className={cx("strip-there hidden", THERE)}><b className="link" />.</p></>;
+
+const Bag = ({ n = 0 }: { n?: number }) => <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag{n > 0 && <Count n={n} />}</Link>;
 
 export function Header() {
   return (
     <>
-      <Suspense><Strip /></Suspense>
+      {/* eslint-disable-next-line @next/next/no-css-tags -- it is different on every site, so it cannot be built in */}
+      <link rel="stylesheet" href="/frame.css" precedence="frame" />
+      <Suspense fallback={<StripRoom />}><Strip /></Suspense>
       <header className="relative z-30 border-b-2 border-ink bg-paper">
         <div className="wrap flex h-16 items-center gap-7 md:h-[4.5rem]">
           <Link href="/" aria-label={`${BRAND.name}, home`} className="rounded-[7px]"><Plate /></Link>
-          <nav aria-label="Main" className="hidden items-center gap-6 text-sm font-bold lg:flex"><Suspense><NavLinks items={LINKS} /></Suspense></nav>
+          <nav aria-label="Main" className="hidden items-center gap-6 text-sm font-bold lg:flex"><Suspense fallback={<PlainLinks items={LINKS} />}><NavLinks items={LINKS} /></Suspense></nav>
           <div className="ml-auto flex items-center gap-5">
-            <nav aria-label="Work with us" className="hidden items-center gap-5 text-sm xl:flex"><Suspense><NavLinks items={WORK} /></Suspense></nav>
-            <Suspense fallback={<span className="h-6 w-16" />}><Who /></Suspense>
+            <nav aria-label="Work with us" className="hidden items-center gap-5 text-sm xl:flex"><Suspense fallback={<PlainLinks items={WORK} />}><NavLinks items={WORK} /></Suspense></nav>
+            {/* As wide as what a new visitor gets, so nothing beside it moves. */}
+            <Suspense fallback={<><span className="invisible hidden py-1 text-sm font-bold whitespace-nowrap sm:inline">Sign in</span><Bag /></>}><Who /></Suspense>
             <Menu signedIn={<Suspense><MenuFoot /></Suspense>} />
           </div>
         </div>

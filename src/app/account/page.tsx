@@ -13,6 +13,7 @@ import { emailLive } from "@/server/email/outbox";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { AgainButton } from "@/app/orders/[code]/actions";
 import { Notice, Status } from "@/ui/bits";
+import { Holding, RowsHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Tile } from "@/ui/look";
 import { ForgetMe } from "./forget-me";
@@ -21,7 +22,7 @@ import { one } from "@/ui/searched";
 import { plain } from "@/ui/words";
 
 export default function Page(p: PageProps<"/account">) {
-  return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Home {...p} /></Suspense>;
+  return <Suspense fallback={<Holding><RowsHold className="mt-18" title="w-56 text-2xl" picture="w-[4.5rem]" /></Holding>}><Home {...p} /></Suspense>;
 }
 
 /** Past orders come 200 at a time, up to this many times. */

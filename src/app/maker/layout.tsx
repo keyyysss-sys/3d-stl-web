@@ -6,13 +6,14 @@ import { requireUser } from "@/server/auth/viewer";
 import { db } from "@/server/db";
 import { makerForUser } from "@/server/orders/core";
 import { makerWaiting } from "@/server/orders/maker-view";
+import { BarHold } from "@/ui/hold";
 import { Taking, WorkBar } from "@/ui/work-bar";
 import { PauseShop } from "./controls";
 
 export const metadata: Metadata = { title: { default: "Your workshop", template: "%s | Your workshop" }, robots: { index: false } };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <><Suspense fallback={<div className="h-40 bg-mat" />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
+  return <><Suspense fallback={<BarHold tabs={5} />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
 }
 
 async function Bar() {

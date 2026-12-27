@@ -62,7 +62,7 @@ const Laid = ({ listed }: { listed?: string[] }) => (
   <ul aria-label="Some of the designs on this site" className="relative h-[calc(var(--cm)*15)] md:pointer-events-none md:absolute md:inset-0 md:h-auto md:*:pointer-events-auto">
     {PARTS.filter((p) => !listed || listed.includes(p.slug)).map(({ slug, name, phone, desk, label, className }) => (
       <li key={slug} className={cx("absolute top-[calc(var(--cm)*var(--y))] left-[calc(var(--cm)*var(--x))] md:top-[calc(var(--cm)*var(--dy))] md:left-[calc(var(--cm)*var(--dx))]", !phone && "max-md:hidden", !desk && "md:hidden", className)} style={{ "--x": phone?.[0], "--y": phone?.[1], "--dx": desk?.[0], "--dy": desk?.[1] } as CSSProperties}>
-        <Thing slug={slug} name={name} still={!listed} eager={!!phone && !!desk && !className} label={label} />
+        <Thing slug={slug} name={name} still={!listed} eager={!!phone && !!desk && (!className || "40rem")} label={label} />
       </li>
     ))}
   </ul>

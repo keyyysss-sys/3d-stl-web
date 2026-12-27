@@ -6,12 +6,13 @@ import { when } from "@/lib/format";
 import { requireUser } from "@/server/auth/viewer";
 import { inbox, LISTED } from "@/server/messages/service";
 import { Empty, Status } from "@/ui/bits";
+import { Holding, RowsHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 
 export const metadata: Metadata = { title: "Messages" };
 
 export default function Page() {
-  return <Suspense fallback={<div className="hold mt-10 h-[50vh]" />}><Inbox /></Suspense>;
+  return <Suspense fallback={<Holding><h1 className="mt-10 mb-6 text-2xl">Messages</h1><RowsHold n={6} className="max-w-4xl" /></Holding>}><Inbox /></Suspense>;
 }
 
 type Row = Awaited<ReturnType<typeof inbox>>[number];

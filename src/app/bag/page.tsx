@@ -6,13 +6,24 @@ import { emailLive } from "@/server/email/outbox";
 import { paymentMode } from "@/server/payments/driver";
 import { lastDelivery } from "@/server/quotes/view";
 import { Empty, PageHead } from "@/ui/bits";
+import { Block, HeadHold, Holding, Line, LinesHold, SheetHold } from "@/ui/hold";
 import { Bag } from "./bag";
 
 export const metadata: Metadata = { title: "Your bag", robots: { index: false } };
 
 export default function Page() {
-  return <div className="wrap pb-20"><Suspense fallback={<div className="hold mt-12 h-96" />}><Contents /></Suspense></div>;
+  return <div className="wrap pb-20"><Suspense fallback={<Coming />}><Contents /></Suspense></div>;
 }
+
+const Coming = () => (
+  <Holding>
+    <HeadHold title="Your bag" />
+    <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_26rem]">
+      <div className="border-t-2 border-ink">{[0, 1].map((i) => <div key={i} className="grid grid-cols-[5.5rem_1fr] gap-x-5 border-b border-line py-6 sm:grid-cols-[8rem_1fr]"><Block className="aspect-square" /><div><Line className="w-1/2 text-lg" /><Line className="mt-1 w-1/3 text-sm" /><Block className="mt-3 h-11 w-40" /></div></div>)}</div>
+      <SheetHold className="self-start px-5 py-6 sm:px-6"><LinesHold n={2} /><div className="mt-3 flex justify-between"><Line className="w-16" /><Line className="w-32 text-2xl" /></div><Block className="mt-6 h-13" /></SheetHold>
+    </div>
+  </Holding>
+);
 
 async function Contents() {
   const v = await getViewer();

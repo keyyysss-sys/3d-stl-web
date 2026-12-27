@@ -9,6 +9,7 @@ import { getPlace } from "@/server/place";
 import { anybody, makers, materials, near, printerModels } from "@/server/public";
 import { BuildSpace } from "@/ui/build-space";
 import { Filter, FilterForm } from "@/ui/filter-form";
+import { Block, Holding, Line, Paper, PeopleHold } from "@/ui/hold";
 import { MakerMap, pinsOf } from "@/ui/map";
 import { MatBand } from "@/ui/mat";
 import { MakerCard, PEOPLE } from "@/ui/people";
@@ -18,10 +19,26 @@ import { one, Searched } from "@/ui/searched";
 export const metadata: Metadata = { title: "Find a printer", description: "People around Australia with a printer at home who will print your part, nearest first." };
 
 export default function Page({ searchParams }: PageProps<"/printers">) {
-  return <Suspense fallback={<div className="h-[34rem] bg-mat" />}><Directory params={searchParams} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Directory params={searchParams} /></Suspense>;
 }
 
-const PAGE = 30;
+const PAGE = 30, TOP = "grid items-center gap-x-[calc(var(--cm)*2)] gap-y-8 pt-[calc(var(--cm)*0.8)] lg:grid-cols-[calc(var(--cm)*21)_minmax(0,1fr)]", MAP = "mb-8 w-full max-w-2xl justify-self-center lg:my-8";
+/** The map is there from the start. Only the pins are on their way. */
+const Coming = () => (
+  <Holding>
+    <MatBand className={TOP}>
+      <div className="pt-12 lg:pb-16">
+        <Line n={3} className="max-w-[12ch] text-4xl" /><Line n={3} className="mt-5 max-w-md text-lg" />
+        <Paper className="mt-7 max-w-md p-5"><Line className="mb-1 w-44 text-sm" /><Block className="h-13" /><Line className="mt-2 w-32 text-sm" /></Paper>
+      </div>
+      <MakerMap dark className={MAP} />
+    </MatBand>
+    <div className="wrap pt-12 pb-24 md:pt-16">
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5"><Line className="w-96 max-w-full text-3xl" /><div className="w-full md:w-[33.5rem]"><Line className="w-24 text-sm" /><Block className="mt-1.5 h-11" /></div></div>
+      <PeopleHold n={6} className="mt-9" />
+    </div>
+  </Holding>
+);
 
 async function Directory({ params }: { params: PageProps<"/printers">["searchParams"] }) {
   const p = await params, q = one(p.q), place = await getPlace(), from = near(place);
@@ -37,13 +54,13 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
   return (
     <>
       {q && <Searched q={q} here="printers" />}
-      <MatBand aria-labelledby="find" className="grid items-center gap-x-[calc(var(--cm)*2)] gap-y-8 pt-[calc(var(--cm)*0.8)] lg:grid-cols-[calc(var(--cm)*21)_minmax(0,1fr)]">
+      <MatBand aria-labelledby="find" className={TOP}>
         <div className="pt-12 lg:pb-16">
           <h1 id="find" className="max-w-[12ch] text-4xl">{place ? `Who prints near ${place.suburb}?` : "Find a printer near you"}</h1>
           <p className="mt-5 w-fit max-w-md bg-mat text-lg">{everyone.length ? `${count(everyone.length, "person", "people")} with a printer ${everyone.length === 1 ? "is" : "are"} taking work. When you price something, the nearest one who can make it is chosen for you, and you can switch.` : there === "empty" ? "Nobody is taking work yet." : "Nobody is taking work right now."}</p>
           <div className="lying mt-7 max-w-md rounded-picture bg-paper p-5 text-ink"><PlaceForm place={place} label={place ? "Change suburb" : "Your suburb or postcode"} /></div>
         </div>
-        <MakerMap dark className="mb-8 w-full max-w-2xl justify-self-center lg:my-8" pins={pinsOf(list, place)} you={place && { ...place, label: place.suburb }} />
+        <MakerMap dark className={MAP} pins={pinsOf(list, place)} you={place && { ...place, label: place.suburb }} />
       </MatBand>
       <div className="wrap pb-24">
         {!everyone.length && (

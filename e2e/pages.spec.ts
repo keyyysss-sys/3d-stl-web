@@ -1,5 +1,9 @@
 import { spawn } from "node:child_process";
-import { expect, rows, test, wellMade } from "./kit";
+import { statSync } from "node:fs";
+import { createServer, request, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { Page, Route } from "@playwright/test";
+import { cast, expect, rows, test, wellMade } from "./kit";
 import { PORT, RUN_ENV } from "./settings";
 
 /** Every page someone can reach by browsing: no console errors, nothing wider than the screen, no accessibility failures. */
@@ -106,6 +110,135 @@ test("an answer that hands out a visitor id is never one a CDN may keep", async 
     if (a.id) expect.soft(a.keep, `${path} asked with ${JSON.stringify(headers)}`).toMatch(/no-store/);
   }));
   expect(ids).toBeGreaterThan(PUBLIC.length);
+});
+
+/** Pages with something to wait for, and the file that holds the part of each that is made at build time. */
+const FRAMES: Record<string, string> = { "/": "index", "/designs": "designs", "/designs/star-knob-m8": "designs/[slug]", "/printers": "printers", "/printers/dana": "printers/[slug]", "/designers": "designers", "/designers/noor-haddad": "designers/[slug]", "/into/bikes": "into/[hobby]", "/bag": "bag" };
+
+test("nothing jumps while a page loads, and its biggest picture does not wait", async ({ browser, baseURL }, info) => {
+  // Stands between the browser and the site, and hands over the frame of a page a second before the rest, as a slow database would.
+  const late = createServer((q, s) => void q.pipe(request(baseURL + q.url!, { method: q.method, headers: { ...q.headers, "accept-encoding": "identity" } }, async (a: IncomingMessage) => {
+    s.writeHead(a.statusCode!, a.headers);
+    const frame = q.headers.accept?.includes("text/html") ? FRAMES[q.url!] : undefined, all = Buffer.concat(await a.toArray());
+    const at = frame ? statSync(`.next/standalone/.next/server/app/${frame}.html`).size : 0;
+    if (frame) { s.write(all.subarray(0, at)); await new Promise((r) => setTimeout(r, 1000)); }
+    s.end(all.subarray(at));
+  })));
+  await new Promise<void>((r) => late.listen(0, "127.0.0.1", r));
+  const context = await browser.newContext(info.project.use), width = info.project.use.viewport!.width;
+  await context.addInitScript(() => {
+    const seen = Object.assign(window, { moved: 0, who: [] as string[], lazy: "" });
+    new PerformanceObserver((l) => (l.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node?: Element }[] })[]).forEach((e) => { if (!e.hadRecentInput) { seen.moved += e.value; seen.who.push(...e.sources.map((x) => x.node?.nodeName ?? "")); } })).observe({ type: "layout-shift", buffered: true });
+    new PerformanceObserver((l) => { const e = (l.getEntries() as (PerformanceEntry & { element?: HTMLImageElement })[]).at(-1)!.element; seen.lazy = e?.loading === "lazy" ? e.currentSrc : ""; }).observe({ type: "largest-contentful-paint", buffered: true });
+  });
+  try {
+    for (const path of Object.keys(FRAMES)) {
+      const page = await context.newPage(), blocks = page.locator(".hold").filter({ visible: true });
+      await page.goto(`http://127.0.0.1:${(late.address() as AddressInfo).port}${path}`, { waitUntil: "commit" });
+      await expect(blocks.first(), path).toBeVisible();
+      expect.soft(await page.evaluate((w) => [...document.querySelectorAll(".hold")].filter((e) => !e.closest(".overflow-hidden") && e.getBoundingClientRect().right > w + 1).length, width), `${path}: grey blocks past the edge of the screen`).toBe(0);
+      await expect(blocks).toHaveCount(0);
+      await expect(page.getByRole("contentinfo")).toBeVisible();
+      await page.waitForLoadState("load");
+      await page.waitForTimeout(500);
+      const { moved, who, lazy } = await page.evaluate(() => { const { moved, who, lazy } = window as unknown as { moved: number; who: string[]; lazy: string }; return { moved, who, lazy }; });
+      expect.soft(moved, `${path} moved: ${who}`).toBeLessThan(0.1);
+      expect.soft(lazy, `${path}: its biggest picture is lazy`).toBe("");
+      await page.close();
+    }
+  } finally {
+    await context.close();
+    late.closeAllConnections();
+    late.close();
+  }
+});
+
+/** From now on nothing this person sends arrives, until the function it gives back is called. */
+async function cutOff(page: Page) {
+  const drop = (r: Route) => (r.request().method() === "POST" ? r.abort("connectionreset") : r.continue());
+  await page.route("**/*", drop);
+  return () => page.unroute("**/*", drop);
+}
+const LOST = "We lost the connection to the site";
+
+test("when the connection drops nobody loses what they typed, and sending it again works", async ({ open }) => {
+  const c = await open("customer", { expectDrops: true }), words = "A bracket that holds a cordless drill by its handle on a garage wall.";
+  await c.goto("/brief");
+  await c.field("What do you need?").fill("Drill bracket");
+  await c.field("Tell a designer about it").fill(words);
+  await c.field("Your first name").fill("Mika Lund");
+  let back = await cutOff(c.page);
+  await c.button("Choose who to ask").click();
+  await expect(c.text(LOST)).toBeInViewport();
+  await expect(c.field("Tell a designer about it")).toHaveValue(words);
+  await wellMade(c.page, "a brief that did not arrive");
+  await back();
+  await c.button("Choose who to ask").click();
+  await c.page.waitForURL(/\/requests\/R-/);
+
+  // Saving shows at once, and goes back when it did not arrive.
+  await c.goto("/designers/noor-haddad");
+  back = await cutOff(c.page);
+  await c.button("Save for later").click();
+  await expect(c.text(LOST)).toBeInViewport();
+  await expect(c.button("Save for later")).toBeEnabled();
+  await back();
+  await c.button("Save for later").click();
+  await expect(c.button("Saved. Remove it")).toBeVisible();
+});
+
+test("when the connection drops the bag stays usable", async ({ open }, info) => {
+  const c = await open("customer", { expectDrops: true });
+  await c.goto("/designs/star-knob-m8");
+  await c.button("Print this design").click();
+  await c.page.waitForURL(/\/quote\//);
+  await c.suburb(/Where is it going/, cast(info.project.name).near.suburb);
+  await expect(c.button("Add to bag and keep looking")).toBeEnabled();
+  let back = await cutOff(c.page);
+  await c.button("Add to bag and keep looking").click();
+  await expect(c.text(LOST)).toBeVisible();
+  await expect(c.button("Add to bag and keep looking")).toBeEnabled();
+  await back();
+  await c.button("Add to bag and keep looking").click();
+  await c.link("Open your bag").click();
+  await c.sees("Your bag");
+
+  back = await cutOff(c.page);
+  await c.field("Quantity").selectOption("2");
+  await expect(c.text(LOST)).toBeInViewport();
+  await expect(c.field("Quantity")).toHaveValue("1");
+  await c.button(/^Remove/).click();
+  await expect(c.text(LOST)).toBeInViewport();
+  await expect(c.button(/^Remove/)).toBeEnabled();
+  await wellMade(c.page, "a bag that did not hear back");
+  await back();
+  await c.field("Quantity").selectOption("2");
+  await expect(c.text(LOST)).toBeHidden();
+  await expect(c.field("Quantity")).toHaveValue("2");
+  await c.button(/^Remove/).click();
+  await c.sees("Nothing in it yet");
+});
+
+test("a new page fades in, and only then, and never for people who want less movement", async ({ browser }, info) => {
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    const context = await browser.newContext({ ...info.project.use, reducedMotion }), page = await context.newPage(), moves = reducedMotion === "reduce" ? 0 : 1;
+    await context.addInitScript(() => {
+      const w = Object.assign(window, { fades: [] as number[] }), animate = Element.prototype.animate;
+      Element.prototype.animate = function (...how) { if (this.id === "main") w.fades.push((how[1] as KeyframeAnimationOptions).duration as number); return animate.apply(this, how); };
+    });
+    const fades = () => page.evaluate(() => (window as unknown as { fades: number[] }).fades), h1 = page.getByRole("heading", { level: 1 }).filter({ visible: true });
+    await page.goto("/terms");
+    await expect(h1).toContainText("Terms");
+    expect(await fades(), "the first visit").toEqual([]);
+    await page.getByRole("contentinfo").getByRole("link", { name: "How it works" }).click();
+    await expect(h1).not.toContainText("Terms");
+    expect(await fades()).toHaveLength(moves);
+    for (const ms of await fades()) expect(ms).toBeLessThanOrEqual(200);
+    await page.goBack();
+    await expect(h1).toContainText("Terms");
+    expect(await fades(), "going back").toHaveLength(moves);
+    await context.close();
+  }
 });
 
 test("without its database the site keeps its menu, and every page that can do without", async ({ browser }, info) => {

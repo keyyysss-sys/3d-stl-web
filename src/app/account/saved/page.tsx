@@ -7,13 +7,14 @@ import { savedThings } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
 import { DemoTag, Empty, Status } from "@/ui/bits";
 import { DesignCard, PricesNote } from "@/ui/design-card";
+import { CardsHold, Holding, Line } from "@/ui/hold";
 import { SaveButton } from "@/ui/save-button";
 import { AVAILABLE } from "@/ui/words";
 
 export const metadata: Metadata = { title: "Saved" };
 
 export default function Page() {
-  return <Suspense fallback={<div className="hold mt-10 h-[50vh]" />}><Saved /></Suspense>;
+  return <Suspense fallback={<Holding><h1 className="mt-10 text-2xl">Saved</h1><div className="mt-8 border-t-2 border-ink pt-4"><Line className="w-32 text-xl" /><CardsHold n={4} className="mt-5 grid grid-cols-2 gap-x-4 gap-y-10 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6" /></div></Holding>}><Saved /></Suspense>;
 }
 
 async function Saved() {
