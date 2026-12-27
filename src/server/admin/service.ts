@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { notApproved, SENT_BACK, SETUP_PAGE, SUSPENDED, WORK_PAGE } from "../../ui/words";
 import { db, schema, type Tx } from "../db";
@@ -9,7 +9,7 @@ import { getFile } from "../files/service";
 import { enqueue } from "../jobs/queue";
 import { originalOf, resizedCopy } from "../mesh/resize";
 import { lookAtWaiting, moveJobOn, onHold, withdrawOffers } from "../orders/assign";
-import { closeAttemptsToHire } from "../orders/checkout";
+import { closeAttemptsToHire } from "../orders/attempts";
 import { hasOpenProblem, lockOrder, logEvent, move, refundsOf, site, userEmail } from "../orders/core";
 import { decideRefund, stopWork } from "../orders/customer";
 import { resume } from "../orders/finish";
@@ -106,6 +106,7 @@ export async function reviewDesign(s: Staff, id: string, d: Decision): Promise<v
     const D = schema.designs;
     const [design] = await tx.select().from(D).where(eq(D.id, id)).for("update");
     if (!design) throw new Refused("We could not find that design.", 404);
+    if (design.status === (d.approve ? "published" : "hidden")) throw new Refused(`This design is already ${d.approve ? "listed" : "off the site"}.`, 409);
     if (d.approve) {
       const [a] = design.modelFileId ? await tx.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, design.modelFileId)) : [];
       if (design.modelFileId && a?.status !== "ready") throw new Refused("The 3D file has not been read successfully yet, so it cannot be published.", 409);
@@ -181,8 +182,10 @@ export async function closeReport(s: Staff, id: string, actioned: boolean): Prom
 
 export async function answerRefund(s: Staff, refundId: string, i: { approve: boolean; amountCents: number; note: string }): Promise<void> {
   adminOnly(s);
-  await decideRefund(s.id, refundId, i);
-  await db.transaction((tx) => audit(tx, s, i.approve ? "refund.approved" : "refund.declined", refundId, `${i.approve ? money(i.amountCents) : ""} ${i.note}`.trim()));
+  await db.transaction(async (tx) => {
+    await decideRefund(s.id, refundId, i, tx);
+    await audit(tx, s, i.approve ? "refund.approved" : "refund.declined", refundId, `${i.approve ? money(i.amountCents) : ""} ${i.note}`.trim());
+  });
 }
 
 /** A refund did not go through. Tries the same one again. */
@@ -211,13 +214,20 @@ export async function payAgain(s: Staff, orderId: string): Promise<void> {
   });
 }
 
-/** Refund without a customer request, for example when a maker reports a problem themselves. A full refund also stops the work. */
-export async function refundOrder(s: Staff, orderId: string, amountCents: number, note: string): Promise<void> {
+/**
+ * Refund without a customer request, for example when a maker reports a problem themselves. A full refund also stops the work.
+ * `again` means our answer to an earlier try never reached them. If that one did arrive, this must not send the money twice.
+ */
+export async function refundOrder(s: Staff, orderId: string, amountCents: number, note: string, again = false): Promise<void> {
   adminOnly(s);
   if (note.trim().length < 5) throw new Refused("Say why. The customer will see this.");
   await db.transaction(async (tx) => {
     if ((await refundsOf(tx, orderId)).some((r) => r.owed)) throw new Refused("A refund on this order did not go through. Send that one again first, or record how else they got it.", 409);
-    const o = await leaveParcel(tx, await lockOrder(tx, orderId), { actor: "staff", userId: s.id });
+    const found = await lockOrder(tx, orderId);
+    const R = schema.refunds;
+    const sent = again && (await tx.select({ id: R.id }).from(R).where(and(eq(R.orderId, orderId), eq(R.decidedBy, s.id), eq(R.amountCents, amountCents), eq(R.reason, note), gt(R.createdAt, new Date(Date.now() - 3600_000)))));
+    if (sent && sent.length) return;
+    const o = await leaveParcel(tx, found, { actor: "staff", userId: s.id });
     if (o.status === "refunded") throw new Refused("The customer already has all their money back for this order.", 409);
     const all = amountCents === o.totalCents - (await refundedSoFar(tx, o.id));
     if (!all && !canPartRefund(o)) throw new Refused("This can still move to another maker, who has to be paid in full. Refund all of it, or wait until it has been posted.", 409);

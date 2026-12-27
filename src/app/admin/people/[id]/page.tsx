@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { changeRole, suspend } from "@/app/actions/staff";
@@ -47,7 +47,7 @@ async function Person({ params }: PageProps<"/admin/people/[id]">) {
           )}
           {designer && (
             <section aria-labelledby="h-designer">
-              <h2 id="h-designer" className="flex flex-wrap items-center gap-3 text-xl">{designer.status === "active" ? <Link href={`/designers/${designer.slug}`} className="link">{designer.displayName}</Link> : designer.displayName}<ProviderStatus status={designer.status} paused={!!designer.pausedAt} /></h2>
+              <h2 id="h-designer" className="flex flex-wrap items-center gap-3 text-xl">{designer.status === "active" && !designer.pausedAt ? <Link href={`/designers/${designer.slug}`} className="link">{designer.displayName}</Link> : designer.displayName}<ProviderStatus status={designer.status} paused={!!designer.pausedAt} /></h2>
               <p className="mt-1 text-sm text-ash">Designs for people</p>
               <Specs className="mt-4" rows={[["Where", `${designer.suburb ?? ""} ${designer.state ?? ""}`.trim() || "Not given"], ["Studying", designer.schoolEmail ? `${designer.course}, ${designer.school}` : "No"],
                 ...(designer.schoolEmail ? [["School email", `${designer.schoolEmail}, ${studentOf(designer) ? `confirmed ${date(designer.schoolConfirmedAt!)}` : "not confirmed"}`] as [string, string]] : []), ["Rating", <Rating key="r" sum={designer.ratingSum} count={designer.ratingCount} />], ["Projects", String(v.designed.length)]]} />
@@ -70,7 +70,7 @@ async function Person({ params }: PageProps<"/admin/people/[id]">) {
               {u.id === user.id ? <p className="mt-2 text-sm text-ash">You cannot change your own role.</p> : <Actions><Act action={changeRole} send={{ id: u.id }} label="Change role" busy="Saving" fields={[{ kind: "pick", name: "role", label: "Role", value: u.role, options: [{ value: "member", label: "Ordinary account" }, { value: "support", label: "Support" }, { value: "admin", label: "Administrator" }] }]} yes="Save role" /></Actions>}
             </section>
           )}
-          {v.log.length > 0 && <section aria-labelledby="h-log"><h2 id="h-log" className="mb-2 text-lg">What staff did</h2><ul className="border-t border-line text-sm">{v.log.map((l) => <li key={l.id} className="border-b border-line py-2.5">{did(l.action)}{l.detail && <span className="block text-ash">{l.detail}</span>}<span className="block text-ash">{l.by ?? "Someone"}, {when(l.at)}</span></li>)}</ul></section>}
+          {v.log.length > 0 && <section aria-labelledby="h-log"><h2 id="h-log" className="mb-2 text-lg">What was changed</h2><ul className="border-t border-line text-sm">{v.log.map((l) => <li key={l.id} className="border-b border-line py-2.5">{did(l.action)}{l.action === "user.email" ? <span className="block break-all text-ash">It was {l.target}</span> : l.detail && <span className="block text-ash">{l.detail}</span>}<span className="block text-ash">{l.by ?? "Someone"}, {when(l.at)}</span></li>)}</ul></section>}
         </aside>
       </div>
     </>

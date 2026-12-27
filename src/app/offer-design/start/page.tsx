@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { StudioForm } from "@/app/designer/profile/profile-form";
 import { Services } from "@/app/designer/profile/services";
 import { Portfolio } from "@/app/designer/profile/work";
 import { SendForReview } from "@/app/designer/controls";
+import { cx } from "@/lib/cx";
 import { moneyShort } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { getViewer } from "@/server/auth/viewer";
 import { env } from "@/server/env";
 import { askedToChange, earnings } from "@/server/orders/maker-view";
@@ -18,6 +20,8 @@ import { studioPage, studioSetup } from "@/server/requests/designer-view";
 import { designerForUser } from "@/server/requests/service";
 import { Notice, Studies } from "@/ui/bits";
 import { ConfirmFirst } from "@/ui/confirm-first";
+import { NameTag } from "@/ui/name-tag";
+import { designerTag } from "@/ui/people";
 import { SchoolNote } from "@/ui/school-note";
 import { PayoutSetup } from "@/ui/earnings";
 import { one } from "@/ui/searched";
@@ -100,14 +104,16 @@ function Check({ page: { studio: s, services, work }, email, confirmed }: { page
   return (
     <>
       <p className="max-w-prose">This is what customers will see. We look over every new designer by hand and let you know when you are live.</p>
-      <div className="sign sign-flush mt-6 p-6 sm:p-7">
-        {pics.length > 0 && <div className="mb-6 grid h-44 grid-flow-col gap-2 sm:h-56">{pics.slice(0, 3).map((w) => <span key={w.id} className="relative overflow-hidden rounded-picture bg-bed"><Image src={w.image!} alt={w.title} fill loading="eager" unoptimized className="object-cover" /></span>)}</div>}
-        <h2 className="text-2xl">{s.displayName}</h2>
-        <p className="mt-1.5 font-text text-xl leading-snug">{s.headline}</p>
-        {s.study?.confirmed && <p className="mt-2 text-sm"><Studies s={s.study} /></p>}
-        <p className="mt-2 text-sm">{s.suburb}, {s.state}. {AVAILABLE[s.availability]}. Projects from {moneyShort(s.minimumProjectCents)}.</p>
-        <ul className="mt-5 border-t border-line text-sm">{services.map((x) => <li key={x.id} className="flex justify-between gap-6 border-b border-line py-3"><b>{x.title}</b><span className="figures whitespace-nowrap">{moneyShort(x.priceCents)}{x.pricing === "hourly" && " an hour"}</span></li>)}</ul>
-        {pics.length < work.length && <p className="mt-4 text-sm text-ash">{work.length - pics.length === 1 ? "One more piece is" : `${work.length - pics.length} more pieces are`} shown as a link.</p>}
+      <div className="mat mt-6 grid gap-5 p-4 pt-7 pl-7 sm:p-6 sm:pt-9 sm:pl-9" style={matStyle(s.mat)}>
+        <NameTag big as="h2" tag={designerTag({ ...s, isDemo: false })} className="w-full max-w-sm" />
+        {pics.length > 0 && <div className={cx("grid gap-4", ["max-w-64", "max-w-[33rem] grid-cols-2"][pics.length - 1] ?? "grid-cols-3")}>{pics.slice(0, 3).map((w) => <span key={w.id} className="lying relative aspect-square overflow-hidden rounded-[3px] border-[6px] border-paper bg-bed"><Image src={w.image!} alt={w.title} fill loading="eager" unoptimized className="object-cover" /></span>)}</div>}
+        <div className="lying rounded-[3px] bg-paper p-5 text-ink sm:p-6">
+          <p className="font-text text-xl leading-snug">{s.headline}</p>
+          {s.study?.confirmed && <p className="mt-2 text-sm"><Studies s={s.study} /></p>}
+          <p className="mt-2 text-sm">{s.suburb}, {s.state}. {AVAILABLE[s.availability]}. Projects from {moneyShort(s.minimumProjectCents)}.</p>
+          <ul className="mt-5 border-t border-line text-sm">{services.map((x) => <li key={x.id} className="flex justify-between gap-6 border-b border-line py-3"><b>{x.title}</b><span className="figures whitespace-nowrap">{moneyShort(x.priceCents)}{x.pricing === "hourly" && " an hour"}</span></li>)}</ul>
+          {pics.length < work.length && <p className="mt-4 text-sm text-ash">{work.length - pics.length === 1 ? "One more piece is" : `${work.length - pics.length} more pieces are`} shown as a link.</p>}
+        </div>
       </div>
       <p className="mt-5 max-w-prose text-sm">By sending this you confirm that the work shown is yours to show, and that you are 18 or older.</p>
       {!confirmed && <Notice className="mt-7" title="Confirm your email first"><ConfirmFirst email={email} /></Notice>}

@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, db, schema } from "@/server/db";
 import { readableFile } from "@/server/files/access";
 import { checkUpload, claimVisitorWork, startUpload } from "@/server/files/service";
-import { addPortfolioItem, saveService, submitDesigner } from "@/server/people/designers";
+import { addPortfolioItem, removeService, saveService, submitDesigner } from "@/server/people/designers";
 import { distanceKm } from "@/server/geo";
 import { listMakers, savePrinter, saveMakerProfile, setPrinterStatus } from "@/server/people/makers";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
@@ -61,9 +61,9 @@ describe("maker privacy and rules", () => {
     const [pub] = await listMakers({ includeDemo: false });
     const text = JSON.stringify(pub);
     expect(text).not.toMatch(/Private Street/);
-    expect(text).not.toContain(String(row.lat));
-    expect(text).not.toContain(String(row.lng));
-    expect([pub.publicLat, pub.publicLng]).not.toEqual([row.lat, row.lng]);
+    expect(text).not.toMatch(/"(lat|lng|precision|postcode|addressLine1)":/);
+    // By distance, because a shift due east or west leaves the latitude almost as it was.
+    expect(distanceKm({ lat: row.lat!, lng: row.lng! }, { lat: pub.publicLat!, lng: pub.publicLng! })).toBeGreaterThan(0.29);
     const [c] = await findPrinters({ need: { size: [10, 10, 10], materialId: "pla", autoOrient: true }, method: "ship", from: null, limit: 1 });
     expect(JSON.stringify(c)).not.toMatch(/Private Street/);
   });
@@ -125,6 +125,27 @@ describe("maker privacy and rules", () => {
     await addPortfolioItem(d.user.id, { title: "Dishwasher wheel", description: "", imageFileId: null, externalUrl: "https://example.test/wheel" });
     await submitDesigner(d.user.id);
     expect(await status()).toBe("pending_review");
+  });
+
+  it("keeps a profile to a length somebody would read", async () => {
+    const d = await designer("Priya Designs"), SV = schema.designerServices, PI = schema.portfolioItems;
+    const service = { title: "Replacement parts", description: "I measure and redraw broken plastic parts.", pricing: "fixed" as const, priceCents: 9000, deliveryDays: 5 }, work = { title: "Dishwasher wheel", description: "", imageFileId: null, externalUrl: "https://example.test/wheel" };
+    await db.insert(SV).values(Array.from({ length: 20 }, () => ({ ...service, designerId: d.id })));
+    await db.insert(PI).values(Array.from({ length: 30 }, (_, position) => ({ ...work, position, designerId: d.id })));
+    await expect(saveService(d.user.id, null, service)).rejects.toThrow(/20 services/);
+    await expect(addPortfolioItem(d.user.id, work)).rejects.toThrow(/30 pieces/);
+    // Changing one still works, and so does adding one after another has gone.
+    const [one] = await db.select().from(SV);
+    await saveService(d.user.id, one.id, { ...service, priceCents: 9500 });
+    await removeService(d.user.id, one.id);
+    await saveService(d.user.id, null, service);
+
+    const m = await maker("Coburg Prints", "coburg vic"), [p] = await db.select().from(schema.printers);
+    await db.insert(schema.printers).values(Array.from({ length: 29 }, () => ({ ...p, id: undefined })));
+    const another = { modelId: "bambu-p1s", nickname: "Main", nozzleHardened: false, hasEnclosure: true, hasFiltration: true, limitations: "", hourlyRateCents: 450, setupFeeCents: 500, minimumJobCents: 0, materials: [{ materialId: "pla", pricePerKgCents: 4500, inStock: true, colours: [{ name: "Black", hex: "#000000" }] }] };
+    await expect(savePrinter(m.user.id, null, another)).rejects.toThrow(/30 printers/);
+    await setPrinterStatus(m.user.id, m.printerId, "retired");
+    await savePrinter(m.user.id, null, another);
   });
 
   it("does not offer a printer until staff have checked it, or while it is paused", async () => {

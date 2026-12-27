@@ -1,0 +1,36 @@
+# A database of its own beside the site, instead of one at Supabase. Two lines in .env switch it on:
+#
+#   COMPOSE_FILE=compose.yaml:compose.postgres.yaml
+#   POSTGRES_PASSWORD=...
+#
+# Its address then takes the place of DATABASE_URL. Backups are yours to make: see docs/RUNBOOK.md.
+x-uses-db: &uses-db
+  environment:
+    DATABASE_URL: postgres://fettle:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/fettle
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fettle
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: fettle
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fettle"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  release:
+    <<: *uses-db
+    depends_on:
+      db: { condition: service_healthy }
+
+  worker: *uses-db
+  web: *uses-db
+
+volumes:
+  db:

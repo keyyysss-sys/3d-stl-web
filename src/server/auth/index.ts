@@ -1,13 +1,15 @@
 import { createHash } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { BRAND } from "../../config";
 import { uuidv7 } from "../../lib/ids";
-import { db, schema } from "../db";
+import { db, schema, type Conn } from "../db";
 import { sendEmail } from "../email/outbox";
 import { env } from "../env";
+import { hash, renew, verify } from "./password";
 
 const short = (t: string) => createHash("sha256").update(t).digest("hex").slice(0, 24);
 
@@ -27,6 +29,7 @@ function create() {
     user: { additionalFields: { role: { type: "string", input: false, defaultValue: "member" } } },
     emailAndPassword: {
       enabled: true,
+      password: { hash, verify },
       minPasswordLength: 10,
       maxPasswordLength: 128,
       autoSignIn: true,
@@ -40,12 +43,19 @@ function create() {
       sendOnSignUp: true,
       expiresIn: 3 * 86_400,
       sendVerificationEmail: async ({ user, token }) => {
-        await sendEmail(db, { kind: "verify-email", to: user.email, dedupeKey: `verify-email:${short(token)}`, subject: "Confirm your email", body: ["Confirm this address so we can attach your past orders to your account and send you updates."], action: { label: "Confirm my email", url: `${e.APP_URL}/verify?token=${encodeURIComponent(token)}` } });
+        await sendEmail(db, { kind: "verify-email", to: user.email, dedupeKey: `verify-email:${short(token)}`, subject: "Confirm your email", body: ["Confirm this address so we can attach your past orders to your account and send you updates.", "If you did not make an account here, ignore this email. Without you, nobody can confirm it."], action: { label: "Confirm my email", url: `${e.APP_URL}/verify?token=${encodeURIComponent(token)}` } });
       },
       afterEmailVerification: async (user) => {
         await attachPastWork(user.id, user.email);
-        await sendEmail(db, { kind: "welcome", to: user.email, dedupeKey: `welcome:${user.id}`, subject: `Welcome to ${BRAND.name}`, body: ["Your account is ready. Orders and design projects you start will show up in one place, and anything you bought earlier with this email is there too.", `${BRAND.name} is hobbyists helping hobbyists. If you own a 3D printer or like to draw things in CAD, you can take on work here as well.`], action: { label: "Open your account", url: `${e.APP_URL}/account` } });
+        await sendEmail(db, { kind: "welcome", to: user.email, dedupeKey: `welcome:${user.id}`, subject: `Welcome to ${BRAND.name}`, body: ["Your account is ready. Orders and design projects you start will show up in one place, and anything you bought earlier with this email is there too.", "If you own a 3D printer or like to draw things in CAD, you can take on work here as well."], action: { label: "Open your account", url: `${e.APP_URL}/account` } });
       },
+    },
+    hooks: {
+      // The settings page checks the password before it signs a link over what is stored, so the entry has to be renewed there as well.
+      after: createAuthMiddleware(async (c) => {
+        const who = c.path === "/sign-in/email" ? c.context.newSession : c.path === "/verify-password" ? c.context.session : null;
+        if (who) await renew(who.user.id, c.body.password);
+      }),
     },
     telemetry: { enabled: false },
     plugins: [nextCookies()],
@@ -57,8 +67,8 @@ let cached: Auth | undefined;
 export const auth = (): Auth => (cached ??= create());
 
 /** Guest orders are attached only after the address is proven, so nobody can claim them by typing it. */
-export async function attachPastWork(userId: string, email: string): Promise<void> {
+export async function attachPastWork(userId: string, email: string, conn: Conn = db): Promise<void> {
   const { orders, designRequests, checkouts } = schema;
-  for (const t of [orders, designRequests, checkouts] as const) await db.update(t).set({ userId }).where(and(sql`lower(${t.email}) = lower(${email})`, isNull(t.userId)));
-  await db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, userId));
+  for (const t of [orders, designRequests, checkouts] as const) await conn.update(t).set({ userId }).where(and(sql`lower(${t.email}) = lower(${email})`, isNull(t.userId)));
+  await conn.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, userId));
 }

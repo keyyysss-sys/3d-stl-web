@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { getViewer } from "@/server/auth/viewer";
+import { firstName } from "@/server/orders/maker-view";
 import { designers, specialisations } from "@/server/public";
 import { PageHead } from "@/ui/bits";
 import { BriefForm } from "@/ui/brief-form";
@@ -26,7 +27,7 @@ async function Brief({ params }: { params: PageProps<"/brief">["searchParams"] }
       <div className="wrap pb-24">
         <PageHead title={ask ? `Ask ${ask.displayName}` : "Get something designed"}>Describe it in your own words. You do not need to know anything about 3D printing.</PageHead>
         <div className="grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_21rem]">
-          <BriefForm words={q} specialisationId={kind} kinds={kinds.map((k) => ({ id: k.id, name: k.name }))} ask={ask && { id: ask.id, name: ask.displayName }} service={service?.title ?? null} who={v.user && { name: v.user.name, email: v.user.email }} />
+          <BriefForm words={q} specialisationId={kind} kinds={kinds.map((k) => ({ id: k.id, name: k.name }))} ask={ask && { id: ask.id, name: ask.displayName }} service={service?.title ?? null} name={v.user && firstName(v.user.name)} />
           <aside className="lg:border-l lg:border-line lg:pl-10">
             <h2 className="text-lg">What happens next</h2>
             <ol className="mt-3 grid list-decimal gap-3 pl-5 text-sm marker:font-bold">

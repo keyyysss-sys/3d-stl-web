@@ -1,16 +1,17 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { useOptimistic } from "react";
 import { toggleSave } from "@/app/actions/shop";
 import { Form, FormMessage, Submit } from "./form";
 
+/** Changes as soon as it is pressed, and changes back with a reason if that did not work. */
 export function SaveButton({ kind, id, saved, className, remove = "Saved. Remove it" }: { kind: "design" | "designer" | "printer"; id: string; saved: boolean; className?: string; remove?: string }) {
-  const back = usePathname();
+  const [on, show] = useOptimistic(saved);
   return (
-    <Form action={toggleSave} quiet className={className}>
-      <input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} /><input type="hidden" name="back" value={back} />
-      <Submit look="quiet" busy={saved ? "Removing" : "Saving"} aria-pressed={saved}>{saved ? remove : "Save for later"}</Submit>
-      <span className="sr-only"><FormMessage /></span>
+    <Form action={toggleSave} quiet instant={() => show(!on)} className={className}>
+      <input type="hidden" name="kind" value={kind} /><input type="hidden" name="id" value={id} /><input type="hidden" name="on" value={on ? "0" : "1"} />
+      <Submit look="quiet" aria-pressed={on}>{on ? remove : "Save for later"}</Submit>
+      <FormMessage plain />
     </Form>
   );
 }

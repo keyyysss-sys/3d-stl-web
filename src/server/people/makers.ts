@@ -1,6 +1,7 @@
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, arrayContains, eq, getTableName, inArray, isNull, ne, sql } from "drizzle-orm";
 import { km } from "../../lib/format";
 import { uuidv7 } from "../../lib/ids";
+import { BRAND } from "../../config";
 import { db, schema, type Conn } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
@@ -13,14 +14,23 @@ export type Maker = typeof M.$inferSelect;
 
 export const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-").slice(0, 60) || "maker";
 
-export async function freeSlug(table: typeof M | typeof schema.designers | typeof schema.designs, name: string, conn: Conn = db): Promise<string> {
+/** A page address nobody has. Two people with one name can join at the same moment, so the second waits until `tx` has saved the first. */
+export async function freeSlug(table: typeof M | typeof schema.designers | typeof schema.designs, name: string, tx: Conn): Promise<string> {
   const base = slugify(name);
-  const taken = new Set((await conn.select({ slug: table.slug }).from(table).where(sql`${table.slug} = ${base} or ${table.slug} like ${`${base}-%`}`)).map((r) => r.slug));
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`slug:${getTableName(table)}:${base.replace(/(-\d+)+$/, "")}`}))`);
+  const taken = new Set((await tx.select({ slug: table.slug }).from(table).where(sql`${table.slug} = ${base} or ${table.slug} like ${`${base}-%`}`)).map((r) => r.slug));
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
-export type MakerProfile = Pick<Maker, "displayName" | "bio" | "addressLine1" | "suburb" | "state" | "postcode" | "dailyPrintHours" | "maxOpenJobs" | "handlingDays" | "cutoffHour" | "workdays" | "offersShipping" | "offersCollection" | "collectionNotes" | "abn" | "gstRegistered">;
+/** The name on a page is what customers go by. Nobody may sound like us, and once we have checked a page we write down what it was called before. */
+export async function rename(tx: Conn, userId: string, was: { displayName: string; status: Maker["status"] } | undefined, name: string): Promise<void> {
+  if (was?.displayName === name) return;
+  if (name.toLowerCase().replace(/[^a-z]/g, "").includes(BRAND.name.toLowerCase())) throw new Refused(`Choose a name without “${BRAND.name}” in it, so nobody takes you for us.`);
+  if (was && was.status !== "draft") await tx.insert(schema.auditLog).values({ actorUserId: userId, action: "page.renamed", target: name, detail: `It was ${was.displayName}` });
+}
+
+export type MakerProfile = Pick<Maker, "displayName" | "bio" | "addressLine1" | "suburb" | "state" | "postcode" | "dailyPrintHours" | "maxOpenJobs" | "handlingDays" | "cutoffHour" | "workdays" | "offersShipping" | "offersCollection" | "collectionNotes" | "abn" | "gstRegistered"> & Partial<Pick<Maker, "into" | "mat">>;
 
 /** Standard Australian Business Number check digit. */
 export function validAbn(abn: string): boolean {
@@ -51,11 +61,16 @@ export async function saveMakerProfile(userId: string, i: MakerProfile, spot?: P
   const id = existing?.id ?? uuidv7();
   const pub = publicPoint(id, point);
   const values = { ...i, lat: point.lat, lng: point.lng, precision: exact ? ("device" as const) : ("locality" as const), publicLat: pub.lat, publicLng: pub.lng };
-  if (existing) return (await db.update(M).set(values).where(eq(M.id, id)).returning())[0];
-  return (await db.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName) }).returning())[0];
+  // The button may have been pressed twice.
+  return db.transaction(async (tx) => {
+    await rename(tx, userId, existing ?? undefined, i.displayName);
+    return (await (existing ? tx.update(M).set(values).where(eq(M.id, id)).returning() : tx.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName, tx) }).onConflictDoUpdate({ target: M.userId, set: i }).returning()))[0];
+  });
 }
 
 export type PrinterInput = Pick<typeof P.$inferInsert, "modelId" | "nickname" | "nozzleHardened" | "hasEnclosure" | "hasFiltration" | "limitations" | "hourlyRateCents" | "setupFeeCents" | "minimumJobCents"> & { materials: { materialId: string; pricePerKgCents: number; colours: { name: string; hex: string }[]; inStock: boolean }[] };
+
+const MOST_PRINTERS = 30;
 
 /** Adds or changes a printer. A material the manufacturer does not list for that model is refused. */
 export async function savePrinter(userId: string, printerId: string | null, i: PrinterInput): Promise<{ id: string; checking: boolean }> {
@@ -83,11 +98,12 @@ export async function savePrinter(userId: string, printerId: string | null, i: P
       const [was] = await tx.select().from(P).where(and(eq(P.id, id), eq(P.makerId, maker.id))).for("update");
       if (!was) throw new Refused("We could not find that printer.", 404);
       // Equipment decides which jobs a printer gets, so a new claim is checked like a new printer. So is one we turned down.
-      const claims = (hardened && !was.nozzleHardened) || (enclosed && !was.hasEnclosure) || (!!i.hasFiltration && !was.hasFiltration);
+      const claims = was.modelId !== i.modelId || (hardened && !was.nozzleHardened) || (enclosed && !was.hasEnclosure) || (!!i.hasFiltration && !was.hasFiltration);
       checking = was.verification === "rejected" || (was.verification === "verified" && claims);
       await tx.update(P).set({ ...values, ...(checking ? { verification: "pending" as const } : {}) }).where(eq(P.id, id));
       await tx.delete(PM).where(eq(PM.printerId, id));
     } else {
+      if ((await tx.$count(P, and(eq(P.makerId, maker.id), ne(P.status, "retired")))) >= MOST_PRINTERS) throw new Refused(`You have ${MOST_PRINTERS} printers here, which is the most we can list. Remove one first, or write to us.`);
       // New printers are checked by staff before customers see them.
       [{ id }] = await tx.insert(P).values({ ...values, makerId: maker.id, verification: "pending" }).returning({ id: P.id });
     }
@@ -146,7 +162,7 @@ export async function setPrinterStatus(userId: string, printerId: string, status
 
 /** Columns that are safe to show anyone. The address, exact point and postcode-level precision never leave the server. */
 export const PUBLIC_MAKER = {
-  id: M.id, slug: M.slug, displayName: M.displayName, bio: M.bio, suburb: M.suburb, state: M.state, handlingDays: M.handlingDays, workdays: M.workdays, offersShipping: M.offersShipping,
+  id: M.id, slug: M.slug, displayName: M.displayName, bio: M.bio, into: M.into, mat: M.mat, suburb: M.suburb, state: M.state, handlingDays: M.handlingDays, workdays: M.workdays, offersShipping: M.offersShipping,
   offersCollection: M.offersCollection, ratingSum: M.ratingSum, ratingCount: M.ratingCount, isDemo: M.isDemo, pausedAt: M.pausedAt, createdAt: M.createdAt, publicLat: M.publicLat, publicLng: M.publicLng,
 } as const;
 
@@ -158,14 +174,23 @@ export async function printersOf(makerIds: string[], onlyLive: boolean) {
 }
 export type PrinterWithMaterials = Awaited<ReturnType<typeof printersOf>>[number];
 
-export type MakerFilter = { from?: { lat: number; lng: number } | null; materialId?: string | null; modelId?: string | null; method?: "ship" | "collect" | null; state?: State | null; includeDemo: boolean; limit?: number };
+/** Whether anybody prints here: taking work, only resting, or nobody at all yet. */
+export async function whoPrints(includeDemo: boolean): Promise<"open" | "resting" | "empty"> {
+  if ((await listMakers({ includeDemo, limit: 1 })).length) return "open";
+  const [m] = await db.select({ id: M.id }).from(M).where(and(eq(M.status, "active"), includeDemo ? undefined : eq(M.isDemo, false))).limit(1);
+  return m ? "resting" : "empty";
+}
+
+export type MakerFilter = { from?: { lat: number; lng: number } | null; materialId?: string | null; modelId?: string | null; method?: "ship" | "collect" | null; state?: State | null; /** A hobby they share. */ into?: string | null; includeDemo: boolean; limit?: number };
+/** A live maker who is not resting and has a printer we have checked. `extra` says more about that printer. */
+export const makerTakesWork = (includeDemo: boolean, extra = sql``) => and(eq(M.status, "active"), isNull(M.pausedAt), includeDemo ? undefined : eq(M.isDemo, false),
+  sql`exists (select 1 from printers p left join printer_materials pm on pm.printer_id = p.id and pm.in_stock where p.maker_id = ${M.id} and p.status = 'active' and p.verification = 'verified' ${extra})`);
+
 /** The public directory: live makers only, nearest first when we know where the visitor is. */
 export async function listMakers(f: MakerFilter) {
   const distance = f.from ? sql<number | null>`distance_km(${f.from.lat}, ${f.from.lng}, ${M.publicLat}, ${M.publicLng})` : sql<number | null>`null::float8`;
-  const has = (extra: ReturnType<typeof sql>) => sql`exists (select 1 from printers p left join printer_materials pm on pm.printer_id = p.id and pm.in_stock where p.maker_id = ${M.id} and p.status = 'active' and p.verification = 'verified' ${extra})`;
   const rows = await db.select({ ...PUBLIC_MAKER, distanceKm: distance }).from(M).where(and(
-    eq(M.status, "active"), sql`${M.pausedAt} is null`, f.includeDemo ? undefined : eq(M.isDemo, false), f.method === "ship" ? eq(M.offersShipping, true) : f.method === "collect" ? eq(M.offersCollection, true) : undefined, f.state ? eq(M.state, f.state) : undefined,
-    has(sql`${f.materialId ? sql`and pm.material_id = ${f.materialId}` : sql``} ${f.modelId ? sql`and p.model_id = ${f.modelId}` : sql``}`),
+    makerTakesWork(f.includeDemo, sql`${f.materialId ? sql`and pm.material_id = ${f.materialId}` : sql``} ${f.modelId ? sql`and p.model_id = ${f.modelId}` : sql``}`), f.method === "ship" ? eq(M.offersShipping, true) : f.method === "collect" ? eq(M.offersCollection, true) : undefined, f.state ? eq(M.state, f.state) : undefined, f.into ? arrayContains(M.into, [f.into]) : undefined,
   )).orderBy(f.from ? distance : M.createdAt).limit(f.limit ?? 40);
   const printers = await printersOf(rows.map((r) => r.id), true);
   return rows.map((r) => ({ ...r, distanceKm: r.distanceKm === null ? null : Number(r.distanceKm), printers: printers.filter((p) => p.makerId === r.id) }));

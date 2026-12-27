@@ -16,7 +16,7 @@ class No extends Error {
 /** Answers like Stripe over real HTTP, so the SDK's own encoding, headers and retries are exercised. */
 export class FakeStripe {
   calls: Call[] = [];
-  sessions = new Map<string, { id: string; status: string; amount: number; checkoutId: string; email: string }>();
+  sessions = new Map<string, { id: string; status: string; amount: number; checkoutId: string; email: string; /** Done with the page, but the money comes later, as with a bank debit. */ unpaid?: boolean }>();
   accounts = new Map<string, { transfers: string; payouts: string }>();
   /** Where each dispute stands, whatever the messages about it say. */
   disputes = new Map<string, { id: string; status: string; [k: string]: unknown }>();
@@ -41,8 +41,7 @@ export class FakeStripe {
   /** An empty account with plenty in it. */
   reset() {
     this.calls = [];
-    this.transfers.clear();
-    this.refunds.clear();
+    for (const kept of [this.sessions, this.accounts, this.disputes, this.transfers, this.refunds]) kept.clear();
     this.refundStatus = "succeeded";
     this.balance = { available: 1_000_000, pending: 0, payouts: "manual" };
     this.refuse = [];
@@ -124,7 +123,8 @@ export class FakeStripe {
         if (s.status !== "open") throw new No(`This Session's status is ${s.status}; only open sessions can be expired.`);
         s.status = "expired";
       }
-      return { id: s.id, object: "checkout.session", status: s.status };
+      const paid = s.status === "complete";
+      return { id: s.id, object: "checkout.session", status: s.status, payment_status: paid && !s.unpaid ? "paid" : "unpaid", amount_total: s.amount, livemode: false, payment_intent: paid ? { id: s.id.replace("cs_", "pi_"), object: "payment_intent", latest_charge: s.id.replace("cs_", "ch_") } : null };
     }
     const pi = /^\/v1\/payment_intents\/(.+)$/.exec(c.path);
     if (pi) return { id: pi[1], object: "payment_intent", latest_charge: pi[1].replace("pi_", "ch_") };
@@ -194,8 +194,8 @@ export const refundEvent = (type: string, o: { id: string; amount: number; inten
 const sdk = new Stripe(TEST_ENV.STRIPE_SECRET_KEY);
 let e = 0;
 /** A webhook exactly as Stripe would sign it. */
-export function signedEvent(type: string, object: object, o: { id?: string; account?: string; secret?: string; v2?: boolean } = {}) {
+export function signedEvent(type: string, object: object, o: { id?: string; account?: string; secret?: string; v2?: boolean; live?: boolean } = {}) {
   const id = o.id ?? `evt_test_${++e}_${Date.now()}`;
-  const payload = JSON.stringify(o.v2 ? { id, object: "v2.core.event", type, created: new Date().toISOString(), livemode: false, related_object: object } : { id, object: "event", type, created: Math.floor(Date.now() / 1000), livemode: false, ...(o.account && { account: o.account }), data: { object } });
+  const payload = JSON.stringify(o.v2 ? { id, object: "v2.core.event", type, created: new Date().toISOString(), livemode: false, related_object: object } : { id, object: "event", type, created: Math.floor(Date.now() / 1000), livemode: !!o.live, ...(o.account && { account: o.account }), data: { object } });
   return { id, payload, signature: sdk.webhooks.generateTestHeaderString({ payload, secret: o.secret ?? SIGNED_BY.platform }) };
 }

@@ -20,7 +20,7 @@ There is no Redis, no separate queue service and no microservices. One database 
 
 Next.js 16 (App Router, React 19), TypeScript, Tailwind 4 with our own tokens, PostgreSQL 16 through Drizzle, Better Auth for accounts, Stripe, Resend, OrcaSlicer 2.5.4, three.js for the 3D view.
 
-The brief suggested Supabase "where suitable". The app needs only standard Postgres and S3-style storage, both of which Supabase provides, so it runs there or anywhere else. It does not use Supabase Auth or row-level security: every read and write goes through our server, where the rules are tested. No key of any kind reaches the browser.
+The database and the files live at Supabase. The app uses it as standard Postgres and S3-style storage, so it runs anywhere else too. It does not use Supabase Auth or its public API: every read and write goes through our server, where the rules are tested. Supabase puts that API in front of every database, and by default anybody with the project's public key can read and change each table through it. So each update of the database takes all of its rights away and locks the rows as well (`src/server/db/closed.ts`). The connection is always encrypted and checked against Supabase's own root certificates (`src/server/db/address.ts`). No key of any kind reaches the browser.
 
 ## Where things are
 
@@ -51,7 +51,7 @@ tests, e2e         see Testing
 
 ### A file becomes a price
 
-1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived and moves it to a place no address was ever given out for. The address for sending works for an hour, so without that a small part could be priced and then swapped for a big one.
+1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived and moves it to a place no address was ever given out for. The address for sending works for an hour, so without that a small part could be priced and then swapped for a big one. An upload never brings more bytes than it said it would, and one that nobody finishes is cleared away. Photos are recognised by their first bytes and turned away by their size in pixels before they are unpacked (`files/pictures.ts`), because 3 KB can unpack to gigabytes.
 2. `model.analyse` reads the file in a **separate process** with memory and time limits, because parsers meet hostile files. It records size, volume, gaps and pieces, and saves a clean copy.
 3. The quote picks the nearest printer that `canPrint` the part, then asks for a slicer run on **that printer's** machine, process and filament profiles.
 4. `slice.run` starts OrcaSlicer with no window, no secrets in its environment and a time limit. We read print time and grams from its output. If either is missing, the run failed. Nothing is ever estimated in its place.
@@ -63,7 +63,7 @@ If a file cannot be sliced, makers nearby are asked for a price by hand: three, 
 
 ### Paying
 
-One payment can cover several prints from different makers, each its own order. Prints that one maker will post together share a parcel, and its postage is charged once. The server works the total out again and refuses if it is not what the customer saw. An order is **only** marked paid by a signed Stripe webhook, or by asking Stripe directly when the customer comes back first. Every webhook is stored once by its Stripe id, then processed by a job, so repeats and late arrivals do no harm.
+One payment can cover several prints from different makers, each its own order. Prints that one maker will post together share a parcel, and its postage is charged once. The server works the total out again and refuses if it is not what the customer saw. An order is **only** marked paid by a signed Stripe webhook, or by asking Stripe directly when the customer comes back first. Every webhook is stored once by its Stripe id, then processed by a job, so repeats and late arrivals do no harm. When Stripe's messages do not arrive at all, the page the customer waits on asks Stripe itself, the worker asks again before it closes a payment page, and staff get an email that the messages are missing.
 
 Money follows Stripe's *separate charges and transfers*: the customer pays us, and we transfer the maker's share when the order finishes. This fits one payment for several makers, and a job that changes maker. The cost is that refunds, disputes and Stripe's fee fall on the platform first. It is **not** escrow, and the site never says it is.
 
@@ -122,7 +122,16 @@ A job that fails is tried again after 5 seconds, then 20, 80 and so on. After it
 - **An unfinished payment** has a private link that puts the same prints back in front of them on any device. We email it only to people who ticked the box, once, 3 to 24 hours later, with a link that stops it.
 - **Ordering again** makes a new price from the same file and choices. Nothing is ever charged at an old price.
 - **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`). The privacy page says exactly this, so change both together.
-- **Closing an account** is a command for staff (`scripts/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest.
+- **Changing the email of an account** takes the password and a link sent to the new address (`server/auth/move.ts`). Orders and briefs under way follow, and the old address is told. A new password makes a waiting link useless, so somebody who got in once cannot finish it later.
+- **Links that confirm an address** do nothing by themselves. Whoever opens one has to be signed in to the account it belongs to (`server/auth/confirm.ts`). Otherwise somebody could make an account with your address, wait until you press the link out of habit, and find your orders in it.
+- **Deleting an account** is a button under Settings, and a command for staff when somebody writes in (`src/server/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest. An account works before its address is confirmed, so somebody can make one with *your* address. When the owner presses the button, orders that only share that address are left alone unless it was confirmed.
+- **Downloading everything** is the button above it (`src/server/my-data.ts`). A new table with something about a person in it belongs there, in `close-account.ts` and on the privacy page.
+
+### When an answer does not come back
+
+A connection can drop before a request arrives or after it was carried out, and the browser cannot tell which. Every call to the server from the browser goes through `reach` in `src/ui/reach.ts`. It never throws, because an error there would replace the whole page and everything typed on it. The words it gives never say that nothing has changed.
+
+A form that is sent again after a lost answer carries `again`. Then the server looks for the first try before it sends a brief, a message or a refund, so none of them goes out twice. Only small things that are easy to undo show their outcome before the answer: Save for later, and removing or counting prints in the bag. Prices turn grey until the server has answered, and nothing about paying or hiring runs ahead.
 
 ## Rules that must not break
 
@@ -134,17 +143,25 @@ Each of these has tests.
 4. **A maker's street address never leaves the server** except to a customer who is collecting an accepted, paid order. Everyone else gets a point moved 300 to 700 metres in a fixed direction, and the suburb. The direction is keyed to a secret, so it cannot be undone by averaging.
 5. **A customer's name and address** reach a maker only after they accept, and only while they need it. **Their files** open with the offer and close when the job ends or moves on. They open again while a reported problem is being settled. `needsFiles` in `src/server/orders/core.ts` decides, and the privacy page promises it.
 6. **A listing decides about everything that hangs off it.** The picture and 3D file of a listed design are open to everybody, and so are the pictures of designers we list. No file is marked as public: `src/server/files/listed.ts` asks the listing every time. So taking a design down closes its files, stops anybody from ordering it at a price they already have, and takes its picture off old orders.
-7. **Closed means closed for browsers too.** Private files are sent with `private, no-cache`, so a browser that still has one must ask again before it shows it. Public pictures may be kept for an hour. The image resizer cannot drop its own copies, so `src/proxy.ts` asks the same question before it answers.
+7. **Closed means closed for browsers too.** Private files are sent with `private, no-cache`, so a browser that still has one must ask again before it shows it. Public pictures may be kept for an hour. The image resizer cannot drop its own copies, so `src/proxy.ts` asks the same question before it answers. It asks through `/api/files/[id]/open`, because some hosts run the proxy where the database driver does not load. Nothing the proxy imports may reach the database.
 8. **An answer that hands out a visitor id says `no-store`.** The id is the key to a person's uploads and bag. A CDN that kept such a page would give everybody the same one.
 9. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
 10. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
-11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts.
+11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts. A maker's places work the same way: whoever gives one away locks the maker, counts again and only then writes. An open payment page keeps its place for `placeKeptMinutes`, because otherwise everybody who pays at the same moment buys the same last place (`matching/query.ts`).
 12. **Nobody gets new work or new money after we suspend them,** and no customer is left waiting for somebody who is out. Who is still in is worked out each time from what happened and never stored. Money that arrives a moment too late goes back by itself.
+13. **Nothing from outside is read without an end.** Bodies are read through `server/body.ts`, which stops at a limit. What one address may use up in an hour is counted by what it costs, and not only by how often: megabytes sent, seconds spent reading 3D files, places held with makers by unpaid payment pages. `limits.ts` counts them in the database, so the limits hold across every copy of the site.
+14. **What people are into never decides who gets a job.** Hobbies are there to find each other by. `findPrinters` reads them only to show them beside a price, and the privacy page promises it.
 
 ## Things that look odd but are on purpose
 
 - **Pages are built ahead of time and filled in as people ask.** `src/server/public.ts` holds the cached reads. Anything about a person is read inside `<Suspense>`. Building needs no database, and `await io()` marks where a page has to wait for a real request.
-- **Each site process has its own cache.** After staff publish a design, the process that handled it shows it at once and any others within a minute or two.
+- **The notice above the header has its words in two places.** The first part of a page is made when the site is built, before anybody knows its settings. So `/frame.css` holds exactly the room the notice will take, and nothing jumps when it comes. `src/server/notices.ts` gives both the same words.
+- **The footer hides while a placeholder is on screen** (`globals.css`). It would stand in the first screen and be pushed out again. Placeholders come from `src/ui/hold.tsx` and have the shape of what is coming.
+- **There are two memories in front of the database, and no Redis.** `src/server/public.ts` keeps lists of designs, makers and designers, which are the same for everybody. In front of Next, `scripts/ready.mjs` keeps whole answers: scripts, fonts and pictures for an hour, and public pages for 20 seconds, only for people who have done nothing but look around. `fettle_new` is the cookie that says so, and anything but reading a page removes it. `scripts/serve.mjs` runs one copy of the site per core and passes every change on to the others, so a design that is taken down is gone from all of them at once. Copies on other machines hear nothing. There a list can be a few minutes old and a page 60 seconds.
+- **Links load the next page only when somebody points at them** (`src/ui/link.tsx`). Next would load every link in view, which was 40 requests for four pages.
+- **What a maker does all day does not empty those memories.** Only what the public can see does. See `show` in `src/app/actions/making.ts`.
+- **First prices go before prices to compare with.** Both are slicer runs. The second kind is marked `soon` in `src/server/jobs/queue.ts`, which puts it behind everything somebody waits for and ahead of the catalogue.
+- **"Your things" belongs to a browser until there is an account.** `src/server/whose.ts` decides whose rows a page may show: the account's for somebody signed in, or else what this browser made that no account owns. Signing in moves it all across.
 - **The slicer is told the bed is a textured PEI sheet.** Its default is a cold plate that refuses PETG, ABS and nylon.
 - **The Anycubic Kobra 3 profile is changed in one place**, because the shipped one makes the command line refuse every part. The reason is in `slicing/manifest.ts`, and the change is part of the hash.
 - **OrcaSlicer sometimes crashes on a mesh.** The worker tries its other support method once, then sends the part to people.
@@ -155,11 +172,12 @@ Each of these has tests.
 
 | Choice | Why | What it costs |
 | --- | --- | --- |
-| Postgres as the queue | Jobs are saved with the change that needs them, and there is one thing fewer to run | Not load-tested. If the jobs table itself ever becomes the slow part, a real queue |
+| Postgres as the queue | Jobs are saved with the change that needs them, and there is one thing fewer to run | If the jobs table itself ever becomes the slow part, a real queue |
 | Separate charges and transfers | One payment, many makers, and makers can change | We carry refunds and disputes, and our own payouts must be manual. See [INTEGRATIONS.md](INTEGRATIONS.md#stripe) |
 | Makers pay for their own postage from what the customer paid | No carrier account needed to start | Makers must set sensible prices |
 | Slicing on real profiles | Prices can be defended | Seconds instead of instant, and a worker with the slicer on it |
 | Guest checkout with private links in emails | No account before buying | Whoever has the email has the order. Links open that order and nothing else |
+| An email is asked for only when somebody pays | Nobody has to say who they are to see a price or ask a designer | Whoever leaves none finds the answer only by coming back in the same browser. If they clear their cookies, it is gone |
 | No phone numbers | Less to lose | Makers and customers talk through the site |
 
 ## Testing
@@ -168,7 +186,23 @@ Each of these has tests.
 | --- | --- | --- |
 | `npm test` | Matching, money, dates, measuring files, wording | Nothing |
 | `npm run test:integration` | Orders, reassignment, refunds, disputes, webhooks, access rules, projects, the real slicer. Stripe, Resend, Australia Post and the file storage are local stand-ins that check what we send | Postgres and OrcaSlicer |
-| `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop and a phone. Plus accessibility on every page | Both, and Chromium |
+| `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop. Those tagged `@phone` run on a phone too: the ones a small screen can break. Plus accessibility on every page | Both, and Chromium |
 | `npm run originals:check` | That each of our own designs is watertight and fits the smallest printer we support | Nothing |
+
+**With the files in a bucket.** A site that runs in several places keeps its files in a bucket. The walks can do that too, with a real S3 server on this machine. Run them this way after changing anything in `src/server/storage` or the upload: it found an upload that every real bucket would have refused and our stand-in took.
+
+```bash
+go install github.com/versity/versitygw/cmd/versitygw@latest
+```
+
+```bash
+versitygw --access walks --secret only-for-the-browser-tests --region ap-southeast-2 --port 127.0.0.1:7070 --cors-allow-origin http://localhost:3100 posix .data
+```
+
+```bash
+E2E_S3=http://127.0.0.1:7070 npm run e2e
+```
+
+`E2E_POSTGRES_URL` points them at another database server on this machine, such as a pooler in front of the usual one. This is how they ran on Supabase's own programs: its `supabase/postgres` image behind PgBouncer, which shares connections the way Supabase's pooler does, and its `supabase/storage-api` image for the files, with a small stand-in for the gateway that answers the browser's CORS question.
 
 The integration and browser tests make databases named `fettle_test*` and `fettle_e2e*` on the local server, and never delete them. The browser tests say when old ones are piling up; `dropdb NAME` removes one.

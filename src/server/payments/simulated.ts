@@ -19,6 +19,10 @@ export const simulatedDriver: PaymentDriver = {
     const [p] = await db.select().from(schema.payments).where(eq(schema.payments.sessionId, sessionId));
     return p && p.status !== "pending" && p.status !== "expired" ? "complete" : "expired";
   },
+  /** The page itself says so when somebody presses "pay". */
+  async paidOn() {
+    return null;
+  },
   async refund() {
     return { id: id("refund"), status: "succeeded" };
   },

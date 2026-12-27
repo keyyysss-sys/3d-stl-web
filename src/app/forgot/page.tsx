@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { askReset } from "@/app/actions/auth";
 import { Form, Submit, TextField } from "@/ui/form";
 import { Gate } from "@/ui/gate";

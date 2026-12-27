@@ -1,15 +1,15 @@
-import { and, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
+import { and, arrayContains, eq, getTableColumns, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
 import { getFile, ownsFile } from "../files/service";
 import { limit } from "../limits";
-import { freeSlug } from "./makers";
+import { freeSlug, rename } from "./makers";
 import { sendSchoolLink, STUDENT, STUDYING, studyColumns, type Study } from "./students";
 
 const { designers: D, designerSpecialisations: DS, designerServices: SV, portfolioItems: PI } = schema;
 export type Designer = typeof D.$inferSelect;
-export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headline" | "bio" | "yearsExperience" | "software" | "hourlyRateCents" | "minimumProjectCents" | "availability" | "suburb" | "state" | "postcode" | "links"> & { specialisationIds: string[]; /** Where they study, if they do. */ study?: Study | null };
+export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headline" | "bio" | "yearsExperience" | "software" | "hourlyRateCents" | "minimumProjectCents" | "availability" | "suburb" | "state" | "postcode" | "links"> & Partial<Pick<Designer, "into" | "mat">> & { specialisationIds: string[]; /** Where they study, if they do. */ study?: Study | null };
 
 const TOO_MANY_LINKS = "You have asked for a lot of links today. Please try again tomorrow.";
 
@@ -30,10 +30,11 @@ export async function saveDesignerProfile(userId: string, i: DesignerProfile): P
   if (wanted && wanted !== seen?.email) await limit(`school:${userId}`, 5, 86_400, TOO_MANY_LINKS);
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(D).where(eq(D.userId, userId)).for("update");
+    await rename(tx, userId, existing, i.displayName);
     const values = { ...rest, ...studyColumns(existing, study), links: cleanLinks(i.links) };
-    const [d] = existing ? await tx.update(D).set(values).where(eq(D.id, existing.id)).returning() : await tx.insert(D).values({ ...values, userId, slug: await freeSlug(D, i.displayName, tx) }).returning();
+    const [d] = existing ? await tx.update(D).set(values).where(eq(D.id, existing.id)).returning() : await tx.insert(D).values({ ...values, userId, slug: await freeSlug(D, i.displayName, tx) }).onConflictDoUpdate({ target: D.userId, set: values }).returning();
     await tx.delete(DS).where(eq(DS.designerId, d.id));
-    await tx.insert(DS).values([...new Set(specialisationIds)].map((specialisationId) => ({ designerId: d.id, specialisationId })));
+    await tx.insert(DS).values([...new Set(specialisationIds)].map((specialisationId) => ({ designerId: d.id, specialisationId }))).onConflictDoNothing();
     if (d.schoolEmail && d.schoolEmail !== existing?.schoolEmail) await sendSchoolLink(tx, d);
     return d;
   });
@@ -53,10 +54,16 @@ async function own(userId: string): Promise<Designer> {
   return d;
 }
 
+/** More than anybody would read, and few enough that one person cannot fill the pages everybody shares. */
+const MOST = { services: 20, work: 30 };
+
 export async function saveService(userId: string, id: string | null, i: { title: string; description: string; pricing: "fixed" | "hourly"; priceCents: number; deliveryDays: number }): Promise<void> {
   const d = await own(userId);
   if (id) await db.update(SV).set(i).where(and(eq(SV.id, id), eq(SV.designerId, d.id)));
-  else await db.insert(SV).values({ ...i, designerId: d.id });
+  else {
+    if ((await db.$count(SV, and(eq(SV.designerId, d.id), eq(SV.active, true)))) >= MOST.services) throw new Refused(`You have ${MOST.services} services, which is the most we show. Remove one first.`);
+    await db.insert(SV).values({ ...i, designerId: d.id });
+  }
 }
 export async function removeService(userId: string, id: string): Promise<void> {
   await db.update(SV).set({ active: false }).where(and(eq(SV.id, id), eq(SV.designerId, (await own(userId)).id)));
@@ -69,6 +76,7 @@ export async function addPortfolioItem(userId: string, i: { title: string; descr
     const f = await getFile(i.imageFileId);
     if (!f || f.purpose !== "portfolio" || f.status !== "stored" || !ownsFile(f, { userId, visitorId: null })) throw new Refused("That picture did not finish uploading. Please add it again.");
   }
+  if ((await db.$count(PI, eq(PI.designerId, d.id))) >= MOST.work) throw new Refused(`You have ${MOST.work} pieces of work, which is the most we show. Remove one first.`);
   const externalUrl = i.externalUrl ? cleanLinks([{ label: "", url: i.externalUrl }])[0].url : null;
   await db.insert(PI).values({ ...i, externalUrl, designerId: d.id, position: sql`(select coalesce(max(position), 0) + 1 from portfolio_items where designer_id = ${d.id})` });
 }
@@ -101,13 +109,16 @@ export async function detailsOf(designerIds: string[]) {
 /** What a visitor may see. The school address is not in it, so no page can show it by mistake. */
 const { course: _c, school: _s, schoolEmail: _e, schoolConfirmedAt: _a, ...OPEN } = getTableColumns(D);
 
+/** A live designer who is not resting. */
+export const designerTakesWork = (includeDemo: boolean) => and(eq(D.status, "active"), isNull(D.pausedAt), includeDemo ? undefined : eq(D.isDemo, false));
+
 /**
  * Designers taking work: students first, then by how soon they can start, then by earned reviews. The page says that
  * students come first, because an order that is not explained looks like a verdict on the work.
  */
-export async function listDesigners(f: { specialisationId?: string | null; state?: State | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
+export async function listDesigners(f: { slug?: string; specialisationId?: string | null; state?: State | null; into?: string | null; includeDemo: boolean; limit?: number; excludeUserId?: string | null }) {
   const rows = await db.select({ ...OPEN, student: STUDENT }).from(D).where(and(
-    eq(D.status, "active"), isNull(D.pausedAt), f.includeDemo ? undefined : eq(D.isDemo, false), f.state ? eq(D.state, f.state) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
+    designerTakesWork(f.includeDemo), f.slug === undefined ? undefined : eq(D.slug, f.slug), f.state ? eq(D.state, f.state) : undefined, f.into ? arrayContains(D.into, [f.into]) : undefined, f.excludeUserId ? sql`${D.userId} <> ${f.excludeUserId}` : undefined,
     f.specialisationId ? sql`exists (select 1 from designer_specialisations ds where ds.designer_id = ${D.id} and ds.specialisation_id = ${f.specialisationId})` : undefined,
   )).orderBy(sql`${STUDYING} desc`, sql`${D.availability}`, sql`case when ${D.ratingCount} > 0 then ${D.ratingSum}::float8 / ${D.ratingCount} else 0 end desc`, D.createdAt).limit(f.limit ?? 40);
   const { specs, services, portfolio } = await detailsOf(rows.map((r) => r.id));

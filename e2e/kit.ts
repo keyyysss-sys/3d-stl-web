@@ -55,7 +55,7 @@ async function takenDown(url: string): Promise<boolean> {
   return !!id && (await rows("select 1 from designs where image_file_id = $1 and status = 'hidden'", [id])).length > 0;
 }
 
-type Fixtures = { open: (who: string, opts?: { expect404?: boolean }) => Promise<Person> };
+type Fixtures = { open: (who: string, opts?: { expect404?: boolean; /** Its connection is going to drop. */ expectDrops?: boolean }) => Promise<Person> };
 
 export const test = base.extend<Fixtures>({
   /** Opens a separate browser for each person, and fails the test if any page complained in the console. */
@@ -66,7 +66,7 @@ export const test = base.extend<Fixtures>({
       const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": `10.${info.parallelIndex}.${info.workerIndex % 250}.${++address % 250}` } });
       contexts.push(context);
       const page = await context.newPage();
-      const note = (s: string, url = "") => { if (!/GPU stall|swiftshader|GroupMarkerNotSet/i.test(s) && !(opts.expect404 && /status of 404/.test(s))) said.push({ what: `${who} at ${new URL(page.url()).pathname}: ${s.slice(0, 400)} ${url}`, url }); };
+      const note = (s: string, url = "") => { if (!/GPU stall|swiftshader|GroupMarkerNotSet/i.test(s) && !(opts.expect404 && /status of 404/.test(s)) && !(opts.expectDrops && /net::ERR_CONNECTION_RESET/.test(s))) said.push({ what: `${who} at ${new URL(page.url()).pathname}: ${s.slice(0, 400)} ${url}`, url }); };
       page.on("console", (m) => ["error", "warning"].includes(m.type()) && note(m.text(), m.location().url));
       page.on("pageerror", (e) => note(`uncaught ${String(e)}`));
       page.on("dialog", (d) => void d.accept());
@@ -82,17 +82,15 @@ export const test = base.extend<Fixtures>({
   },
 });
 
-/** The demo makers. */
-export const LOGINS: Record<string, string> = {
-  "Merri Creek Prints": "maker@fettle.test", "Inner West Layers": "maker2@fettle.test", "Torrens Print Room": "maker3@fettle.test", "West End Workshop": "maker4@fettle.test",
-  "Freo Fabrication": "maker5@fettle.test", "Derwent Parts": "maker6@fettle.test", "Dickson Print Desk": "maker7@fettle.test",
-};
-const who = (suburb: string, maker: string) => ({ suburb, maker, login: LOGINS[maker], slug: maker.toLowerCase().replaceAll(" ", "-") });
+/** The demo makers, by the name on their tag. */
+export const LOGINS: Record<string, string> = Object.fromEntries(["Dana", "Priya", "Marcus", "Jo", "Lachlan", "Aila", "Tomasz"].map((name, i) => [name, `maker${i ? i + 1 : ""}@fettle.test`]));
+/** `named` finds a short name as a whole word, so that Jo is not found in "job". */
+const who = (suburb: string, maker: string) => ({ suburb, maker, named: new RegExp(`\\b${maker}\\b`), login: LOGINS[maker], slug: maker.toLowerCase() });
 
 /** Which people and places each screen size uses, so tests running side by side do not get in each other's way. */
 export const cast = (project: string) => project === "phone"
-  ? { near: who("Marrickville", "Inner West Layers"), passes: who("West End QLD", "West End Workshop"), pauses: who("Moonah", "Derwent Parts"), designer: { name: "Marchetti Mechanical", first: "Marchetti", login: "designer2@fettle.test" } }
-  : { near: who("3056", "Merri Creek Prints"), passes: who("Fremantle", "Freo Fabrication"), pauses: who("Dickson", "Dickson Print Desk"), designer: { name: "Noor Haddad", first: "Noor", login: "designer@fettle.test" } };
+  ? { near: who("Marrickville", "Priya"), passes: who("West End QLD", "Jo"), pauses: who("Moonah", "Aila"), designer: { name: "Marchetti Mechanical", first: "Marchetti", login: "designer2@fettle.test" } }
+  : { near: who("3056", "Dana"), passes: who("Fremantle", "Lachlan"), pauses: who("Dickson", "Tomasz"), designer: { name: "Noor Haddad", first: "Noor", login: "designer@fettle.test" } };
 
 /** Reads the test database directly, for the few things a browser cannot show, such as an email nobody sent. */
 export async function rows<T>(text: string, params: unknown[] = []): Promise<T[]> {
@@ -115,6 +113,8 @@ export async function emailedLink(to: string, about: RegExp): Promise<string> {
 
 /** Nothing may be wider than the screen, and no page may break WCAG 2.2 AA in a way a machine can see. */
 export async function wellMade(page: Page, label: string) {
+  // The footer waits for the last part of a page. If it comes while the check below is looking, the check takes its background for white.
+  await expect(page.locator(".hold").filter({ visible: true }), `${label} is still loading`).toHaveCount(0);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect.soft(over, `${label} is wider than the screen`).toBeLessThanOrEqual(0);
   // Every picture has to arrive, also the ones nobody has scrolled to yet.

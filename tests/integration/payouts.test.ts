@@ -2,17 +2,18 @@ import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import * as admin from "@/server/admin/service";
 import { deadJobs, mismatches, moneyDesk } from "@/server/admin/desk";
+import { asCsv, halves, paidPerQuarter } from "@/server/admin/earnings";
 import { workload } from "@/server/admin/queries";
 import { db, schema } from "@/server/db";
 import { resetEnvForTests } from "@/server/env";
 import { checkoutQuotes } from "@/server/orders/checkout";
-import { confirmReceived } from "@/server/orders/customer";
+import { confirmReceived, reportProblem } from "@/server/orders/customer";
 import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { earnings } from "@/server/orders/maker-view";
 import { orderView } from "@/server/orders/view";
 import { ourBalance, watchBalance } from "@/server/payments/balance";
 import { payments } from "@/server/payments/driver";
-import { startPayoutSetup } from "@/server/payments/service";
+import { startPayoutSetup, syncPayoutAccount } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { disputeEvent, refundEvent, type signedEvent } from "./fake-stripe";
 import { bought, contact, emails, home, openShop, order, priced } from "./shop";
@@ -108,6 +109,19 @@ describe("paying a maker", () => {
     expect((await order()).status).toBe("refunded");
     expect([...stripe.transfers.values()].map((t) => t.amount - t.amount_reversed)).toEqual([0]);
     expect(await transfer()).toMatchObject({ status: "reversed", amountCents: 0, sentCents: 0 });
+  });
+
+  it("looks again when their details come through while a payment is being held back for want of them", async () => {
+    const { o, share } = await finished(), [acct] = await db.select().from(schema.payoutAccounts);
+    await db.update(schema.payoutAccounts).set({ transfersActive: false });
+    // One worker has looked, found no details, and is about to write that down. Another hears that they are finished.
+    const [looking] = await db.update(schema.jobs).set({ status: "running", lockedAt: new Date() }).where(sql`kind = 'payment.transfer'`).returning();
+    await syncPayoutAccount(acct.providerAccountId);
+    await db.update(schema.transfers).set({ status: "blocked", blockedReason: "Payout details are not finished." });
+    await db.update(schema.jobs).set({ status: "done" }).where(sql`id = ${looking.id}`);
+    await drain();
+    expect(await transfer()).toMatchObject({ orderId: o.id, status: "paid", sentCents: share });
+    expect(stripe.transfers.size).toBe(1);
   });
 
   it("asks Stripe for an account again after someone corrects a name it refused", async () => {
@@ -255,6 +269,14 @@ describe("refunding a customer", () => {
     expect(await mismatches()).toEqual([]);
   });
 
+  it("still owes it when Stripe's older message, that it had arrived, turns up last", async () => {
+    const { o, r, page } = await bounced();
+    await say(refundEvent("refund.updated", { ...r, intent: (await payment()).paymentIntentId!, status: "succeeded" }));
+    expect(await page()).toEqual([`failed ${o.totalCents}`]);
+    expect(await payment()).toMatchObject({ refundedCents: 0 });
+    expect(await mismatches()).toEqual([]);
+  });
+
   it("sends a refund that came back again, and then everyone is square", async () => {
     const { o, staff, message } = await bounced();
     await admin.resendRefund(staff, (await refundRow()).id);
@@ -397,5 +419,40 @@ describe("our own balance", () => {
     stripe.balance = { available: 1_000_000, pending: 0, payouts: "daily" };
     await watchBalance(new Date(monday.getTime() + 7 * day));
     expect((await mail()).at(-1)).toBe("Stripe is sending makers’ money to your bank");
+  });
+});
+
+describe("what the law asks for", () => {
+  it("lists what each person was paid in the quarter it left, with our fee in the gross and refunds out of it", async () => {
+    const { a, o, share } = await finished();
+    await drain();
+    // One second before and one second after New Year in Sydney.
+    await db.update(schema.transfers).set({ paidAt: new Date("2026-12-31T12:59:59Z") });
+    await db.update(schema.makers).set({ displayName: '=HYPERLINK("http://evil.test")', abn: "51824753556" });
+    const rows = await paidPerQuarter("2026-2");
+    expect(rows).toMatchObject([{ does: "Printing", quarter: "2026 Q4", payments: 1, gross: o.totalCents, fee: o.totalCents - share, name: a.user.name, email: a.user.email, abn: "51824753556", suburb: "Coburg", state: "VIC" }]);
+    expect(asCsv(rows).split("\r\n")[1]).toContain(`"Printing","2026 Q4","1","${(o.totalCents / 100).toFixed(2)}"`);
+    // A name nobody checked must not run as a formula in the accountant's spreadsheet.
+    expect(asCsv(rows)).toContain(`"'=HYPERLINK(""http://evil.test"")"`);
+    expect(await paidPerQuarter("2027-1")).toEqual([]);
+    await db.update(schema.transfers).set({ paidAt: new Date("2026-12-31T13:00:01Z") });
+    expect(await paidPerQuarter("2026-2")).toEqual([]);
+    expect(await paidPerQuarter("2027-1")).toMatchObject([{ quarter: "2027 Q1" }]);
+    // Play money is not income.
+    await db.update(schema.transfers).set({ provider: "simulated" });
+    expect(await paidPerQuarter("2027-1")).toEqual([]);
+    expect(halves(new Date("2026-06-30T14:30:00Z")).map((h) => h.value)).toEqual(["2026-2", "2026-1", "2025-2", "2025-1"]);
+  });
+
+  it("tells staff at once when a print hurt somebody, and the customer to keep it", async () => {
+    supportInbox();
+    const { v, o } = await finished();
+    await reportProblem(o.id, v, { problem: "It arrived broken", detail: "Snapped in half." }).catch(() => {});
+    expect(await emails()).not.toContain("staff-safety");
+    await db.update(schema.refunds).set({ status: "declined" });
+    await reportProblem(o.id, v, { problem: "It hurt somebody, or could have", detail: "A sharp edge cut my hand." });
+    const mail = await db.select().from(schema.emails);
+    expect(mail.find((m) => m.kind === "staff-safety")).toMatchObject({ toEmail: "help@example.test", textBody: expect.stringContaining("two days") });
+    expect(mail.filter((m) => m.kind === "refund-requested").at(-1)!.textBody).toMatch(/keep it/);
   });
 });

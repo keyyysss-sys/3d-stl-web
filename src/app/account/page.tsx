@@ -1,41 +1,53 @@
-import Link from "next/link";
+import Link from "@/ui/link";
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
-import { count, date, day, dayMonth, dayRange, money, when } from "@/lib/format";
-import { briefsUnderWay, markSeen, news, pastOrders, printsUnderWay, unusedPrices, type BriefUnderWay, type PastOrder, type PrintUnderWay, type UnusedPrice } from "@/server/account";
+import { count, date, day, dayMonth, dayRange, money, moneyShort, when } from "@/lib/format";
+import { whole } from "@/lib/typed";
+import { briefsUnderWay, markSeen, news, pastOrders, printsUnderWay, unusedPrices, waitingHere, type BriefUnderWay, type PastOrder, type PrintUnderWay, type UnusedPrice } from "@/server/account";
 import type { Look } from "@/server/look";
-import { requireUser } from "@/server/auth/viewer";
+import { getViewer } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { AgainButton } from "@/app/orders/[code]/actions";
 import { Notice, Status } from "@/ui/bits";
+import { Holding, RowsHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Tile } from "@/ui/look";
+import { DeletePrice } from "./delete-price";
+import { ForgetMe } from "./forget-me";
 import { ResendButton } from "@/ui/resend-button";
 import { one } from "@/ui/searched";
 import { plain } from "@/ui/words";
 
 export default function Page(p: PageProps<"/account">) {
-  return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Home {...p} /></Suspense>;
+  return <Suspense fallback={<Holding><RowsHold className="mt-18" title="w-56 text-2xl" picture="w-[4.5rem]" /></Holding>}><Home {...p} /></Suspense>;
 }
 
+/** Past orders come 200 at a time, up to this many times. */
+const FARTHEST = 5;
+/** Work that is not finished yet: what fits on a page, and what somebody gets who asks for all of it. */
+const AT_FIRST = 60, ALL = 500;
+
 async function Home({ searchParams }: PageProps<"/account">) {
-  const q = await searchParams, { user, userId } = await requireUser("/account"), all = one(q.all) === "1";
-  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(userId), briefsUnderWay(userId), unusedPrices(userId), pastOrders(userId, all ? 200 : 8), news(userId)]);
+  const q = await searchParams, v = await getViewer(), { user, userId } = v, far = whole(one(q.all), 0, FARTHEST), most = one(q.open) === "1" ? ALL : AT_FIRST;
+  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(v, most), briefsUnderWay(v, most), unusedPrices(v), pastOrders(v, far * 200 || 8), userId ? news(userId) : []]);
   after(() => markSeen(userId));
   const asks = [...prints.flatMap(printAsk), ...briefs.flatMap(briefAsk), ...prices.flatMap(priceAsk)];
   const quiet = new Set(asks.map((a) => a.key)), rest = <T extends { code?: string; id?: string }>(list: T[]) => list.filter((x) => !quiet.has((x.code ?? x.id)!));
   const coming = rest(prints), drawing = rest(briefs), unused = rest(prices);
   const nothing = !prints.length && !briefs.length && !prices.length && !past.orders.length;
+  if (!user && nothing) redirect((await waitingHere(v)).any ? "/account/saved" : "/sign-in?next=/account");
   return (
     <>
       {(coming.length > 0 || drawing.length > 0) && <KeepFresh seconds={45} />}
       <h1 className="sr-only">Orders and projects</h1>
       <div className="mt-8 grid gap-3">
-        {one(q.confirmed) === "1" && <Notice title="Your email is confirmed">Anything you ordered or asked for with {user.email} before you had an account is on this page too.</Notice>}
-        {!user.emailVerified && <Notice title="Confirm your email">{emailLive() ? <>Open the link we sent to {user.email}. Orders you made with it before you had an account will then show up here.<ResendButton /></> : <>Orders you made with {user.email} before you had an account show up here once it is confirmed. This test site does not send email, so someone with staff access has to open the link for you.</>}</Notice>}
+        {!user && <p className="max-w-prose">We keep this list for you in this browser. To see it on your other devices too, <Link href="/sign-up?next=/account" className="link">create an account</Link> and it moves there with you.</p>}
+        {user && one(q.confirmed) === "1" && <Notice title="Your email is confirmed">Anything you ordered or asked for with {user.email} before you had an account is on this page too.</Notice>}
+        {user && !user.emailVerified && <Notice title="Confirm your email">{emailLive() ? <>Open the link we sent to {user.email}. Orders you made with it before you had an account will then show up here.<ResendButton /></> : <>Orders you made with {user.email} before you had an account show up here once it is confirmed. This test site does not send email, so someone with staff access has to open the link for you.</>}</Notice>}
       </div>
       {nothing ? <Fresh /> : (
         <div className={cx("mt-10 grid gap-x-14 gap-y-14", latest.length > 0 && "lg:grid-cols-[minmax(0,1fr)_19rem]")}>
@@ -68,8 +80,10 @@ async function Home({ searchParams }: PageProps<"/account">) {
                 </ul>
               </section>
             )}
+            {Math.max(prints.length, briefs.length) === AT_FIRST && <p><Link href="/account?open=1" className="link text-sm">Show everything that is not finished yet</Link></p>}
             {unused.length > 0 && <Prices list={unused} />}
-            {past.orders.length > 0 && <Past list={past.orders} more={past.more} />}
+            {past.orders.length > 0 && <Past list={past.orders} next={past.more && far < FARTHEST ? far + 1 : null} />}
+            {!user && <ForgetMe />}
           </div>
           {latest.length > 0 && (
             <section aria-labelledby="latest" className="lg:border-l lg:border-line lg:pl-9">
@@ -104,7 +118,7 @@ function briefAsk(b: BriefUnderWay): Ask[] {
   const a = { key: b.code, look: { src: b.image, tint: null, size: null, own: true }, title: b.title, href: `/requests/${b.code}` };
   if (b.stage === "delivered") return [{ ...a, say: `${b.designer} sent files for you to check.`, act: "Check the files" }];
   if (b.stage) return [];
-  if (b.quotes) return [{ ...a, say: `${count(b.quotes, "quote")}${b.lowest ? `, from ${money(b.lowest)}` : ""}.`, act: b.quotes > 1 ? "Compare quotes" : "Read the quote" }];
+  if (b.quotes) return [{ ...a, say: `${count(b.quotes, "quote")}${b.lowest ? `, from ${moneyShort(b.lowest)}` : ""}.`, act: b.quotes > 1 ? "Compare quotes" : "Read the quote" }];
   if (b.asked) return [];
   return [{ ...a, say: b.tried ? `${b.tried === 1 ? "The designer you asked has" : "The designers you asked have"} not given you a price. You can ask somebody else.` : "Nobody has seen this yet. Choose who should give you a price.", act: b.tried ? "Ask somebody else" : "Choose designers", href: `${a.href}?choose=1` }];
 }
@@ -113,7 +127,7 @@ const priceAsk = (p: UnusedPrice): Ask[] => (p.offers && p.status !== "priced" ?
 /** Set out like the distance signs on a highway: the name on the left, how far off it is on the right. */
 function OnTheWay({ prints }: { prints: PrintUnderWay[] }) {
   return (
-    <section aria-labelledby="coming" className="sign sign-flush px-5 pt-5 pb-3 sm:px-8 sm:pt-7 sm:pb-5">
+    <section aria-labelledby="coming" className="sheet sheet-flush px-5 pt-5 pb-3 sm:px-8 sm:pt-7 sm:pb-5">
       <h2 id="coming" className="text-2xl">On the way</h2>
       <ul className="mt-4 border-t-[3px] border-ink">
         {prints.map((o) => {
@@ -142,7 +156,7 @@ function Prices({ list }: { list: UnusedPrice[] }) {
   const rows = (some: UnusedPrice[]) => some.map((p) => (
           <li key={p.id} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-line py-3">
             <Tile look={p.look} />
-            <div className="min-w-0"><Link href={`/quote/${p.id}`} className="link font-bold break-words">{p.title}</Link><p className="figures text-sm text-ash">{p.quantity} × {plain(p.material)}{p.colour && `, ${p.colour.toLowerCase()}`}. {p.inBag ? "In your bag." : `Held until ${dayMonth(p.expiresAt)}.`}</p></div>
+            <div className="min-w-0"><Link href={`/quote/${p.id}`} className="link font-bold break-words">{p.title}</Link><p className="figures text-sm text-ash">{p.quantity} × {plain(p.material)}{p.colour && `, ${p.colour.toLowerCase()}`}. {p.inBag ? "In your bag." : `Held until ${dayMonth(p.expiresAt)}.`}</p><DeletePrice id={p.id} title={p.title} /></div>
             <p className="figures text-right font-bold">{p.totalCents !== null ? money(p.totalCents) : <span className="text-sm font-normal text-ash">{p.status === "manual_requested" ? "Asking makers" : "No price yet"}</span>}</p>
           </li>
   ));
@@ -155,7 +169,7 @@ function Prices({ list }: { list: UnusedPrice[] }) {
   );
 }
 
-function Past({ list, more }: { list: PastOrder[]; more: boolean }) {
+function Past({ list, next }: { list: PastOrder[]; next: number | null }) {
   return (
     <section aria-labelledby="past" id="all" className="scroll-mt-6">
       <h2 id="past" className="text-xl">Past orders</h2>
@@ -175,7 +189,7 @@ function Past({ list, more }: { list: PastOrder[]; more: boolean }) {
           })}
         </tbody>
       </table>
-      {more && <p className="mt-4"><Link href="/account?all=1#all" className="link text-sm">Show all your orders</Link></p>}
+      {next && <p className="mt-4"><Link href={`/account?all=${next}#all`} scroll={next < 2} className="link text-sm">{next < 2 ? "Show all your orders" : "Show older orders"}</Link></p>}
     </section>
   );
 }

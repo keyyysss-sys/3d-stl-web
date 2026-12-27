@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { cx } from "@/lib/cx";
 import { money, moneyShort } from "@/lib/format";
 import { PrintButton } from "./print-button";
@@ -36,7 +36,7 @@ export function DesignCard({ d, big, priority, sizes, className }: { d: CardDesi
         <h3 className={cx("tracking-tight", big ? "text-xl" : "text-base leading-snug")}><Link href={`/designs/${d.slug}`} className="hover:underline">{d.title}</Link></h3>
         {big && <p className="mt-1 max-w-md text-ash">{d.summary}</p>}
         <div className={cx("mt-auto flex gap-x-3 gap-y-2 pt-2 sm:flex-row sm:items-center sm:justify-between", big ? "items-center justify-between" : "flex-col items-start")}>
-          <p className="figures text-sm">{!printable ? <span className="text-ash">{d.allowsPaidPrinting ? "See the original" : "Not for sale"}</span> : d.from ? <>from <b className="text-base">{moneyShort(d.from.cents)}</b></> : <span className="text-ash">Price on next page</span>}</p>
+          <p className="figures text-sm">{!printable ? <span className="text-ash">{d.allowsPaidPrinting ? "See the original" : "Not for sale"}</span> : d.from ? <>from <b className="text-base">{moneyShort(d.from.cents)}</b></> : <span className="text-ash">Not priced yet</span>}</p>
           {printable && <PrintButton designId={d.id} look="plain" small>Print this</PrintButton>}
         </div>
       </div>

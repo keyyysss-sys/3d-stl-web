@@ -2,17 +2,24 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, db, schema } from "@/server/db";
 import { resetEnvForTests } from "@/server/env";
-import { completeUpload, startUpload } from "@/server/files/service";
+import { completeUpload, linkTo, startUpload } from "@/server/files/service";
 import { resetStorageForTests, storage } from "@/server/storage";
 import { binaryStl, boxTris } from "../shapes";
 import { drain, visitor, wipe } from "./world";
 
-/** A bucket. Like a real one, it wants every request signed, and lets a signed address be used again and again until it runs out. */
+/** Next puts a `fetch` of its own in front. It builds a `Request` again from its parts, and the file in it becomes a stream without a length. */
+const plain = globalThis.fetch;
+const likeNext: typeof fetch = (input, init) => plain(input instanceof Request ? new Request(input.url, { method: input.method, headers: input.headers, body: input.body, duplex: "half" } as RequestInit) : input, init);
+
+/** A bucket. Like a real one, it wants every request signed and every file's length up front, and lets a signed address be used again and again until it runs out. */
 const objects = new Map<string, { data: Buffer; size: number }>();
 let bucket: Server, reads = 0, next: Buffer | null = null;
+/** Nobody gets the file before this many have asked for it, so that they are at it at the same time. */
+let together = 1;
+const held: (() => void)[] = [];
 
 const S3 = { STORAGE_DRIVER: "s3", S3_REGION: "auto", S3_BUCKET: "files", S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret" };
 const before = Object.fromEntries([...Object.keys(S3), "S3_ENDPOINT"].map((k) => [k, process.env[k]]));
@@ -23,13 +30,16 @@ const configure = (values: Record<string, string | undefined>) => {
 };
 
 beforeAll(async () => {
+  vi.stubGlobal("fetch", likeNext);
   bucket = createServer(async (req, res) => {
     const url = new URL(req.url!, "http://bucket"), key = decodeURIComponent(url.pathname), had = objects.get(key);
     const ours = /^AWS4-HMAC-SHA256 Credential=id\/\d{8}\/auto\/s3\/aws4_request, .*Signature=[0-9a-f]{64}$/.test(req.headers.authorization ?? "");
-    // A browser may only send, only for an hour, and only the kind of file it asked for.
-    const theirs = req.method === "PUT" && url.searchParams.get("X-Amz-Expires") === "3600" && /content-type/.test(url.searchParams.get("X-Amz-SignedHeaders") ?? "") && /^[0-9a-f]{64}$/.test(url.searchParams.get("X-Amz-Signature") ?? "");
+    // A browser may send one file, for an hour, and only the kind it asked for. Or fetch one, for a minute.
+    const q = (name: string) => url.searchParams.get(name) ?? "", signed = /^[0-9a-f]{64}$/.test(q("X-Amz-Signature"));
+    const theirs = signed && (req.method === "PUT" ? q("X-Amz-Expires") === "3600" && /content-type/.test(q("X-Amz-SignedHeaders")) : req.method === "GET" && q("X-Amz-Expires") === "60");
     if (!ours && !theirs) return res.writeHead(403).end();
     if (req.method === "PUT") {
+      if (req.headers["content-length"] === undefined) return res.writeHead(411).end("MissingContentLength");
       const parts: Buffer[] = [];
       for await (const c of req) parts.push(c as Buffer);
       const data = Buffer.concat(parts);
@@ -40,9 +50,11 @@ beforeAll(async () => {
     if (!had) return res.writeHead(404).end();
     // No upload is read this often. Without an end, a mistake here would keep the test going for good.
     if (req.method === "GET" && ++reads > 20) return res.writeHead(404).end();
-    res.writeHead(200, { "content-length": had.size });
+    res.writeHead(200, { "content-length": had.size, "content-type": q("response-content-type") || "application/octet-stream", "content-disposition": q("response-content-disposition") || "inline" });
     if (req.method !== "GET") return res.end();
     // Somebody sends another file in the moment after it was read.
+    if (reads < together) await new Promise<void>((go) => held.push(go));
+    else held.splice(0).forEach((go) => go());
     if (next) objects.set(key, { data: next, size: next.length });
     next = null;
     res.end(had.data);
@@ -50,6 +62,7 @@ beforeAll(async () => {
   await new Promise<void>((done) => bucket.listen(0, "127.0.0.1", done));
 });
 afterAll(async () => {
+  vi.unstubAllGlobals();
   configure(before);
   bucket.close();
   await closeDb();
@@ -57,7 +70,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await wipe();
   objects.clear();
-  reads = 0;
+  [reads, together] = [0, 1];
 });
 
 const small = binaryStl(boxTris(20.1, 10.2, 5.3)), big = binaryStl(boxTris(210, 210, 190));
@@ -101,6 +114,7 @@ it("leaves nothing behind when two versions arrive at once", async () => {
   s3();
   const v = visitor(), { id, upload } = await startUpload(v, { filename: "clip.stl", bytes: 684, purpose: "model" });
   await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Uint8Array(small) });
+  together = 2;
   next = binaryStl(boxTris(20.1, 10.2, 5.4));
   const [a, b] = await Promise.all([completeUpload(v, id), completeUpload(v, id)]);
   expect(reads).toBe(2);
@@ -141,4 +155,20 @@ it("keeps the good version when a bad one arrives in the same moment", async () 
   // Whichever was first decides. If it was the good one, its file is there. If not, nothing is.
   if (row.status === "stored") expect(kept).toEqual([`/files/${row.storageKey}`]);
   else expect([row.status, kept, all.map((a) => a.status)]).toEqual(["rejected", [], ["rejected", "rejected"]]);
+});
+
+it("lets the bucket hand over a big file itself, for a minute and as a download", async () => {
+  s3();
+  const v = visitor(), data = binaryStl(Array.from({ length: 7500 }, () => boxTris(20, 10, 5)).flat()), { id, upload } = await startUpload(v, { filename: "Zoë's bracket.stl", bytes: data.length, purpose: "model" });
+  await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Uint8Array(data) });
+  const f = await completeUpload(v, id), link = await linkTo(f), got = await fetch(link!);
+  expect([got.status, got.headers.get("content-type"), got.headers.get("content-disposition")]).toEqual([200, "model/stl", "attachment; filename=\"Zo_'s bracket.stl\"; filename*=UTF-8''Zo%C3%AB%27s%20bracket.stl"]);
+  expect(Buffer.from(await got.arrayBuffer()).equals(data)).toBe(true);
+  // Without the signature the address is worth nothing.
+  expect((await fetch(link!.split("?")[0])).status).toBe(403);
+  // Small files and pictures still come from the site, and so does everything that is on our own disk.
+  expect(await linkTo({ ...f, bytes: 4 * 1024 * 1024 })).toBeNull();
+  expect(await linkTo({ ...f, contentType: "image/jpeg" })).toBeNull();
+  configure(before);
+  expect(await linkTo(f)).toBeNull();
 });

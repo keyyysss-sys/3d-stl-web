@@ -1,8 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, or, sql, type SQL } from "drizzle-orm";
+import { codeOf } from "../../lib/typed";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
 import { Refused } from "../errors";
+import { enqueue } from "../jobs/queue";
 import type { Viewer } from "../files/service";
 import { keyFor } from "../keys";
 import { refundOpen, refundOwed } from "../payments/split";
@@ -37,6 +39,12 @@ export async function logEvent(tx: Conn, orderId: string, e: { actor: Actor; use
   await tx.insert(schema.orderEvents).values({ orderId, actor: e.actor, actorUserId: e.userId ?? null, fromStatus: e.from, toStatus: e.to, message: e.message, customerVisible: e.customerVisible ?? true });
 }
 
+/** While it is here it takes up one of the jobs a maker can have at once. So does an open payment page. */
+const WITH_MAKER: OrderStatus[] = ["accepted", "printing"];
+
+/** Somebody may be able to take one of the orders on the waiting list, because they came back or have room again. */
+export const lookAtWaiting = (conn: Conn) => enqueue(conn, "waitlist.check", {}, { dedupeKey: "waitlist" });
+
 /** The only way an order changes status. Checks the rule book, writes the change and its history together. */
 export async function move(tx: Conn, o: Order, to: OrderStatus, by: { actor: Actor; userId?: string | null; message: string }, set: Partial<typeof O.$inferInsert> = {}): Promise<Order> {
   try {
@@ -48,13 +56,13 @@ export async function move(tx: Conn, o: Order, to: OrderStatus, by: { actor: Act
   const [next] = await tx.update(O).set({ ...set, status: to }).where(and(eq(O.id, o.id), eq(O.status, o.status))).returning();
   if (!next) throw new Refused("This order just changed. Refresh and try again.", 409);
   await logEvent(tx, o.id, { actor: by.actor, userId: by.userId, from: o.status, to, message: by.message });
+  if ((WITH_MAKER.includes(o.status) && !WITH_MAKER.includes(to)) || (o.kind === "print" && o.status === "awaiting_payment" && to === "cancelled")) await lookAtWaiting(tx);
   return next;
 }
 
 /** Customers see their own orders: by account, or by the link we emailed, which sets a cookie. */
-export async function getOrderFor(viewer: Viewer, code: string): Promise<Order> {
-  const [o] = await db.select().from(O).where(eq(O.code, code.toUpperCase()));
-  const key = viewer.orderKeys?.[code.toUpperCase()];
+export async function getOrderFor(viewer: Viewer, typed: string): Promise<Order> {
+  const code = codeOf(typed), [o] = await db.select().from(O).where(eq(O.code, code)), key = viewer.orderKeys?.[code];
   const allowed = o && ((viewer.userId && o.userId === viewer.userId) || (viewer.visitorId && o.visitorId === viewer.visitorId) || (key && tokenMatches(o, key)) || viewer.staff);
   if (!allowed) throw new Refused("We could not find that order. Open it from the link in your email, or sign in.", 404);
   return o;

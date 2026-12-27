@@ -1,0 +1,94 @@
+import { build } from "esbuild";
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { proxy } from "@/proxy";
+
+const ID = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
+const picture = (url: string) => proxy(new NextRequest(`https://shop.example/_next/image?url=${encodeURIComponent(url)}&w=640&q=75`, { headers: { cookie: "a=b" } }));
+const answers = (status: number) => { const f = vi.fn<typeof fetch>(async () => new Response(null, { status })); vi.stubGlobal("fetch", f); return f; };
+
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+it("loads nothing but Next itself, because some hosts run it where the database driver cannot load", async () => {
+  const { metafile } = await build({ entryPoints: ["src/proxy.ts"], bundle: true, write: false, metafile: true, packages: "external", format: "esm", logLevel: "silent" });
+  const packages = Object.values(metafile.inputs).flatMap((i) => i.imports.filter((x) => x.external).map((x) => x.path));
+  expect([...new Set(packages)]).toEqual(["next/server"]);
+});
+
+it("resizes an uploaded picture only while anybody may open it", async () => {
+  vi.stubEnv("PORT", "");
+  const asked = answers(204);
+  expect((await picture(`/api/files/${ID}`)).status).toBe(200);
+  expect(String(asked.mock.calls[0][0])).toBe(`https://shop.example/api/files/${ID}/open`);
+  // A page that asks people to sign in, a missing file and a broken server are all a no.
+  for (const status of [200, 302, 401, 404, 500]) {
+    answers(status);
+    expect((await picture(`/api/files/${ID}`)).status).toBe(404);
+  }
+  // So is no answer at all.
+  vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
+  expect((await picture(`/api/files/${ID}`)).status).toBe(404);
+});
+
+it("asks its own server directly where there is one, and passes no cookies on", async () => {
+  vi.stubEnv("PORT", "3000");
+  const asked = answers(204);
+  await picture(`/api/files/${ID}`);
+  expect(String(asked.mock.calls[0][0])).toBe(`http://127.0.0.1:3000/api/files/${ID}/open`);
+  expect(asked.mock.calls[0][1]?.headers).toEqual({});
+});
+
+it("needs no question for our own pictures, and refuses any other address", async () => {
+  const asked = answers(204);
+  expect((await picture("/renders/hook.webp")).status).toBe(200);
+  for (const url of ["https://elsewhere.example/a.png", "/api/files/../health", "/img/a.png", ""]) expect((await picture(url)).status).toBe(404);
+  expect(asked).not.toHaveBeenCalled();
+});
+
+it("remembers that somebody has only looked around, until they do something", async () => {
+  const ID2 = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5c", said = async (method: string, path: string, cookie = "") => (await proxy(new NextRequest(`https://shop.example${path}`, { method, headers: { cookie } }))).headers.getSetCookie().map((c) => c.replace(/=[\da-f-]{36};/, "=id;").replace(/; (?:Path|Expires|HttpOnly|SameSite|Secure).*?(?=;|$)/gi, ""));
+  const looking = `fettle_visitor=${ID2}; fettle_new=1`;
+  expect(await said("GET", "/designs")).toEqual(["fettle_visitor=id; Max-Age=31536000", "fettle_new=1; Max-Age=31536000"]);
+  expect([await said("GET", "/designs", looking), await said("POST", "/api/track", looking)]).toEqual([[], []]);
+  expect(await said("POST", "/designs/hook", looking)).toEqual(["fettle_new=; Max-Age=0"]);
+  // Somebody whose first request does something has never only looked.
+  expect(await said("POST", "/designs/hook")).toEqual(["fettle_visitor=id; Max-Age=31536000"]);
+});
+
+describe("a site that lacks a setting it cannot run without", () => {
+  const visit = (path: string) => proxy(new NextRequest(`https://shop.example${path}`));
+  const live = (set: Record<string, string>) => {
+    vi.stubEnv("NODE_ENV", "production");
+    for (const k of ["APP_URL", "AUTH_SECRET", "DATABASE_URL", "STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) vi.stubEnv(k, set[k] ?? "");
+  };
+  const basics = { APP_URL: "https://shop.example", AUTH_SECRET: "x".repeat(40), DATABASE_URL: "postgres://somewhere/fettle" };
+  const listed = async (res: Response) => [...(await res.text()).matchAll(/<li><code>(.*?)<\/code>/g)].map((m) => m[1]);
+
+  it("says which one, on every page, and is not remembered by anybody", async () => {
+    live({ APP_URL: basics.APP_URL });
+    const res = await visit("/designs");
+    expect([res.status, res.headers.get("cache-control"), res.headers.get("content-security-policy")]).toEqual([503, "no-store", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"]);
+    expect(await listed(res)).toEqual(["AUTH_SECRET", "DATABASE_URL"]);
+    const api = await visit("/api/localities?q=coburg");
+    expect([api.status, await api.json()]).toEqual([503, { error: "The site is not open yet." }]);
+  });
+
+  it("opens once they are all there", async () => {
+    live(basics);
+    expect((await visit("/designs")).status).toBe(200);
+  });
+
+  it("asks for a bucket where nothing written to disk is kept", async () => {
+    live(basics);
+    vi.stubGlobal("Netlify", {});
+    expect(await listed(await visit("/"))).toEqual(["STORAGE_DRIVER=s3", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]);
+    live({ ...basics, STORAGE_DRIVER: "s3", S3_ENDPOINT: "https://bucket.example", S3_BUCKET: "files", S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret" });
+    expect((await visit("/")).status).toBe(200);
+  });
+
+  it("leaves people who are working on the code alone", async () => {
+    live({});
+    vi.stubEnv("NODE_ENV", "development");
+    expect((await visit("/")).status).toBe(200);
+  });
+});

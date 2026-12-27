@@ -44,7 +44,7 @@ export const takings = (days: number) => one<{ paid: string; refunded: string; c
 
 /** How many separate browsers reached each step of each journey. */
 export const funnel = (days: number) => rows<{ journey: string; event: string; visitors: string }>(sql`
-  select journey, event, count(distinct visitor_id) as visitors from funnel_events where created_at > now() - make_interval(days => ${days}) group by journey, event`);
+  select journey, event, count(*) as visitors from (select distinct journey, event, visitor_id from funnel_events where created_at > now() - make_interval(days => ${days})) once group by journey, event`);
 
 /** Which outside services are connected, judged from settings alone. Never claims one works untested. */
 export function connections() {

@@ -67,7 +67,7 @@ export async function syncSource(sourceId: string, o: { fetcher?: typeof fetch; 
           const values = { title: item.title, summary: item.summary, sourceRevision: item.revision, creatorName: item.creatorName, creatorUrl: item.creatorUrl, sourceUrl: item.sourceUrl, categoryId: item.categoryId, licenceId: item.licenceId, modelFileId: model.id, contentSha: model.sha256, imageFileId, imageNote: item.imageNote, tint: item.tint, needsSupports: true, defaultMaterialId: "pla", search: searchText(item, "space nasa science") };
           // A new file is a new thing to print, so a person looks at it again before anyone can buy it.
           if (existing) await tx.update(D).set({ ...values, ...(existing.status === "published" && { status: "pending_review" as const, featuredRank: null }) }).where(eq(D.id, existing.id));
-          else await tx.insert(D).values({ ...values, sourceId, sourceRef: item.ref, slug: await freeSlug(D, item.title, tx), status: o.publish ? "published" : "pending_review", publishedAt: o.publish ? new Date() : null });
+          else await tx.insert(D).values({ ...values, sourceId, sourceRef: item.ref, into: sourceId === "nasa" ? ["space"] : [], slug: await freeSlug(D, item.title, tx), status: o.publish ? "published" : "pending_review", publishedAt: o.publish ? new Date() : null });
         });
         if (existing) n.updated++;
         else n.created++;

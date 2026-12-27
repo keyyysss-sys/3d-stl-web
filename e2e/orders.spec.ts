@@ -20,7 +20,7 @@ async function order(p: Person, slug: string, suburb: string, who: { name: strin
   return codeIn(p.page.url(), "P");
 }
 
-test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it, and one review counts", async ({ open }, info) => {
+test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it, and one review counts", { tag: "@phone" }, async ({ open }, info) => {
   const { near } = cast(info.project.name), c = await open("customer"), email = `sam-${info.project.name}@example.test`;
 
   // From the homepage to the payment page without an account.
@@ -33,7 +33,7 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
 
   // The nearest maker is already chosen, and delivery is on its own line before anyone types a name.
   const rows = c.page.getByRole("group", { name: "Who prints it" }).getByRole("listitem");
-  await expect(rows.first()).toContainText(near.maker);
+  await expect(rows.first()).toContainText(near.named);
   await expect(rows.first()).toContainText("Chosen");
   await expect(c.button("Order this print")).toBeEnabled();
   const [material, printing, setup, delivery, total] = [await line(c, "Material"), await line(c, "Printing"), await line(c, "Setting up"), await line(c, "Delivery"), await line(c, "Total")];
@@ -43,6 +43,8 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
   // Another maker can be chosen, and the price is theirs. Then back to the nearest.
   await expect(rows.nth(1).getByText(/^\$\d/)).toBeVisible();
   const other = cents(await rows.nth(1).getByText(/^\$\d/).innerText());
+  // How long it takes there, when it is posted and how much of the price is postage, before anybody picks them.
+  await expect(rows.nth(1)).toContainText(/\d+ (min|h).* to print, posted by .+\d.*(\$\d+\.\d\d of the price is delivery|Delivery is included)\./);
   await rows.nth(1).getByRole("button", { name: /^Choose/ }).click();
   await expect.poll(() => line(c, "Total")).toBe(other);
   await c.button("Go back to the nearest").click();
@@ -64,7 +66,7 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
   await c.button(/^Pay \$/).click();
   await c.pay();
   await c.sees("Waiting for a maker to accept");
-  await expect(c.text(near.maker)).toBeVisible();
+  await expect(c.text(near.named)).toBeVisible();
   const code = codeIn(c.page.url(), "P");
 
   // The maker sees a first name and a suburb until they accept.
@@ -106,7 +108,7 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
 test("D: when a maker says no, the next one is asked and the customer is told", async ({ open }, info) => {
   const { passes } = cast(info.project.name), c = await open("customer"), m = await open("maker"), n = await open("next maker"), page = c.page.getByRole("main");
   const code = await order(c, "star-knob-m8", passes.suburb, { name: "Ari Lopez", email: `ari-${info.project.name}@example.test` });
-  await expect(c.text(passes.maker)).toBeVisible();
+  await expect(c.text(passes.named)).toBeVisible();
 
   await m.signIn(passes.login, `/maker/jobs/${code}`);
   await m.button("I cannot take it").click();
@@ -116,7 +118,7 @@ test("D: when a maker says no, the next one is asked and the customer is told", 
   await expect(m.text("You passed on that job. Nothing else for you to do.")).toBeVisible();
 
   // The customer's page says so by itself. Who comes next depends on how busy everyone is.
-  await expect(page).toContainText(new RegExp(`We asked (?!${passes.maker})`), { timeout: 60_000 });
+  await expect(page).toContainText(new RegExp(`We asked (?!${passes.maker}\\b)`), { timeout: 60_000 });
   const next = /We asked (.+?) in /.exec(await page.innerText())![1];
   await n.signIn(LOGINS[next], `/maker/jobs/${code}`);
   await n.button("Accept this job").click();
@@ -130,12 +132,12 @@ test("D: when a maker says no, the next one is asked and the customer is told", 
 test("K: a paused printer gets no work, and its unanswered job moves on", async ({ open }, info) => {
   const { pauses } = cast(info.project.name), c = await open("customer"), m = await open("maker");
   await order(c, "star-knob-m8", pauses.suburb, { name: "Kit Moran", email: `kit-${info.project.name}@example.test` });
-  await expect(c.text(pauses.maker)).toBeVisible();
+  await expect(c.text(pauses.named)).toBeVisible();
 
   await m.signIn(pauses.login, "/maker/printers");
   await m.button("Pause", true).click();
   await expect(m.button("Take work again")).toBeVisible();
-  await expect.poll(async () => { await c.page.reload(); return c.page.getByRole("main").innerText(); }, { timeout: 60_000 }).not.toContain(`We asked ${pauses.maker}`);
+  await expect.poll(async () => { await c.page.reload(); return c.page.getByRole("main").innerText(); }, { timeout: 60_000 }).not.toMatch(new RegExp(`We asked ${pauses.maker}\\b`));
 
   // Someone pricing the same thing in that suburb is offered somebody else.
   const d = await open("another customer");
@@ -145,13 +147,17 @@ test("K: a paused printer gets no work, and its unanswered job moves on", async 
   await d.suburb(/Where is it going/, pauses.suburb);
   const rows = d.page.getByRole("group", { name: "Who prints it" }).getByRole("listitem");
   await expect(rows.first()).toContainText("Chosen");
-  await expect(rows.filter({ hasText: pauses.maker })).toHaveCount(0);
+  await expect(rows.filter({ hasText: pauses.named })).toHaveCount(0);
 
   await m.button("Take work again").click();
   await expect(m.button("Pause", true)).toBeVisible();
+
+  // That price still stands, but the page must not go on calling somebody far away the nearest.
+  await d.page.reload();
+  await expect(d.text(new RegExp(`${pauses.maker} is nearer and can do it now\\.`))).toBeVisible();
 });
 
-test("two prints from one maker share one payment, one parcel and one postage", async ({ open }, info) => {
+test("two prints from one maker share one payment, one parcel and one postage", { tag: "@phone" }, async ({ open }, info) => {
   const { near } = cast(info.project.name), c = await open("customer"), email = `lee-${info.project.name}@example.test`;
   const apart: number[] = [], post: number[] = [];
   for (const [i, slug] of ["star-knob-m8", "control-knob-6mm"].entries()) {
@@ -168,24 +174,28 @@ test("two prints from one maker share one payment, one parcel and one postage", 
   await c.link("Open your bag").click();
   await c.sees("Your bag");
   await expect(c.page.getByRole("region", { name: `Posted from ${near.maker}` }).filter({ visible: true }).getByRole("listitem")).toHaveCount(2);
-  const pays = c.button(/^Pay \$/), toPay = async () => ((await pays.count()) ? cents(await pays.innerText()) : 0);
+  // The total is there before anybody is asked who they are.
+  const toPay = () => line(c, "Total").catch(() => 0);
   expect(post[0]).toBeGreaterThan(0);
   expect(await toPay()).toBe(apart[0] + apart[1] - post[0]);
   const before = await toPay();
   await c.page.getByLabel("Quantity").filter({ visible: true }).first().selectOption("3");
   await expect.poll(toPay, { timeout: 60_000 }).toBeGreaterThan(before);
 
+  await expect(c.page.getByRole("main").getByLabel(/email/i)).toHaveCount(0);
+  await c.button("Check out").click();
   await c.field("Full name").fill("Lee Park");
   await c.field("Email").fill(email);
   await c.field("Street address").fill("2 Test Street");
-  await pays.click();
+  await expect(c.button(/^Pay \$/)).toHaveText(`Pay $${((await toPay()) / 100).toFixed(2)}`);
+  await c.button(/^Pay \$/).click();
   await c.pay(true);
   await c.sees("Thank you. Both are ordered.");
   await expect(c.text(/same parcel as/)).toBeVisible();
   await expect(c.link("Bag", true)).toBeVisible(); // empty again, so there is no number beside it
   await c.page.getByRole("main").getByRole("link", { name: /knob/i }).filter({ visible: true }).first().click();
   await c.page.waitForURL(/\/orders\//);
-  await expect(c.text(near.maker)).toBeVisible();
+  await expect(c.text(near.named)).toBeVisible();
 
   // One question and one press at each step for the maker, whichever print they open.
   const m = await open("maker");

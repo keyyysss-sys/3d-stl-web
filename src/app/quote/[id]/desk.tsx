@@ -1,22 +1,27 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { askMakers, changeQuote, pay, takeHandQuote, toggleBag, type Change } from "@/app/actions/shop";
+import { askMakers, changeQuote, pay, takeHandQuote, tellMePrice, toggleBag, type Change } from "@/app/actions/shop";
 import { ALIKE, apart } from "@/lib/colour";
 import { cx } from "@/lib/cx";
-import { count, dayLong, dayMonth, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
+import { count, day, dayLong, dayMonth, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
 import { POLICY } from "@/config";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
 import { pictureOf } from "@/ui/design-card";
-import { Form, FormMessage, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
+import { Form, FormMessage, Problem, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
+import { Into, NameStrip } from "@/ui/name-tag";
+import { pause } from "@/ui/pause";
+import { reach } from "@/ui/reach";
 import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
+import { WayBack } from "@/ui/way-back";
 
 type Who = { name: string; email: string; line1: string; line2: string; suburb: Suburb | null };
-type Props = { /** The maker whose page they came from. */ asked: { name: string; slug: string } | null; first: QuoteView; who: Who; mode: "stripe" | "simulated" | "off"; /** Whether this site sends email. */ emails: boolean; place: Suburb | null };
+type Props = { /** The maker whose page they came from. */ asked: { name: string; slug: string } | null; first: QuoteView; who: Who; mode: "stripe" | "simulated" | "off"; /** Whether this site sends email. */ emails: boolean; place: Suburb | null; /** For somebody without an account: a link that opens this price anywhere. */ link: string | null };
 
 const STRENGTH = [["display", "For show", "Lightest and cheapest"], ["everyday", "Everyday", "Fine for normal handling"], ["strong", "Strong", "Thicker walls, more plastic inside"]] as const;
 const DETAIL = [["fast", "Quick", "Layers show more"], ["standard", "Standard", "A good balance"], ["fine", "Fine", "Smoother, takes longer"]] as const;
@@ -28,7 +33,7 @@ function Units({ part, unit, change }: { part: NonNullable<QuoteView["part"]>; u
   const now = READ_AS.find(([u]) => u === unit)!, tiny = part.issues.some((i) => i.code === "tiny");
   const ways = READ_AS.map(([u, label, per]) => ({ u, label, size: part.size.map((n) => (n / now[2]) * per) as [number, number, number] })).filter((w) => Math.max(...w.size) <= 3000);
   return (
-    <details className={cx("mt-3 text-sm", tiny && "border-l-[6px] border-ink bg-road py-3 pr-4 pl-4")} open={tiny || undefined}>
+    <details className={cx("mt-3 text-sm", tiny && "border-l-[6px] border-ink bg-desk py-3 pr-4 pl-4")} open={tiny || undefined}>
       <summary className="link w-fit cursor-pointer font-bold">{tiny ? `Is this really ${mm(Math.max(...part.size))} mm long?` : "Is the size wrong?"}</summary>
       <fieldset className="mt-2">
         <legend className="mb-3 max-w-prose">This kind of file does not say which unit it was drawn in. We read it as {now[1].toLowerCase()}. Pick the size that looks right.</legend>
@@ -42,13 +47,17 @@ function Units({ part, unit, change }: { part: NonNullable<QuoteView["part"]>; u
 const speckOf = (part: QuoteView["part"]) => (part?.unit && part.issues.some((i) => i.code === "tiny") ? mm(Math.max(...part.size)) : null);
 
 /** Everything about one print on one screen: what, by whom, where to, how much, and pay. */
-export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) {
+export function Desk({ first, asked: wanted, who, mode, emails, place, link }: Props) {
   const [view, setView] = useState(first);
   // What was pressed shows as chosen straight away. The price follows when the server has answered.
   const [wish, setWish] = useState<Change>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A change went out and no answer came back, so this page may show something else than what we have. Nobody pays until it has caught up.
+  const [unsure, setUnsure] = useState(false);
   const [tick, setTick] = useState(0);
+  /** How often this page has asked since anything changed. */
+  const asks = useRef(0);
   const seq = useRef(0);
   const docket = useRef<HTMLDivElement>(null);
 
@@ -57,18 +66,21 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
     setBusy(true);
     setError("");
     setWish((w) => ({ ...w, ...c }));
-    const r = await changeQuote(view.id, c).catch(() => ({ error: "We could not reach the site, so nothing has changed. Check your connection and try again." }));
+    asks.current = 0;
+    const r = await reach(() => changeQuote(view.id, c));
     if (mine !== seq.current) return;
     setBusy(false);
     setWish({});
+    setUnsure("lost" in r);
     if ("error" in r) setError(r.error);
     else setView(r.view);
   };
   const look = async () => {
     const mine = seq.current;
     const r = await fetch(`/api/quotes/${view.id}`).catch(() => null);
-    const next = r?.ok ? ((await r.json()) as QuoteView) : null;
-    if (next && mine === seq.current) setView(next);
+    const next = r?.ok ? ((await r.json().catch(() => null)) as QuoteView | null) : null;
+    asks.current++;
+    if (next && mine === seq.current) { if (next.status !== view.status) asks.current = 0; setView(next); setUnsure(false); }
     setTick((n) => n + 1);
   };
   const latest = useRef(look);
@@ -78,10 +90,11 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
   const comparing = view.others.some((o) => !o.offer);
   const asked = view.status === "manual_requested" && !view.over;
   useEffect(() => {
-    if (busy || !(waiting || comparing || asked)) return;
-    const t = setTimeout(() => latest.current(), waiting ? 900 : comparing ? 2500 : 20_000);
+    if (busy || !(unsure || waiting || comparing || asked)) return;
+    // Quick while the answer is about to come. When it takes long there is a queue, and everybody in it asking all the time only makes it slower.
+    const t = setTimeout(() => latest.current(), pause(waiting ? 900 : unsure || comparing ? 2500 : 20_000, asks.current));
     return () => clearTimeout(t);
-  }, [tick, busy, waiting, comparing, asked, view]);
+  }, [tick, busy, unsure, waiting, comparing, asked, view]);
 
   const picked = {
     material: wish.materialId ?? view.materialId, colour: wish.materialId ? null : (wish.colour ?? view.colour), strength: wish.strength ?? view.strength, quality: wish.quality ?? view.quality,
@@ -116,7 +129,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place }: Props) 
           {!view.over && view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand && !view.asking ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
-        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }} /></div></div>
+        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }} /></div></div>
         <div className="min-w-0 lg:col-start-1">
           {!view.over && view.part && (
             <div className="mt-2 grid gap-10">
@@ -182,24 +195,28 @@ function Quantity({ value, set }: { value: number; set: (n: number) => void }) {
   );
 }
 
-const where = (p: PrinterCard) => (p.distanceKm === null ? p.state : km(p.distanceKm));
+/** "Brunswick, 3 km away", or the state while we do not know where they are. */
+const where = (p: { suburb: string; state: string; distanceKm?: number | null }) => `${p.suburb}${p.distanceKm == null ? ` ${p.state}` : `, ${km(p.distanceKm).toLowerCase()} away`}`;
 
 function Printers({ view, change, busy }: { view: QuoteView; change: (c: Change) => void; busy: boolean }) {
   const [all, setAll] = useState(false);
   const rows = [...(view.printer ? [view.printer] : []), ...view.others];
   if (!rows.length) return null;
   const shown = all ? rows : rows.slice(0, 4);
+  // A price stands for days. Meanwhile somebody nearer may be taking work again.
+  const from = view.printer?.distanceKm, nearer = from == null ? undefined : view.others.find((p) => p.distanceKm != null && p.distanceKm < from && p.makerSlug !== view.printer!.makerSlug);
   return (
-    <Group title="Who prints it" lead={<>We chose the nearest maker who can do this job. Every price here includes delivery and comes from its own slicer run on that printer.{view.pinned && <> <button type="button" className="link" onClick={() => change({ printerId: null })}>Go back to the nearest</button></>}</>}>
+    <Group title="Who prints it" lead={<>{view.pinned ? "" : nearer ? `When we worked out this price, ${view.printer!.makerName} was the nearest maker who could do it. ${nearer.makerName} is nearer and can do it now. ` : "We chose the nearest maker who can do this job. "}Every price here includes delivery and comes from its own slicer run on that printer.{view.pinned && <> <button type="button" className="link" onClick={() => change({ printerId: null })}>Go back to the nearest</button></>}</>}>
       <ul className="border-t-[3px] border-ink">
-        {shown.map((p) => {
-          const on = p.printerId === view.printer?.printerId;
+        {shown.map((p, i) => {
+          const on = p.printerId === view.printer?.printerId, again = shown.slice(0, i).some((x) => x.makerSlug === p.makerSlug);
           return (
-            <li key={p.printerId} className={cx("grid grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1 border-b-[1.5px] border-ink py-4", on && "bg-road px-4")}>
+            <li key={p.printerId} className={cx("grid grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1 border-b-[1.5px] border-ink py-4", on && "bg-desk px-4")}>
               <div className="min-w-0">
-                <p className="flex flex-wrap items-baseline gap-x-3"><span className="text-xl font-extrabold tracking-tight">{p.suburb}</span><span className="figures font-bold">{where(p)}</span></p>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm"><Link href={`/printers/${p.makerSlug}`} className="link">{p.makerName}</Link>{p.isDemo && <DemoTag />}<span className="text-ash">{p.model}</span></p>
-                <p className="mt-0.5 text-sm text-ash"><Rating sum={p.ratingSum} count={p.ratingCount} />{p.offer?.arriveTo && `. ${view.delivery === "collect" ? "Ready" : "Arrives"} by ${dayLong(p.offer.arriveTo)}`}</p>
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1"><NameStrip name={p.makerName} mat={p.mat} href={`/printers/${p.makerSlug}`} />{" "}<b className="figures">{where(p)}</b></p>
+                <p className="mt-1.5 text-sm">{again ? "On another of their printers" : <Into ids={p.into} />} {p.isDemo && <DemoTag />}</p>
+                <p className="mt-0.5 text-sm text-ash">{p.model}. <Rating sum={p.ratingSum} count={p.ratingCount} />{p.offer?.arriveTo && `. ${view.delivery === "collect" ? "Ready" : "Arrives"} by ${dayLong(p.offer.arriveTo)}`}</p>
+                {p.offer && <p className="figures mt-0.5 text-sm text-ash">{duration(p.offer.printSeconds)} to print{view.delivery === "ship" && <>, posted by {day(p.offer.dispatchBy)}. {p.offer.shippingCents ? `${money(p.offer.shippingCents)} of the price is delivery` : "Delivery is included"}</>}.</p>}
                 {p.limitations && <p className="mt-0.5 text-sm text-ash">{p.limitations}</p>}
               </div>
               <div className="text-right">
@@ -230,10 +247,10 @@ function Workings({ view }: { view: QuoteView }) {
 
 /* ---- the price, the delivery and the payment ------------------------------------------------ */
 
-type PanelProps = { view: QuoteView; wish: Change; busy: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; change: (c: Change) => void; look: () => void };
+type PanelProps = { view: QuoteView; wish: Change; busy: boolean; unsure: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; link: string | null; change: (c: Change) => void; look: () => void };
 
-function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, place, change, look }: PanelProps) {
-  const p = view.price, t = view.timing, speck = speckOf(view.part);
+function Panel({ view, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }: PanelProps) {
+  const p = view.price, t = view.timing, speck = speckOf(view.part), byHand = ["needs_manual", "manual_requested"].includes(view.status);
   const [sure, setSure] = useState(false);
   const lines: PriceLine[] = p ? [
     ...(view.basis === "manual" ? [{ label: "Printing, priced by the maker", cents: p.itemsCents }] : [
@@ -245,7 +262,7 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
     { label: view.delivery === "collect" ? "Collection" : "Delivery", cents: p.shippingCents, note: p.shippingLabel },
   ] : [];
   return (
-    <div className="sign sign-flush px-5 py-6 sm:px-6">
+    <div className="sheet sheet-flush px-5 py-6 sm:px-6" style={matStyle(view.printer?.mat)}>
       {view.over === "gone" ? (
         <div><h2 className="text-xl">No longer listed</h2><p className="mt-2 mb-5 text-sm text-ash">This design has been taken down, either by the person who made it or by us, so we cannot print it any more.</p><Link href="/designs" className="btn btn-go w-full">Explore other designs</Link></div>
       ) : view.over ? (
@@ -254,11 +271,12 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
           : <div><h2 className="text-xl">This price has run out</h2><p className="mt-2 mb-5 text-sm text-ash">Prices are held for {POLICY.quoteDays} days. Material costs and queues change after that.</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({})}>Get today’s price</button></div>
       ) : view.lost ? (
         <div><h2 className="text-xl">{view.lost} cannot take this now</h2><p className="mt-2 mb-5 text-sm text-ash">They gave you this price, but they are not taking orders at the moment. {view.hand.length ? "You can choose somebody else." : "We can ask other makers. It costs nothing."}</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({ printerId: null })}>{view.hand.length ? (view.hand.length === 1 ? "See the other price" : "See the other prices") : "Ask other makers"}</button></div>
-      ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, who, emails, place, busy, change, look }} /> : (
+      ) : (
         <>
-          <Where {...{ view, wish, place, change }} />
-          {view.basis === "manual" && <Chosen {...{ view, busy, change }} />}
-          {waiting && !p ? (
+          {!byHand && (view.basis === "manual" ? <Chosen {...{ view, busy, change }} /> : view.printer && <By p={view.printer} />)}
+          {/* In one place whatever the slicer finds, so a suburb they are typing outlives its answer. */}
+          {!(byHand && (view.hand.length || view.asking)) && <Where {...{ view, wish, place, change }} />}
+          {byHand ? <ByHand {...{ view, link, emails, busy, change, look }} /> : waiting && !p ? (
             <div className="mt-6"><Working>{view.status === "analysing" ? "Reading the file and measuring the part." : <>Slicing it for {view.printer ? <>a {view.printer.model} in {view.printer.suburb}</> : "the nearest printer"}. This usually takes under a minute.</>}</Working></div>
           ) : p && (
             <div className={cx("mt-5 transition-opacity", busy && "opacity-50")} aria-busy={busy}>
@@ -266,16 +284,16 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
               {t && <p className="mt-4 text-sm"><b>{view.delivery === "collect" ? "Ready to collect" : "Posted"} by {dayLong(t.dispatchBy)}.</b>{t.arriveFrom && t.arriveTo && view.delivery === "ship" && <> Should arrive {dayRange(t.arriveFrom, t.arriveTo)}.</>} <span className="text-ash">Estimates, counted from today. They skip public holidays and the days this maker is closed.</span></p>}
             </div>
           )}
-          {ready && p && (speck && !sure ? (
+          {!byHand && ready && p && (speck && !sure ? (
             <div className="mt-6 border-t-2 border-ink pt-5">
               <h2 className="text-xl">Check the size first</h2>
               <p className="mt-2 text-sm">We read this file as {speck} mm long. If it was drawn in another unit, pick the right one under the picture and the price follows.</p>
               <button type="button" className="btn btn-plain mt-4 w-full" onClick={() => setSure(true)}>It really is {speck} mm long</button>
             </div>
-          ) : <Pay {...{ view, busy, who, mode, emails, look }} />)}
+          ) : <Pay {...{ view, busy: busy || unsure, who, mode, emails, look }} />)}
         </>
       )}
-      {error && <Notice tone="problem" className="mt-4">{error}</Notice>}
+      {error && <Problem className="mt-4">{error}</Problem>}
     </div>
   );
 }
@@ -312,7 +330,7 @@ function Pay({ view, busy, who, mode, emails, look }: { view: QuoteView; busy: b
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(!known);
   const total = view.price!.totalCents;
-  if (mode === "off") return <Notice className="mt-6" title="Payments are not connected yet">This site cannot take orders until its card payments are set up. Your price is saved on this page.</Notice>;
+  if (mode === "off") return <Notice className="mt-6" title="You cannot order yet">We are not taking orders and payments yet. Your price stays on this page.</Notice>;
   return (
     <div className="mt-6">
       {!open && !known ? <button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => setOpen(true)}>Order this print</button> : (
@@ -321,7 +339,7 @@ function Pay({ view, busy, who, mode, emails, look }: { view: QuoteView; busy: b
           {typing ? (
             <div className="mb-5 grid gap-4 border-t-2 border-ink pt-5">
               <TextField label="Full name" name="name" autoComplete="name" defaultValue={who.name} autoFocus={open} required />
-              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email || view.askedWith?.email || ""} hint="For your receipt and tracking. No account needed." required />
+              <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email || view.askedWith.email || ""} hint="For your receipt and tracking. No account needed." required />
               {emails && <RemindTick />}
               {ships && (
                 <>
@@ -352,16 +370,20 @@ function Bagged({ view, changing, look }: { view: QuoteView; changing: boolean; 
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   if (view.inBag) return <p className="text-sm">In your bag. <Link href="/bag" className="link font-bold">Open your bag</Link></p>;
-  return <><button type="button" className="btn-quiet text-sm" disabled={busy || changing} onClick={async () => { setBusy(true); const r = await toggleBag(view.id, true); setSaid(r.error ?? ""); setBusy(false); look(); }}>{busy ? "Adding" : "Add to bag and keep looking"}</button>{said && <p role="alert" className="text-sm text-stop">{said}</p>}</>;
+  return <><button type="button" className="btn-quiet text-sm" disabled={busy || changing} onClick={async () => { setBusy(true); setSaid(""); const r = await reach(() => toggleBag(view.id, true)); setSaid(r.error ?? ""); setBusy(false); look(); }}>{busy ? "Adding" : "Add to bag and keep looking"}</button>{said && <Problem className="mt-1 w-full">{said}</Problem>}</>;
 }
+
+/** Whose hands it will be in, before anything about money. */
+const By = ({ p }: { p: PrinterCard }) => <div className="mb-5 border-b border-line pb-4"><p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-lg"><NameStrip name={p.makerName} mat={p.mat} href={`/printers/${p.makerSlug}`} />{" "}prints it</p><p className="mt-1 text-sm text-ash">In {where(p)}</p></div>;
 
 /** Who gave the price, for a part a person priced. */
 function Chosen({ view, busy, change }: { view: QuoteView; busy: boolean; change: (c: Change) => void }) {
   const h = view.hand.find((x) => x.chosen);
   if (!h) return null;
   return (
-    <div className="mt-4 text-sm">
-      <p><Link href={`/printers/${h.slug}`} className="link font-bold">{h.maker}</Link>{h.isDemo && <> <DemoTag /></>} in {h.suburb} {h.state} looked at your part and gave you this price.</p>
+    <div className="mb-5 border-b border-line pb-5 text-sm">
+      <p className="mb-2"><NameStrip name={h.maker} mat={h.mat} href={`/printers/${h.slug}`} /></p>
+      <p>In {h.suburb} {h.state}. They looked at your part and gave you this price. {h.isDemo && <DemoTag />}</p>
       {h.note && <p className="mt-1.5 font-text text-base">{h.note}</p>}
       {view.hand.length > 1 && <button type="button" className="link mt-1.5" disabled={busy} onClick={() => change({ printerId: null })}>See the other {view.hand.length === 2 ? "price" : "prices"}</button>}
     </div>
@@ -372,8 +394,9 @@ function Chosen({ view, busy, change }: { view: QuoteView; busy: boolean; change
 const Repair = ({ children }: { children: ReactNode }) => <p className="mt-4 text-sm">{children} <Link className="link" href="/brief?for=print-prep">Have a designer change it</Link>.</p>;
 
 /** When the slicer cannot price a part, people can. */
-function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteView; who: Who; emails: boolean; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
-  const a = view.asking, until = dayMonth(view.expiresAt), alt = view.otherWay, speck = speckOf(view.part);
+function ByHand({ view, link, emails, busy, change, look }: { view: QuoteView; link: string | null; emails: boolean; busy: boolean; change: (c: Change) => void; look: () => void }) {
+  const mails = !link && emails && !!view.askedWith.email, back = link && <WayBack className="mt-5" what="price" action={tellMePrice} send={{ quoteId: view.id }} onDone={look} link={link} email={view.askedWith.email} live={emails} />;
+  const a = view.asking, until = dayMonth(view.expiresAt), alt = view.otherWay, speck = speckOf(view.part), elsewhere = view.materials.some((m) => m.makers > 0 && m.id !== view.materialId);
   const other = alt && <button type="button" className="btn btn-go mt-5 w-full" disabled={busy} onClick={() => change({ delivery: alt.method, shippingRateId: null })}>{alt.method === "collect" ? `Collect it in ${alt.suburb}` : "Have it posted instead"}</button>;
   if (view.hand.length) return (
     <div>
@@ -382,7 +405,7 @@ function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteV
       <ul className="mt-4 grid gap-5">
         {view.hand.map((h) => (
           <li key={h.id} className="border-t-2 border-ink pt-4">
-            <p className="flex items-baseline justify-between gap-4"><span><b>{h.maker}</b>{h.isDemo && <> <DemoTag /></>}<span className="block text-sm text-ash">{h.suburb} {h.state}</span></span><b className="figures text-lg">{money(h.itemsCents + h.shippingCents)}</b></p>
+            <p className="flex items-baseline justify-between gap-4"><span><NameStrip name={h.maker} mat={h.mat} />{" "}<span className="mt-1 block text-sm text-ash">{h.suburb} {h.state} {h.isDemo && <DemoTag />}</span></span><b className="figures text-lg">{money(h.itemsCents + h.shippingCents)}</b></p>
             <p className="figures mt-1 text-sm text-ash">{money(h.itemsCents)} plus {h.shippingCents ? `${money(h.shippingCents)} delivery` : "free collection"}. Ready in {count(h.productionDays, "working day")}. Good until {dayMonth(h.until)}.</p>
             {h.note && <p className="mt-2 font-text">{h.note}</p>}
             <Form action={takeHandQuote} onDone={look} className="mt-3"><input type="hidden" name="quoteId" value={view.id} /><input type="hidden" name="manualId" value={h.id} /><Submit className="w-full" look={view.hand.length > 1 ? "plain" : "go"} busy="Choosing">{`Choose ${h.maker}`}</Submit></Form>
@@ -394,39 +417,43 @@ function ByHand({ view, who, emails, place, busy, change, look }: { view: QuoteV
   if (a?.looking) return (
     <div>
       <h2 className="text-xl">Waiting for makers to answer</h2>
-      <p className="mt-2">{count(a.looking, "maker is", "makers are")} looking at your part. Their prices will show here{emails && ", and we will email you"}.</p>
+      <p className="mt-2">{count(a.looking, "maker is", "makers are")} looking at your part. Their prices will show here{mails && ", and we will email you"}.</p>
       <p className="mt-2 text-sm text-ash">If somebody passes, or takes longer than {count(POLICY.askHours, "hour")}, we ask the next nearest.</p>
+      {back}
     </div>
   );
   if (a) return (
     <div>
       <h2 className="text-xl">Nobody can print this yet</h2>
-      <p className="mt-2">{a.asked ? `We asked ${count(a.asked, "maker")} and ${a.asked === 1 ? "they cannot do it" : "none of them can do it"}.` : "No maker who could do this is taking orders right now."} We keep looking until {until}. When somebody can, we ask them, and their price shows here{emails && ". We will email you too"}.</p>
+      <p className="mt-2">{a.asked ? `We asked ${count(a.asked, "maker")} and ${a.asked === 1 ? "they cannot do it" : "none of them can do it"}.` : "No maker who could do this is taking orders right now."} We keep looking until {until}. When somebody can, we ask them, and their price shows here{mails && ". We will email you too"}.</p>
       {other}
-      <p className="mt-4 text-sm">Another material may be easier to place. You can change it on this page.</p>
-      <Repair>Or make the part itself easier to print.</Repair>
+      {back}
+      {elsewhere && <p className="mt-4 text-sm">Another material may be easier to place. You can change it on this page.</p>}
+      {a.asked > 0 && <Repair>{elsewhere ? "Or make" : "You can also make"} the part itself easier to print.</Repair>}
     </div>
   );
+  const n = view.couldAsk, nobody = !n, instead = nobody && !alt && !speck ? view.materials.filter((m) => m.free && m.id !== view.materialId).map((m) => m.name) : [];
+  const mine = view.materials.find((m) => m.id === view.materialId), full = nobody && !alt && !speck && !!mine?.makers && !mine.free;
   const ask = (
     <Form action={askMakers} onDone={look} className="mt-5 grid gap-4">
       <input type="hidden" name="quoteId" value={view.id} />
-      <TextField label="Email" name="email" type="email" autoComplete="email" defaultValue={view.askedWith?.email || who.email} required />
-      <TextArea label="Anything they should know" name="note" optional rows={3} maxLength={1000} defaultValue={view.askedWith?.note} placeholder="What it is for, and which sizes matter most" />
-      <Submit look={alt || speck ? "plain" : "go"} busy="Asking">Ask makers for a price</Submit>
+      <TextArea label="Anything they should know" name="note" optional rows={3} maxLength={1000} defaultValue={view.askedWith.note} placeholder="What it is for, and which sizes matter most" />
+      <Submit look={alt || speck ? "plain" : "go"} busy={nobody ? "One moment" : "Asking"}>{nobody ? "Keep looking for me" : "Ask makers for a price"}</Submit>
     </Form>
   );
-  const terms = <p className="mt-2 text-sm text-ash">The {["", "nearest maker", "two nearest makers", "three nearest makers"][POLICY.asksAtOnce] ?? "nearest makers"} who could do it look at the part and give you a price by hand. It costs nothing to ask.</p>;
+  const terms = <p className="mt-2 text-sm text-ash">{nobody ? "We can keep looking. When somebody can do it, their price shows here. It costs nothing, and you do not have to buy it."
+    : `The ${n === 1 ? "nearest maker who could do it looks at the part and gives" : `${["", "", "two ", "three "][n] ?? ""}nearest makers who could do it look at the part and give`} you a price by hand. It costs nothing to ask.`}</p>;
   return (
     <div>
-      <Where {...{ view, place, change }} />
-      <h2 className="mt-5 border-t-2 border-ink pt-5 text-xl">{alt ? (alt.method === "collect" ? "This one has to be collected" : "This one has to be posted") : speck ? "Check the size first" : "This one needs a person"}</h2>
-      <p className="mt-2">{speck ? `We read this file as ${speck} mm long, which is too small to price. If it was drawn in another unit, pick the right one under the picture and the price follows.` : view.problem}{alt?.method === "collect" && alt.distanceKm !== null && ` The nearest is ${km(alt.distanceKm).toLowerCase()} away.`}</p>
+      <h2 className="mt-5 border-t-2 border-ink pt-5 text-xl">{alt ? (alt.method === "collect" ? "This one has to be collected" : "This one has to be posted") : speck ? "Check the size first" : full ? "Everybody who prints this is busy" : instead.length ? `Nobody can print this in ${mine?.name} yet` : nobody ? "Nobody can print this yet" : "This one needs a person"}</h2>
+      <p className="mt-2">{speck ? `We read this file as ${speck} mm long, which is too small to price. If it was drawn in another unit, pick the right one under the picture and the price follows.` : full ? `The makers who do this in ${mine!.name} have as many jobs as they can take. A place comes free when one of those is finished.` : view.problem}{alt?.method === "collect" && alt.distanceKm !== null && ` The nearest is ${km(alt.distanceKm).toLowerCase()} away.`}</p>
+      {instead.length > 0 && <p className="mt-3 font-bold">Somebody can print it in {new Intl.ListFormat("en-AU", { type: "disjunction" }).format(instead)}. Choose that under Material and the price follows.</p>}
       {speck ? (
         <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">It really is that small</summary>{terms}{ask}</details>
       ) : alt ? (
         <>
           {other}
-          <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">Or ask makers for a price by hand</summary>{terms}{ask}</details>
+          <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">{!nobody ? "Or ask makers for a price by hand" : alt.method === "collect" ? "Or wait for somebody who can post it" : "Or wait for somebody you can collect it from"}</summary>{terms}{ask}</details>
         </>
       ) : <>{terms}{ask}</>}
       {!speck && <Repair>Problem with the file itself?</Repair>}

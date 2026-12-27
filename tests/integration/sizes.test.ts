@@ -44,6 +44,16 @@ describe("a file drawn in the wrong unit", () => {
     await expect(setUnits(visitor(), id, "in")).rejects.toThrow(/could not find/);
   });
 
+  it("makes one copy when two presses arrive together", async () => {
+    await maker("Coburg Prints", "coburg vic");
+    const v = visitor(), f = await upload(v, binaryStl(boxTris(5, 3, 2)), "bracket.stl"), to = await place("brunswick vic");
+    const [a, b] = [await createQuote(v, { fileId: f.id }, to), await createQuote(v, { fileId: f.id }, to)];
+    await drain();
+    await Promise.all([setUnits(v, a, "in"), setUnits(v, b, "in")]);
+    expect(await db.select().from(schema.files).where(eq(schema.files.resizedFrom, f.id))).toHaveLength(1);
+    expect((await getQuote(v, a)).modelFileId).toBe((await getQuote(v, b)).modelFileId);
+  });
+
   it("does not ask about files that state their own unit", async () => {
     await maker("Coburg Prints", "coburg vic");
     const v = visitor(), id = await createQuote(v, { fileId: (await upload(v, stepBox(40, 30, 25), "block.step")).id }, await place("brunswick vic"));

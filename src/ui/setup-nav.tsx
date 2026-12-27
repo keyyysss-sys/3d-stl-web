@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { cx } from "@/lib/cx";
 
 export type SetupStep = { id: string; label: string; done: boolean; note?: string; open: boolean };

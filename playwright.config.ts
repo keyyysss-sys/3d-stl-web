@@ -13,10 +13,11 @@ export default defineConfig({
   use: { baseURL: BASE, locale: "en-AU", timezoneId: "Australia/Sydney", actionTimeout: 20_000, navigationTimeout: 30_000, contextOptions: { reducedMotion: "reduce" }, launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "phone", use: { ...devices["Pixel 5"] } },
+    // Only what a small screen can break. Rules the server keeps are the same on every screen, so one visit is enough for those.
+    { name: "phone", grep: /@phone/, use: { ...devices["Pixel 5"] } },
   ],
   webServer: [
-    { name: "site", command: "node .next/standalone/server.js", url: `${BASE}/api/health`, env: { ...RUN_ENV, PORT: String(PORT), HOSTNAME: "localhost" }, stdout: "ignore", stderr: "pipe" },
+    { name: "site", command: "node .next/standalone/serve.mjs", url: `${BASE}/api/health`, env: { ...RUN_ENV, PORT: String(PORT), HOSTNAME: "localhost", WEB_COPIES: "2" }, stdout: "ignore", stderr: "pipe" },
     { name: "worker", command: "node dist/index.js", url: `http://localhost:${WORKER_PORT}`, env: { ...RUN_ENV, WORKER_HEALTH_PORT: String(WORKER_PORT), WORKER_CONCURRENCY: "3" }, stdout: "ignore", stderr: "pipe", gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 } },
   ],
 });

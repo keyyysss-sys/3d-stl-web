@@ -5,10 +5,11 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build && node scripts/pack.mjs",
-    "start": "NODE_ENV=production node --env-file-if-exists=.env.local .next/standalone/server.js",
+    "start": "NODE_ENV=production node --env-file-if-exists=.env.local .next/standalone/serve.mjs",
     "lint": "eslint",
     "setup": "npm run db:migrate && npm run db:seed && npm run profiles && npm run originals:publish",
     "staff": "tsx --env-file-if-exists=.env.local scripts/grant-role.ts",
+    "move-account": "tsx --env-file-if-exists=.env.local scripts/move-account.ts",
     "close-account": "tsx --env-file-if-exists=.env.local scripts/close-account.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.ts",
@@ -26,6 +27,7 @@
     "demo:seed": "tsx --env-file-if-exists=.env.local scripts/seed-demo.ts"
   },
   "dependencies": {
+    "@node-rs/argon2": "2.2.2",
     "aws4fetch": "^1.0.20",
     "better-auth": "^1.7.32",
     "date-holidays": "^3.40.1",

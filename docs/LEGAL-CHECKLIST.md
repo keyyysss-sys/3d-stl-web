@@ -2,7 +2,28 @@
 
 For whoever runs the business, and the lawyer and accountant who help them. It lists what to decide and what the software does today. **It is not legal advice.**
 
-How far to trust it: on 24 December 2026 the official pages below could not be opened from the machine this was written on, so the law here comes from search results that quote them. Every link goes to the page to check. What it says about the software was read from the code.
+How far to trust it: on 24 and 27 December 2026 the official pages below could not be opened from the machine this was written on, so the law here comes from search results that quote them. Every link goes to the page to check. What it says about the software was read from the code.
+
+## Which rules, and what the site does
+
+"Applies" is our reading, not a lawyer's.
+
+| Rule | Applies? | What the site does | What is left for you |
+| --- | --- | --- | --- |
+| [Privacy Act](https://www.oaic.gov.au/privacy/privacy-guidance-for-organisations-and-government-agencies/organisations/small-business) (Australia) | Perhaps not yet: most businesses under $3 million a year are exempt | Follows it anyway. Privacy page with everything the law lists, decisions by a program included. Buttons to download everything and to delete the account. Files private, details deleted when no longer needed | Answer requests in 30 days. Tell people about a serious leak: [RUNBOOK](RUNBOOK.md#when-personal-details-get-out) |
+| [Children's Online Privacy Code](https://www.oaic.gov.au/privacy/privacy-registers/privacy-codes/childrens-online-privacy-code) (Australia, from 10 December 2027) | Only if the Privacy Act does, and children are likely to use the site | Adults only, said when signing up | Look again before it starts, because students are welcome here and some are under 18 |
+| [CCPA](https://oag.ca.gov/privacy/ccpa) (California) | Very likely not. It starts at $26.6 million a year, or the details of 100,000 Californians bought, sold or shared | Gives everybody the same rights anyway: know, copy, correct, delete, no worse treatment, somebody else may ask for you. Nothing is sold or shared for ads, so there is no opt-out to offer | Confirm a request within 10 working days |
+| [COPPA](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions) (United States, under 13) | Only once you know that a child is using the site | Adults only. Asks nobody's age, and collects nothing to find out | Delete a child's details when you learn of them |
+| GDPR (Europe) | Only if you aim the site at people there. It sells in Australia, in dollars | The same buttons and rights. No cookies that follow people, so no banner is needed | Look again before you sell to Europe |
+| [Australian Consumer Law](https://www.accc.gov.au/consumers/buying-products-and-services/consumer-rights-and-guarantees) | Yes | Terms keep every guarantee. Delivery is shown beside the price and before paying. Only real buyers can review | Section 1 and 2 below |
+| [Unfair trading practices](https://mccullough.com.au/2026/07/03/unfair-trading-practices-laws-australia-2027/) (from 1 July 2027) | Yes | No countdowns, no boxes ticked in advance, no fee that turns up late. Deleting an account takes two clicks and a password | Have the lawyer read the checkout before it starts |
+| [Reporting injuries](https://www.productsafety.gov.au/business/make-a-mandatory-report/when-you-must-report-an-incident) within two days | Yes, for whoever supplies the product | "It hurt somebody, or could have" on every order, which emails you at once | Make the report: [RUNBOOK](RUNBOOK.md#when-a-print-hurts-somebody) |
+| [Spam Act](https://www.acma.gov.au/dealing-with-spam) | Yes | Only messages about somebody's own orders. The one reminder is asked for and has a link that stops it. Each email says who sent it | Fill in `LEGAL`, or the sender's address is missing |
+| [Tax office reporting](https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/third-party-reporting/sharing-economy-reporting-regime/what-is-the-serr) | Design work, probably. Prints, probably not, because they are goods | A list of what each person was paid per quarter, under **Money** | Send it in twice a year. Ask the accountant which rows |
+| [Online safety codes](https://www.esafety.gov.au/sites/default/files/2026-09/Online-Safety-Codes-and-Standards-Regulatory-Guidance-September2026.pdf) | Probably, because people can upload files and write to each other. We found no exemption for small sites | A list of what is forbidden, a report button on designs and reviews, staff who can take things down and suspend people | Act on reports: [RUNBOOK](RUNBOOK.md#when-a-file-or-a-message-is-against-the-law). Ask whether you need a written risk assessment |
+| Files for guns ([NSW](https://www.afp.gov.au/news-centre/media-release/man-charged-nsw-jctt-possessing-plans-firearms), [South Australia](https://www.police.sa.gov.au/services-and-events/firearms-and-weapons/new-legislation-3d-digital-blueprints-for-firearms), Tasmania) | Yes | Forbidden, and a maker can flag one. **Nothing scans for them** | Section 7 below |
+| Card security (PCI DSS) | Yes, in its lightest form | People pay on Stripe's own page, so no card number reaches the site | Fill in Stripe's yearly questionnaire |
+| [Accessibility](https://humanrights.gov.au/resource-hub/by-resource-type/guidelines-and-standards/guides-and-standards-disability-rights/guidelines-equal-access-digital-goods-and-services) (Disability Discrimination Act) | Yes | Every page is checked by a program in each test run, on a big and a small screen | A program finds only some problems. Have somebody who uses a screen reader try it |
 
 ## Fill these in first
 
@@ -66,7 +87,7 @@ The terms say: whatever the quote says. If it says nothing, the designer keeps t
 
 The [list](../src/app/prohibited/page.tsx) covers weapons, parts a life depends on, hate symbols, copied brands and more. It says these things about the law. Check each one:
 
-- New South Wales: possessing a digital file for making a firearm is a crime, up to 14 years. The [AFP has charged people](https://www.afp.gov.au/news-centre/media-release/man-charged-nsw-jctt-possessing-plans-firearms). Tasmania has a similar law. We could not confirm the other states
+- New South Wales: possessing a digital file for making a firearm is a crime, up to 14 years. The [AFP has charged people](https://www.afp.gov.au/news-centre/media-release/man-charged-nsw-jctt-possessing-plans-firearms). Tasmania has a similar law, and South Australia has one since 19 February 2026. We could not confirm the other states
 - Trading in goods with Nazi or listed terrorist symbols is a [federal crime](https://www.ag.gov.au/crime/publications/prohibited-hate-symbols-offences)
 
 Then decide: if somebody uploads a gun file, are **we** in possession of it? Must we report it? Who does that, and how fast? Today a maker can flag a job, which stops it and puts it in front of staff. **Nothing scans files automatically.**
@@ -82,13 +103,13 @@ Then decide: if somebody uploads a gun file, are **we** in possession of it? Mus
 The [privacy page](../src/app/privacy/page.tsx) describes what the code does, including which decisions a program makes by itself. Rules about [explaining those decisions](https://www.oaic.gov.au/privacy/australian-privacy-principles/australian-privacy-principles-guidelines/chapter-1-app-1-open-and-transparent-management-of-personal-information) started on 10 December 2026.
 
 - Does the Privacy Act apply to us yet? Many businesses under $3 million a year are exempt. The page promises to follow it anyway
-- Stripe and Resend handle data outside Australia. Is one sentence about that enough?
+- Stripe and Resend handle data outside Australia. The database and the files are at Supabase in Sydney, but it is a foreign company. Is one sentence about that enough?
 - Who decides whether a data breach has to be reported, and who does it?
-- We promise an answer to a request within 30 days. [RUNBOOK.md](RUNBOOK.md#when-someone-asks-about-their-data) says how
+- People download and delete their own details under Settings. For everybody else we promise an answer within 30 days. [RUNBOOK.md](RUNBOOK.md#when-someone-asks-about-their-data) says how
 
 ### 10. Smaller things
 
-- **Under 18s.** The terms say a parent has to order, and that people who earn here are 18 or older. Makers and designers confirm that when they send their profile for checking. Nobody asks for proof. The age is our choice, to keep contracts with minors out of it
+- **Under 18s.** The terms say that only people of 18 or older may have an account, order or earn here, and that a parent can order for somebody younger. Everybody says so when they sign up, and makers and designers again when they send their profile for checking. Nobody asks for proof. The age is our choice, to keep contracts with minors out of it
 - **Prices.** A listed price is for one print from the cheapest maker. Beside it the site says what that maker's delivery starts at, and whether collecting is free. Every charge is its own line before payment. Check that against the [ACCC's rules on price displays](https://www.accc.gov.au/consumers/pricing/price-displays), which want unavoidable charges in the total
 - **Email.** The site only sends messages about a person's own orders, projects and account. One of them, the reminder about an unfinished order, is probably [marketing](https://www.acma.gov.au/avoid-sending-spam). It goes only to people who ticked a box, once, and has a link that stops it. The email itself records when they asked, and is kept for a year. Every email ends with who sent it, taken from `LEGAL`
 - **Reviews.** Only people with a finished order can write one. Staff can hide one, and must record why
@@ -98,7 +119,7 @@ The [privacy page](../src/app/privacy/page.tsx) describes what the code does, in
 - [ ] **GST on prints.** Makers say whether they are registered. If so, the customer sees how much GST the price includes. The site does **not** issue tax invoices. Who should, and does our receipt need to say more?
 - [ ] **GST on our commission,** and what we send makers each month to claim it back
 - [ ] **Designers** have nowhere to enter an ABN or GST yet. Add it before one who is registered joins
-- [ ] **Reporting to the ATO.** Platforms report what sellers earn [twice a year](https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/third-party-reporting/sharing-economy-reporting-regime). It probably applies to us. The data is in the database, but there is no export for it
+- [ ] **Reporting to the ATO.** Platforms report what sellers earn [twice a year](https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/third-party-reporting/sharing-economy-reporting-regime). It probably applies to design work. An administrator downloads the list under **Money**. Decide which rows go in, and whether postage and our commission count
 - [ ] **How long to keep records.** The privacy page says at least five years, which is the [ATO's rule](https://www.ato.gov.au/businesses-and-organisations/preparing-lodging-and-paying/record-keeping-for-business/overview-of-record-keeping-rules-for-business). A company has to keep them for seven. Finished orders are never deleted automatically
 
 ## Insurance
@@ -113,5 +134,5 @@ The [privacy page](../src/app/privacy/page.tsx) describes what the code does, in
 | [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) | AGPL 3.0 | Runs unmodified as a separate program. We link to it in the footer, and do not copy its files into this repository. The container image does contain it. **Ask what that means if you give the image to somebody else** |
 | [GeoNames](https://www.geonames.org), for suburbs | CC BY 4.0 | Credited in the footer |
 | [date-holidays](https://github.com/commenthol/date-holidays), for public holidays | Code ISC, data CC BY-SA 4.0 | Credited in the footer |
-| Overpass, Source Serif 4 and the drawing font | Open Font License | Licence texts are in `src/app/fonts` |
+| National Park, Shantell Sans, Source Serif 4 and the drawing font | Open Font License | Licence texts are in `src/app/fonts` |
 | Code libraries | Mostly MIT and Apache 2.0. `package-lock.json` states each one | Two parts of the image library sharp and the STEP reader `occt-import-js` are LGPL, used unmodified |

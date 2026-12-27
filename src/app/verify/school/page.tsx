@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { io } from "next/cache";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { BRAND } from "@/config";
 import { readSchoolLink } from "@/server/people/students";

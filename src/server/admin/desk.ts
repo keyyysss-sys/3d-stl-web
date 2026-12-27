@@ -1,15 +1,17 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { codeOf } from "../../lib/typed";
 import { db, schema } from "../db";
 import { HOLDS_A_KEY } from "../email/outbox";
 import { env } from "../env";
 import { refundsOf } from "../orders/core";
-import { modelChoices, ratesOf } from "../orders/maker-view";
+import { modelChoices } from "../orders/maker-view";
 import { comesBack, jobOf } from "../orders/parcel";
 import type { OrderStatus } from "../orders/state";
 import { whyStuck } from "../orders/stuck";
 import { canPartRefund, refundedOn, refundNeedsUs, split } from "../payments/split";
 import { detailsOf } from "../people/designers";
 import { printersOf } from "../people/makers";
+import { ratesFor } from "../quotes/service";
 import { tooOld } from "./queries";
 
 /** What staff pages read. Every page that calls these asks for a staff session first. */
@@ -38,9 +40,9 @@ export async function providersToCheck() {
     modelChoices(),
   ]);
   const printers = (await printersOf([...makers.map((x) => x.m.id), ...lone.map((x) => x.id)], false)).map((p) => ({ ...p, changes: changes(p, p.model), unusual: p.materials.filter((x) => !models.find((m) => m.id === p.modelId)?.materials.some((y) => y.id === x.materialId)).map((x) => x.name) }));
-  const [rates, { specs, services, portfolio }] = await Promise.all([Promise.all(makers.map((x) => ratesOf(x.m.id))), detailsOf(designers.map((x) => x.d.id))]);
+  const [rates, { specs, services, portfolio }] = await Promise.all([ratesFor(makers.map((x) => x.m.id)), detailsOf(designers.map((x) => x.d.id))]);
   return {
-    makers: makers.map((x, i) => ({ ...x, rates: rates[i], printers: printers.filter((p) => p.makerId === x.m.id) })),
+    makers: makers.map((x) => ({ ...x, rates: (rates.get(x.m.id) ?? []).filter((r) => r.active).sort((a, b) => a.priceCents - b.priceCents), printers: printers.filter((p) => p.makerId === x.m.id) })),
     printers: lone.map((m) => ({ ...m, printers: printers.filter((p) => p.makerId === m.id && p.verification === "pending") })),
     designers: designers.map((x) => ({ ...x, specs: specs.filter((s) => s.designerId === x.d.id).map((s) => s.name), services: services.filter((s) => s.designerId === x.d.id), work: portfolio.filter((w) => w.designerId === x.d.id) })),
   };
@@ -68,9 +70,10 @@ export async function findOrders(i: { view: OrderViewName; q: string | null; pag
   return paged(rows);
 }
 
-/** One order with everything staff need to settle an argument about it. */
-export async function staffOrder(code: string) {
-  const [o] = await db.select().from(O).where(eq(O.code, code.toUpperCase()));
+const AT_ONCE = 200;
+/** One order with everything staff need to settle an argument about it. Its newest messages, or older ones when `asked` for page 2 and on. */
+export async function staffOrder(code: string, asked = 1) {
+  const [o] = await db.select().from(O).where(eq(O.code, codeOf(code)));
   if (!o) return null;
   const [events, offers, refunds, payment, [transfer], reports, emails, [part], [maker], [designer], [request], threads, [account], siblings, job] = await Promise.all([
     db.select({ id: schema.orderEvents.id, at: schema.orderEvents.createdAt, actor: schema.orderEvents.actor, who: U.name, message: schema.orderEvents.message, to: schema.orderEvents.toStatus, shown: schema.orderEvents.customerVisible }).from(schema.orderEvents).leftJoin(U, eq(U.id, schema.orderEvents.actorUserId)).where(eq(schema.orderEvents.orderId, o.id)).orderBy(desc(schema.orderEvents.createdAt), desc(schema.orderEvents.id)),
@@ -96,13 +99,14 @@ export async function staffOrder(code: string) {
     jobOf(db, o),
   ]);
   const paid = payment.find((p) => ["succeeded", "partially_refunded", "refunded"].includes(p.status)) ?? payment[0] ?? null;
+  const said = inArray(schema.messages.threadId, threads.map((t) => t.id)), written = threads.length ? await db.$count(schema.messages, said) : 0, talkPage = Math.max(1, Math.min(asked, Math.ceil(written / AT_ONCE)));
   const [stuck, messages, disputes] = await Promise.all([
     whyStuck(db, o),
-    threads.length ? db.select({ id: schema.messages.id, at: schema.messages.createdAt, sender: schema.messages.sender, body: schema.messages.body, files: sql<{ id: string; name: string }[]>`coalesce((select json_agg(json_build_object('id', f.id, 'name', f.filename)) from message_files mf join files f on f.id = mf.file_id where mf.message_id = ${schema.messages.id}), '[]'::json)` }).from(schema.messages).where(inArray(schema.messages.threadId, threads.map((t) => t.id))).orderBy(asc(schema.messages.createdAt)).limit(200) : [],
+    db.select({ id: schema.messages.id, at: schema.messages.createdAt, sender: schema.messages.sender, body: schema.messages.body, files: sql<{ id: string; name: string }[]>`coalesce((select json_agg(json_build_object('id', f.id, 'name', f.filename)) from message_files mf join files f on f.id = mf.file_id where mf.message_id = ${schema.messages.id}), '[]'::json)` }).from(schema.messages).where(said).orderBy(desc(schema.messages.createdAt), desc(schema.messages.id)).limit(AT_ONCE).offset((talkPage - 1) * AT_ONCE),
     paid ? db.select().from(Di).where(eq(Di.paymentId, paid.id)).orderBy(desc(Di.createdAt)) : [],
   ]);
   const refunded = refunds.filter((r) => r.status === "succeeded").reduce((n, r) => n + r.amountCents, 0);
-  return { order: o, stuck, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages, disputes, account: account ?? null, siblings, parcel: siblings.filter((x) => o.parcelId && x.parcelId === o.parcelId), prints: job.length, share: split(o, refunded), refundedCents: refunded, leftCents: comesBack(o, job) - refunded, partOk: canPartRefund(o) };
+  return { order: o, stuck, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages: messages.reverse(), /** Which of all the messages these are. */ talk: { page: talkPage, first: written - (talkPage - 1) * AT_ONCE - messages.length + 1, total: written }, disputes, account: account ?? null, siblings, parcel: siblings.filter((x) => o.parcelId && x.parcelId === o.parcelId), prints: job.length, share: split(o, refunded), refundedCents: refunded, leftCents: comesBack(o, job) - refunded, partOk: canPartRefund(o) };
 }
 export type StaffOrder = NonNullable<Awaited<ReturnType<typeof staffOrder>>>;
 
@@ -186,12 +190,14 @@ export async function sourcesHealth() {
 
 export const PEOPLE_VIEWS = { all: "Everyone", makers: "Makers", designers: "Designers", staff: "Staff" } as const;
 export type PeopleViewName = keyof typeof PEOPLE_VIEWS;
+/** In a query: an email they used before. The log keeps the old one each time somebody changes theirs. */
+const usedBefore = (q: string) => sql`exists (select 1 from audit_log where ${schema.auditLog.actorUserId} = ${U.id} and ${schema.auditLog.action} = 'user.email' and ${has(q, schema.auditLog.target)})`;
 export async function findPeople(i: { view: PeopleViewName; q: string | null; page: number }) {
   const rows = await db.select({
     id: U.id, name: U.name, email: U.email, confirmed: U.emailVerified, role: U.role, isDemo: U.isDemo, at: U.createdAt, maker: M.displayName, makerStatus: M.status, makerPaused: M.pausedAt, designer: De.displayName, designerStatus: De.status, designerPaused: De.pausedAt,
     orders: sql<number>`(select count(*)::int from orders o where o.user_id = ${U.id} and o.placed_at is not null)`,
   }).from(U).leftJoin(M, eq(M.userId, U.id)).leftJoin(De, eq(De.userId, U.id))
-    .where(and(i.view === "makers" ? sql`${M.id} is not null` : i.view === "designers" ? sql`${De.id} is not null` : i.view === "staff" ? ne(U.role, "member") : undefined, i.q ? has(i.q, U.name, U.email, M.displayName, De.displayName, M.suburb, De.suburb) : undefined))
+    .where(and(i.view === "makers" ? sql`${M.id} is not null` : i.view === "designers" ? sql`${De.id} is not null` : i.view === "staff" ? ne(U.role, "member") : undefined, i.q ? or(has(i.q, U.name, U.email, M.displayName, De.displayName, M.suburb, De.suburb), usedBefore(i.q)) : undefined))
     .orderBy(desc(U.createdAt)).limit(PAGE + 1).offset((i.page - 1) * PAGE);
   return paged(rows);
 }
@@ -203,7 +209,7 @@ export async function staffPerson(id: string) {
     db.select().from(M).where(eq(M.userId, id)), db.select().from(De).where(eq(De.userId, id)), db.select().from(schema.payoutAccounts).where(eq(schema.payoutAccounts.userId, id)),
     db.select({ code: O.code, title: O.title, status: O.status, totalCents: O.totalCents, placedAt: O.placedAt }).from(O).where(and(eq(O.userId, id), sql`${O.placedAt} is not null`)).orderBy(desc(O.placedAt)).limit(20),
     db.select({ n: sql<number>`count(*)::int` }).from(D).where(eq(D.creatorId, id)),
-    db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, action: schema.auditLog.action, detail: schema.auditLog.detail, by: U.name }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).where(sql`${schema.auditLog.target} in (${u.email}, (select display_name from makers where user_id = ${id}), (select display_name from designers where user_id = ${id}))`).orderBy(desc(schema.auditLog.createdAt)).limit(20),
+    db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, action: schema.auditLog.action, target: schema.auditLog.target, detail: schema.auditLog.detail, by: U.name }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).where(sql`${schema.auditLog.target} in (${u.email}, (select display_name from makers where user_id = ${id}), (select display_name from designers where user_id = ${id})) or (${schema.auditLog.actorUserId} = ${id} and ${schema.auditLog.action} = 'user.email')`).orderBy(desc(schema.auditLog.createdAt)).limit(20),
   ]);
   const work = async (col: typeof O.makerId | typeof O.designerId, pid: string | undefined) => (pid ? db.select({ code: O.code, title: O.title, status: O.status, totalCents: O.totalCents, placedAt: O.placedAt }).from(O).where(eq(col, pid)).orderBy(desc(O.placedAt)).limit(20) : []);
   const [printers, record, made, designed] = await Promise.all([
@@ -242,5 +248,5 @@ export const deadJobs = () => db.select({ id: schema.jobs.id, kind: schema.jobs.
 export const badHooks = () => db.select({ id: schema.webhookEvents.id, provider: schema.webhookEvents.provider, type: schema.webhookEvents.type, at: schema.webhookEvents.receivedAt, error: schema.webhookEvents.error }).from(schema.webhookEvents).where(and(isNull(schema.webhookEvents.processedAt), sql`${schema.webhookEvents.receivedAt} < now() - interval '10 minutes'`)).orderBy(desc(schema.webhookEvents.receivedAt)).limit(20);
 export const slicerInUse = () => db.select({ slicer: schema.slicerProfiles.slicer, version: schema.slicerProfiles.slicerVersion, profiles: sql<number>`count(*)::int`, printers: sql<number>`count(distinct ${schema.slicerProfiles.modelId})::int` }).from(schema.slicerProfiles).where(eq(schema.slicerProfiles.isCurrent, true)).groupBy(schema.slicerProfiles.slicer, schema.slicerProfiles.slicerVersion);
 export async function staffLog(page: number) {
-  return paged(await db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, by: U.name, action: schema.auditLog.action, target: schema.auditLog.target, detail: schema.auditLog.detail }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).orderBy(desc(schema.auditLog.createdAt)).limit(PAGE + 1).offset((page - 1) * PAGE));
+  return paged(await db.select({ id: schema.auditLog.id, at: schema.auditLog.createdAt, by: U.name, action: schema.auditLog.action, target: schema.auditLog.target, detail: schema.auditLog.detail }).from(schema.auditLog).leftJoin(U, eq(U.id, schema.auditLog.actorUserId)).where(ne(schema.auditLog.action, "user.email")).orderBy(desc(schema.auditLog.createdAt)).limit(PAGE + 1).offset((page - 1) * PAGE));
 }

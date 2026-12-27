@@ -7,7 +7,7 @@ test("M: staff pages do not exist for anyone else", async ({ open }) => {
   const out = await open("signed out", { expect404: true });
   for (const path of [...STAFF_PAGES, `/admin/people/${orderPage}`]) {
     await out.goto(path);
-    await expect(out.page.getByRole("heading", { name: /No through road|Sign in/ }).filter({ visible: true }).first(), path).toBeVisible();
+    await expect(out.page.getByRole("heading", { name: /There is nothing here|Sign in/ }).filter({ visible: true }).first(), path).toBeVisible();
     await expect(out.page.getByRole("navigation", { name: "Staff tools" })).toHaveCount(0);
   }
   for (const login of ["customer@fettle.test", "maker@fettle.test", "designer@fettle.test"]) {
@@ -15,7 +15,7 @@ test("M: staff pages do not exist for anyone else", async ({ open }) => {
     await p.signIn(login);
     for (const path of [...STAFF_PAGES, `/admin/people/${orderPage}`]) {
       await p.goto(path);
-      await expect(p.heading("No through road"), `${login} at ${path}`).toBeVisible();
+      await expect(p.heading("There is nothing here"), `${login} at ${path}`).toBeVisible();
     }
   }
 });
@@ -29,7 +29,8 @@ test("M: a design is checked by staff, listed, priced, reported, and taken down 
   await m.field("Name of the design").fill(title);
   await m.field("One line about it").fill("A peg that screws under a desk");
   await m.field("Category").selectOption("desk");
-  await m.page.getByRole("checkbox").filter({ visible: true }).first().check();
+  await m.page.locator("label").filter({ hasText: /^Music$/ }).filter({ visible: true }).click();
+  await m.page.getByRole("checkbox", { name: /^I made this/ }).check();
   await m.button("Send for checking").click();
   await m.page.waitForURL((u) => u.pathname === "/account/designs");
   await m.sees(title);
@@ -54,6 +55,10 @@ test("M: a design is checked by staff, listed, priced, reported, and taken down 
   await c.link(title).click();
   await c.sees(title);
   expect([await c.isSent(file), await c.isSent(small)]).toEqual([200, 200]);
+  // Its creator said who it is for, so it is on that hobby's page as well.
+  await c.goto("/into/music");
+  await c.link(title).click();
+  await c.page.waitForURL(/\/designs\/[^?]/);
 
   // Somebody gets a price and keeps it for later. Its creator does not share the 3D file, so the page shows the picture.
   const listing = c.page.url();
@@ -79,7 +84,7 @@ test("M: a design is checked by staff, listed, priced, reported, and taken down 
   await report.getByLabel("Why?").fill("The person who drew it says it is theirs.");
   await report.getByRole("button", { name: "Take the design down" }).click();
   await expect(s.page.getByRole("listitem").filter({ visible: true }).filter({ hasText: title }).getByRole("button", { name: "Take the design down" })).toHaveCount(0);
-  await expect.poll(async () => { const r = await c.page.request.get(`/designs?in=desk`); return (await r.text()).includes(title); }, { timeout: 30_000 }).toBe(false);
+  for (const page of ["/designs?in=desk", "/into/music"]) await expect.poll(async () => (await (await c.page.request.get(page)).text()).includes(title), { message: page, timeout: 30_000 }).toBe(false);
 
   // Its pictures go with it, also from the resizer's own copies, and the price in the bag no longer buys anything.
   expect([await c.isSent(file), await c.isSent(small), await m.isSent(file)]).toEqual([404, 404, 200]);

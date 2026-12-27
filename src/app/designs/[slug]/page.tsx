@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { BRAND } from "@/config";
+import { cx } from "@/lib/cx";
 import { date, moneyShort, size } from "@/lib/format";
 import { getViewer } from "@/server/auth/viewer";
-import { design, designs } from "@/server/public";
+import { anybody, design, designs } from "@/server/public";
 import { isSaved } from "@/server/saved";
 import { Prose, Specs } from "@/ui/bits";
 import { deliveryNote, DesignCard, fitOf, pictureOf } from "@/ui/design-card";
+import { Block, Holding, Line, SheetHold } from "@/ui/hold";
+import { IntoLinks } from "@/ui/name-tag";
 import { PrintButton } from "@/ui/print-button";
+import { RealSize } from "@/ui/real-size";
 import { ReportForm } from "@/ui/report-form";
 import { SaveButton } from "@/ui/save-button";
 import { Track } from "@/ui/track";
@@ -25,31 +29,49 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default function Page({ params }: Props) {
-  return <Suspense fallback={<div className="h-[70vh] animate-none bg-road" />}><Listing params={params} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Listing params={params} /></Suspense>;
 }
+
+/** The picture's own shade is not known yet, so its half is plain. */
+const SPLIT = "mx-auto grid max-w-[100rem] items-center lg:grid-cols-2", PICTURE = "relative aspect-square w-full lg:aspect-auto lg:h-[min(44rem,calc(100vh-7rem))]", BESIDE = "px-[clamp(1rem,4vw,3rem)] pb-10 lg:py-12 lg:pl-6";
+const Coming = () => (
+  <Holding>
+    <div className="bg-bed">
+      <div className={SPLIT}>
+        <div className={PICTURE} />
+        <div className={BESIDE}>
+          <Line className="w-40 text-sm" /><Line n={2} className="mt-3 max-w-md text-3xl" /><Line n={2} className="mt-3 max-w-lg text-lg leading-snug" /><Line className="mt-3 w-40 text-sm" />
+          <SheetHold className="mt-7 max-w-md p-6 sm:p-7"><div className="flex justify-between"><Line className="w-14" /><Line className="w-32 text-3xl" /></div><Line n={3} className="mt-1.5 mb-5 text-sm" /><Block className="h-13" /></SheetHold>
+          <Line className="mt-3 w-28 py-2.5" />
+        </div>
+      </div>
+    </div>
+    <div className="wrap grid gap-x-16 gap-y-12 py-14 md:py-20 lg:grid-cols-[7fr_5fr]"><div><Line className="mb-4 w-72 text-2xl" /><Line n={5} className="prose" /></div><Block className="aspect-[5/4]" /></div>
+  </Holding>
+);
 
 async function Listing({ params }: { params: Props["params"] }) {
   const d = await design((await params).slug);
   if (!d) notFound();
-  const src = pictureOf(d), printable = d.allowsPaidPrinting && !!d.modelFileId;
+  const src = pictureOf(d), printable = d.allowsPaidPrinting && !!d.modelFileId, open = !!d.from || (await anybody()) === "open";
   return (
     <>
       <Track event="design_view" journey="design" />
       <section className="relative overflow-hidden" style={{ background: d.tint ?? "#d5d7d9" }}>
-        <div className="mx-auto grid max-w-[100rem] items-center lg:grid-cols-2">
-          <div className="relative aspect-square w-full lg:aspect-auto lg:h-[min(44rem,calc(100vh-7rem))] lg:[mask-image:linear-gradient(to_right,#000_78%,transparent)]">
+        <div className={SPLIT}>
+          <div className={cx(PICTURE, "lg:[mask-image:linear-gradient(to_right,#000_78%,transparent)]")}>
             {src && <Image src={src} alt={d.title} fill priority quality={85} sizes="(min-width: 66rem) 50vw, 100vw" className={fitOf(d)} />}
           </div>
-          <div className="px-[clamp(1rem,4vw,3rem)] pb-10 lg:py-12 lg:pl-6">
+          <div className={BESIDE}>
             <p className="text-sm"><Link href="/designs" className="link">Designs</Link>, <Link href={`/designs?in=${d.categoryId}`} className="link">{d.categoryName}</Link></p>
             <h1 className="mt-3 text-3xl">{d.title}</h1>
             <p className="mt-3 max-w-lg text-lg leading-snug">{d.summary}</p>
             <p className="mt-3 text-sm">By {d.creatorUrl ? <a href={d.creatorUrl} className="link">{d.creatorName}</a> : d.creatorName}</p>
-            <div className="sign mt-7 max-w-md p-7">
+            <div className="sheet sheet-flush mt-7 max-w-md p-6 sm:p-7">
               {printable ? (
                 <>
-                  {d.from ? <p className="figures flex items-baseline justify-between gap-4"><span>From</span><span className="text-3xl font-extrabold tracking-tight">{moneyShort(d.from.cents)}</span></p> : <p className="text-lg font-bold">Priced on the next page</p>}
-                  <p className="mt-1.5 mb-5 text-sm text-ash">{d.from ? `The cheapest maker’s price for one. ${deliveryNote([d.from])} Next you choose the maker and see the full price.` : "Next you see the maker, the material and the full price with delivery."}</p>
+                  {d.from ? <p className="figures flex items-baseline justify-between gap-4"><span>From</span><span className="text-3xl font-extrabold tracking-tight">{moneyShort(d.from.cents)}</span></p> : <p className="text-lg font-bold">{open ? "Priced on the next page" : "Nobody can print this yet"}</p>}
+                  <p className="mt-1.5 mb-5 text-sm text-ash">{d.from ? `The cheapest maker’s price for one. ${deliveryNote([d.from])} Next you choose the maker and see the full price.` : open ? "Next you see the maker, the material and the full price with delivery." : "Nobody is taking print orders right now. Go on if you like, and we keep looking for somebody who can."}</p>
                   <PrintButton designId={d.id} />
                 </>
               ) : (
@@ -60,7 +82,7 @@ async function Listing({ params }: { params: Props["params"] }) {
                 </>
               )}
             </div>
-            <Suspense><Saved id={d.id} /></Suspense>
+            <Suspense fallback={<Block className="mt-3 h-11 w-28" />}><Saved id={d.id} /></Suspense>
           </div>
         </div>
         {d.imageNote && <p className="wrap pb-3 text-xs text-ink/75">{d.imageNote}</p>}
@@ -69,6 +91,8 @@ async function Listing({ params }: { params: Props["params"] }) {
         <div>
           <h2 className="mb-4 text-2xl">About this design</h2>
           <Prose text={d.description || d.summary} />
+          {d.into.length > 0 && <p className="mt-6">Good for people into <IntoLinks ids={d.into} />.</p>}
+          {d.part && <div className="mt-10 max-w-[38rem]"><h2 className="mb-4 text-2xl">How big is it?</h2><RealSize slug={d.slug} title={d.title} size={d.part.size} /></div>}
           <Suspense><ReportForm kind="design" id={d.id} className="mt-8" /></Suspense>
         </div>
         <div>
@@ -93,8 +117,7 @@ async function Listing({ params }: { params: Props["params"] }) {
 }
 
 async function Saved({ id }: { id: string }) {
-  const { userId } = await getViewer();
-  return <SaveButton kind="design" id={id} saved={await isSaved(userId, { kind: "design", id })} className="mt-3" />;
+  return <SaveButton kind="design" id={id} saved={await isSaved(await getViewer(), { kind: "design", id })} className="mt-3" />;
 }
 
 async function More({ categoryId, not, name }: { categoryId: string; not: string; name: string }) {

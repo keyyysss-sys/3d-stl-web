@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 export const WORKERS = 4;
 
 /** The three destinations a live site has: our own payments, account updates, and makers' payouts. */
@@ -13,7 +15,11 @@ export const TEST_ENV = {
   RESEND_API_KEY: "",
   AUSPOST_API_KEY: "",
   SHOW_DEMO: "false",
+  ANALYSE_CHILD: resolve(".data/test-storage/tools/analyse-child.js"),
+  ORCA_BIN: resolve(".data/test-storage/tools/orca"),
 };
+/** The slicer itself. `ORCA_BIN` above is a script that asks it once for each part and set of settings. */
+export const SLICER = process.env.ORCA_BIN || "/opt/orcaslicer/bin/orca-slicer";
 
 /** What must differ between test workers so they cannot trip over each other. */
 export const workerEnv = (n: number) => {

@@ -1,20 +1,20 @@
 # Where things stand
 
-26 December 2026, for the owner.
+28 December 2026, for the owner.
 
 **The marketplace works from start to finish with pretend payments. It has never touched a real card, a real inbox or a real customer.** Two of the thirteen things the brief wanted proven, H and I, ask for Stripe's test mode. That needs your own Stripe account, so those two are only half done.
 
 ## The thirteen things that "must actually work"
 
-"Works" means a test walks through it in a real browser, on a desktop and a phone-sized screen, against the finished build with the real slicer. Anybody can run them again with `npm run e2e`.
+"Works" means a test walks through it in a real browser, and through what a small screen can break on a phone-sized one as well, against the finished build with the real slicer. Anybody can run them again with `npm run e2e`.
 
 | | What the brief asked for | Result |
 | --- | --- | --- |
 | A | Browse a permitted design and order it | **Works.** A visitor without an account buys one of our own designs |
 | B | Upload an STL, get a price that can be defended or one from a person | **Works.** OrcaSlicer slices the file with the profile of the chosen maker's printer, and the price keeps a link to that run. If it cannot, makers nearby are asked for a price, three at a time until somebody gives one, and the customer can pay it |
-| C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it |
+| C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it, and sees for each maker how far away they are, how long the print takes, when it is posted and what the postage is |
 | D | A maker who is not available | **Works.** When a maker says no, does not answer, pauses or is suspended, the next one is asked and the customer is told. If nobody is left, the customer waits or has their money back |
-| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first. If nobody the customer asked can take it, they are told and can ask others without writing it again |
+| E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first. It needs a first name, and an email only when somebody is hired. If nobody the customer asked can take it, they are told and can ask others without writing it again |
 | F | A designer quotes and delivers | **Works.** Quote, payment, files, a request for changes, approval |
 | G | The finished design goes to a printer | **Works.** "Print this" opens a price with the approved file in it |
 | H | A maker joins and is paid through Stripe Connect in test mode | **Half.** Joining, checking, listing and earnings work. The part inside Stripe ran only against a stand-in on this machine |
@@ -28,19 +28,62 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 348 tests pass |
-| The journeys above and every page, in Chrome's engine, on two screen sizes | 49 walks pass |
-| Thirteen pages at two sizes, and a whole purchase of an uploaded file, in the engine Safari uses | No faults. This was WebKit on Linux, by hand, and is not part of the tests you can run |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 498 tests pass, in about 35 seconds |
+| The journeys above and every page, in Chrome's engine | 52 walks pass. The phone walks what a small screen can break: 15 of the 52. One walk runs the site without its database, and others cut the connection while somebody is sending something |
+| How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
+| How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |
+| 51 of these walks on Supabase's own programs, on our machine: its database behind a connection pooler, and its file storage | All 51 pass. A server that only pretends to be Supabase is refused |
+| Thirteen pages at two sizes, and a whole purchase of an uploaded file, in Firefox and in the engine Safari uses | No faults. This was Firefox 162 and WebKit, both on Linux and by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
-| The Docker images | Built, started, one whole order through them, a backup made and restored |
+| The Docker images as they are now | Built, started the way the [runbook](RUNBOOK.md#the-first-deploy) says on Supabase's own programs, then somebody signed up, sent a file, downloaded what we hold and deleted their account. No faults. Earlier versions also took two whole orders and a crowd of 100 with four copies of the site, a backup made and restored, and HTTPS in front |
+| Many people looking around at once, four copies of the site on one four-core machine that also ran the visitors | 10, 100 and 1,000 people, each opening the same four pages: 68,000 requests at the most, and none failed. With 1,000, half of the answers came within 0.02 seconds and the slowest twentieth took 0.6 or more. The version before was still not done after 280 seconds |
+| A mixed crowd of 10, 100 and 1,000: six in ten look around, three have done something here before, one uploads a 3D file | 4,000 requests with 1,000 people, and none failed. What slows down first is a page made for one person: half of them within 0.9 seconds, the slowest twentieth 2.6 to 3.4 |
+| A crowd ordering the same print, on the same machine: open it, get a price, give an address, pay with test payments | 100 people for the 39 jobs our demo makers have room for: 39 orders, every maker exactly full, and nobody else paid. Before, 25 of 48 people who paid were left without a maker. Five new buyers every second for 40 seconds: each step within 0.3 seconds for all but the slowest twentieth. 1,000 buyers within 20 seconds: nothing failed and no maker got too much, but half of the presses on **Pay** took over 14 seconds |
+| What one visit costs the server | 51 to 96 ms for four pages, from 521 to 571. Somebody who has already saved or asked for something costs 105 to 129 |
+| A database as it would be after 100,000 people: that many accounts, uploads and prices, 40,000 orders | Every page answers within 0.35 seconds, and all but three of them, the first one opened and two for staff, within 0.13. The number of unread messages, which is on every page of an account, read every conversation on the site. It now takes 2.5 ms instead of 270 |
+| Twenty people sending a 100 MB file at once | The site used 411 MB at the most. Six used 1,619 MB before |
+| The first day, with nobody signed up yet | The site says so on every page, and lets customers wait for the first maker |
+
+## What was attacked
+
+On 27 December the site was attacked on this machine the way a stranger could, without its passwords. No site is safe from every attack, and nobody outside has looked at this one. These are the holes that were found, what they did, and what happens now. Each has a test.
+
+| The attack | Before | Now |
+| --- | --- | --- |
+| Two pictures of 3 KB each that unpack to gigabytes | The site used 2,966 MB of memory | Refused, 194 MB |
+| A 400 MB message to the address where Stripe writes | Read to the end, 1,943 MB of memory | Cut off after 6 MB |
+| 100 MB sent for a file that was said to be 684 bytes | All of it kept on the disk | Refused, nothing kept |
+| Somebody makes an account with your address, and you press "Confirm" in the email out of habit | Your past orders and address were in their account | The link works only for whoever is signed in to that account |
+| Wrong passwords for your account from somewhere else | You were locked out after 10 | You get in. Only they are stopped |
+| A sign-in link that ends on another site | It went there | It stays here |
+| Two designers hired at the same moment | One was paid, the other did the work | The second payment page is refused |
+| A maker who orders from themselves and reviews it | Five stars from their own hand | Refused when the account or the email is theirs |
+| A checked maker who changes their name to a bank's, or to ours | Nobody noticed | Ours is refused, and every change is in the staff log |
+| Payment pages opened and never paid | One browser could hold 800 places for ten minutes at a time. The demo makers have 39 between them | 60 for one internet address |
+| A suburb cookie with 15 KB of commas | 0.4 seconds of a processor for every page | Nothing you could measure |
+| A new cookie for each request | Reports for staff to read, saved things and counted visits had no limit | Limited by internet address too |
+| Our emails used to write to strangers, with a link in the title | Sent | The link is taken apart, and one address gets 40 a day at most |
+
+Ten people, from a stranger to an administrator, were also sent to every private page of a finished build, four ways each, and to all 224 stored files. Every private detail in the database carried a mark first. Nobody saw a mark of somebody else's.
+
+What was tried and did not work, before or after: opening somebody else's files, orders, briefs and staff pages, posting from another website, reading files off the server, making the site fetch other addresses, and leaving a poisoned page behind for the next visitor.
+
+What is still open:
+
+- **A flood from many addresses at once.** The limits stop one address, not ten thousand. That takes a service in front, such as Cloudflare.
+- **A maker with a second email** can still order from themselves, pay our commission and review themselves.
+- **Signing up says when an address already has an account.** Somebody can find out that way who is a member.
 
 ## What was not checked
 
-- **Stripe, Resend, Australia Post and cloud file storage themselves.** The code is written and tested against stand-ins that check what we send. [INTEGRATIONS](INTEGRATIONS.md) says how to connect each one, and has a walk-through for Stripe that proves H and I.
+- **Stripe, Resend, Australia Post and a cloud provider's own bucket.** The code is written and tested against stand-ins that check what we send. [INTEGRATIONS](INTEGRATIONS.md) says how to connect each one, and has a walk-through for Stripe that proves H and I.
 - **A printed object.** Our 18 designs are watertight, and the slicer took them in all 118 pairs of design and printer that the demo needs. Nobody has printed one. Their pictures are drawn from the slicer's own toolpath and say so.
-- **Many people at once.** Nothing was load-tested.
-- **A real iPhone or Mac, and Firefox.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
-- **The law.** The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) has the questions for a lawyer.
+- **Your Supabase project itself.** Every walk ran on Supabase's own database and storage programs, but on our machine, because its servers could not be reached from where this was built. In your project we only tried the part that shuts the public address, through the dashboard's own door: before it a stranger could read and write, after it nobody could.
+- **Many people ordering parts of their own at once.** The crowd above ordered a listed design, whose price is known already. A new file has to go through the slicer, and one four-core machine manages about 20 runs a minute, so a rush means waiting, and more workers are the answer. [RUNBOOK](RUNBOOK.md#growing) has the numbers.
+- **Security by somebody else.** Everything under [What was attacked](#what-was-attacked) was done by the same hands that built the site. Have somebody independent try before serious money goes through it.
+- **Many people on a real server.** Every number above comes from one machine that did everything, visitors included.
+- **A real iPhone or Mac.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
+- **The law.** Nobody who may give legal advice has looked at this site, so nobody can say that it follows every rule. The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) lists each rule we found, what the site does about it, and the questions for a lawyer.
 
 ## Decisions that are yours
 
@@ -49,6 +92,7 @@ These have a sensible value so that everything works. None of them is a recommen
 | Decision | What it does today | Where |
 | --- | --- | --- |
 | The name | "Fettle". Nobody has searched the trade marks register | `src/config.ts` |
+| Where it runs | Nowhere yet. The database and the files are at Supabase. The site and the worker still need a machine with Docker: a few settings and one command, HTTPS included | [RUNBOOK](RUNBOOK.md#the-first-deploy) |
 | Your share | 10% of the print or the design, nothing on postage. Stripe's fee comes out of it, and on [small orders](#what-is-left-on-a-small-order) that fee is more than your share | `PLATFORM_FEE_BPS` |
 | When the next maker costs more | Nobody is charged more. The customer chooses: wait for somebody who can do it for that, or have all of it back. Small differences in how a price splits come out of your share | `src/server/orders/assign.ts` |
 | How long a maker has to answer | 12 hours, then the next one is asked | `MAKER_RESPONSE_HOURS` |
@@ -58,7 +102,10 @@ These have a sensible value so that everything works. None of them is a recommen
 | Creators whose designs are printed | They are credited, and get no royalty | Needs new code if you want it |
 | Who is listed first among designers | Students who confirmed a school email in the last year, then whoever can start soonest, then the best reviewed. The pages say so | `src/server/people/students.ts` and `designers.ts` |
 | Who may earn here | People of 18 or older, by their own word | The terms |
-| Who gets an order | The nearest who can make it, then the least busy. Ratings play no part | `src/server/matching/query.ts` |
+| What people can say they are into | Up to five of 18 hobbies from a fixed list, so that everybody means the same thing. Anybody can leave it out | `src/lib/hobbies.ts` |
+| When an email is asked for | When somebody pays. Until then they can ask to be told by email, and most will not, so some will never see their quote | `src/ui/way-back.tsx` |
+| A brief nobody was hired for | Deleted with its photos once it has been quiet for 60 days | `POLICY.keepUnusedDays` in `src/config.ts` |
+| Who gets an order | The nearest who can make it, then the least busy. Ratings and hobbies play no part | `src/server/matching/query.ts` |
 
 ### What is left on a small order
 
@@ -76,6 +123,7 @@ Overseas cards cost more, Stripe charges something for each maker's account as w
 
 - **MakerWorld and Thingiverse are not sources.** MakerWorld's terms bar automated copying and we found no public way in. Thingiverse's API terms bar selling. Creators can list their own work here, with a link back to the original.
 - **Nothing scans uploads** for weapons, copied designs or anything else. A maker can flag a file, which stops the job until staff look at it.
+- **A checked maker or designer can change what their page says** without a new check. Only a changed name is written down for staff.
 - **A maker can keep a copy.** To print a file they have to download it. The site closes it to them when the job ends and asks them to delete their copy, and your terms say so. Nothing can check.
 - **Suburb-level addresses.** Suburbs complete as people type. Street addresses rely on the browser's own autofill, because Google's terms do not fit our own map.
 - **Some models crash the slicer.** Those go to people for a price.
@@ -83,20 +131,20 @@ Overseas cards cost more, Stripe charges something for each maker's account as w
 - **Before posting, cancelling gives everything back.** Part refunds are for after.
 - **You carry a refund until the maker's share comes back.** If they were already paid, Stripe can only take it back while there is money in their Stripe balance. The site keeps trying, and **Money** shows what is still out.
 - **No tax invoices**, and designers have no place for an ABN yet. Ask the accountant whether you need them.
-- **Two things only staff can do for people:** change the email on an account (there is no way at all yet), and close an account (a command in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)).
+- **Deleting an account waits** until orders, jobs, refunds and bank disputes are over and the person has been paid.
 - **Phone numbers are never asked for.** Makers and customers write to each other on the site.
 - **Public holidays** come from a library, so one a government adds late may be missing from delivery dates.
 
 ## Where the result differs from the brief
 
 - **Escrow.** The brief said not to invent it. Money waits in your Stripe balance until an order finishes, and the site never calls that escrow.
-- **Supabase.** The app needs only standard Postgres and S3-style storage. Supabase offers both, so it runs there or anywhere else.
+- **Supabase.** It holds the database and the files. Its accounts and its public API are not used, because the rules live in our own server, where they are tested.
 - **Design skills.** Impeccable, Web Design Guidelines and a Stripe skill were not installed where this was built. `frontend-design` and `dataviz` were, and were used.
 - **Google's address lookup** was planned and dropped, for the reason above.
 
 ## What to do next, in this order
 
-1. **Put it on a server with Stripe's test keys** and do the walk-through in [INTEGRATIONS](INTEGRATIONS.md#walk-through-it-in-test-mode). That finishes H and I. Set your own Stripe payouts to manual while you are there, or Stripe sends the makers' money to your bank.
+1. **Set up Supabase and put the site on a server with Stripe's test keys** ([RUNBOOK](RUNBOOK.md#the-first-deploy)), and do the walk-through in [INTEGRATIONS](INTEGRATIONS.md#walk-through-it-in-test-mode). That finishes H and I. Set your own Stripe payouts to manual while you are there, or Stripe sends the makers' money to your bank.
 2. **Connect email.** Without it nobody can confirm their address, so no maker can go live.
 3. **Take the legal checklist to a lawyer.** Some answers may change how payments work, so do it before you spend on marketing.
 4. **Settle your share on [small orders](#what-is-left-on-a-small-order).** Most first orders will be small.

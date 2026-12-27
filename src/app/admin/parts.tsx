@@ -1,8 +1,9 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import type { ReactNode } from "react";
 import { decideRefund, payAgain, refund, refundedByHand, resendRefund } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
 import { count, money } from "@/lib/format";
+import { whole } from "@/lib/typed";
 import type { OrderStatus } from "@/server/orders/state";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Status, type Tone } from "@/ui/bits";
@@ -51,7 +52,7 @@ const TONE: Partial<Record<OrderStatus, Tone>> = { accepted: "on", printing: "on
 export const OrderStatusTag = ({ status, late }: { status: OrderStatus; late?: boolean }) => late ? <Status tone="problem">Late</Status> : <Status tone={TONE[status] ?? "wait"}>{status === "finding_maker" ? "Waiting for a maker" : status === "needs_customer" ? "Customer to decide" : STATUS_LABEL[status]}</Status>;
 export const Actions = ({ children }: { children: ReactNode }) => <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3">{children}</div>;
 export const viewOf = <V extends Record<string, string>>(views: V, v: string | null, fallback: keyof V & string): keyof V & string => (v && Object.hasOwn(views, v) ? v : fallback);
-export const pageOf = (v: string | null) => Math.min(500, Math.max(1, Math.floor(Number(v)) || 1));
+export const pageOf = (v: string | null) => whole(v, 1, 500);
 /** Where a maker or designer stands with us. */
 export const ProviderStatus = ({ status, paused }: { status: "draft" | "pending_review" | "active" | "suspended"; paused: boolean }) =>
   status === "active" ? <Status tone={paused ? "wait" : "on"}>{paused ? "Paused by them" : "Live"}</Status> : <Status tone={status === "suspended" ? "problem" : status === "draft" ? "off" : "wait"}>{status === "suspended" ? "Suspended" : status === "draft" ? "Still setting up" : "To check"}</Status>;
@@ -61,7 +62,7 @@ const DID: Record<string, string> = {
   "printer.verified": "Passed a printer", "printer.rejected": "Turned down a printer", "design.published": "Listed a design", "design.hidden": "Took a design down", "design.resized": "Changed the size of a design", "design.featured": "Put a design on the homepage", "design.unfeatured": "Took a design off the homepage",
   "review.hidden": "Hid a review", "review.restored": "Restored a review", "report.actioned": "Acted on a report", "report.dismissed": "Dismissed a report", "refund.approved": "Approved a refund", "refund.declined": "Turned down a refund", "refund.sent-again": "Sent a refund again", "refund.by-hand": "Settled a refund another way", "transfer.retried": "Tried a payment again",
   "order.refunded": "Refunded an order", "order.finished": "Finished an order", "order.rematched": "Looked for another maker", "dispute.paid-anyway": "Paid after a lost dispute", "dispute.withheld": "Did not pay after a lost dispute",
-  "source.enabled": "Started importing from a source", "source.disabled": "Stopped importing from a source", "source.synced": "Checked a source for new designs", "user.role": "Changed a role", "account.closed": "Closed an account", "email.sent-again": "Sent an email again", "job.retried": "Ran a task again",
+  "source.enabled": "Started importing from a source", "source.disabled": "Stopped importing from a source", "source.synced": "Checked a source for new designs", "user.role": "Changed a role", "page.renamed": "Changed the name on their own page", "user.email": "Changed their own email", "user.email-link": "Sent a link to change an email", "account.closed": "Closed an account", "earnings.downloaded": "Downloaded the earnings list for the tax office", "email.sent-again": "Sent an email again", "job.retried": "Ran a task again",
 };
 export const did = (action: string) => DID[action] ?? action;
 

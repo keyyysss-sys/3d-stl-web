@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { POLICY } from "../../config";
+import { codeOf } from "../../lib/typed";
 import { db, schema } from "../db";
 import { Refused } from "../errors";
 import { needsFiles, openProblem } from "../orders/core";
@@ -17,18 +18,19 @@ const { requestInvites: Inv, designRequests: Req, proposals: Prop, projects: Pro
 const cover = sql<string | null>`(select f.id from design_request_files rf join files f on f.id = rf.file_id where rf.request_id = ${Req.id} and f.content_type like 'image/%' and f.content_type <> 'image/heic' limit 1)`;
 const unread = sql<boolean>`coalesce(${T.lastMessageAt} > coalesce(${T.providerReadAt}, 'epoch'), false)`;
 
-/** Everything a designer has been asked, has quoted on, or is working on. Customers are first names only. */
+/** Everything a designer has been asked, has quoted on, or is working on. Customers are first names only. What is finished comes last, so it is what a long list leaves out. */
 export async function designerWork(d: Designer) {
+  const drawing = sql`${O.status} in ('in_progress', 'delivered')`;
   const [briefs, projects] = await Promise.all([
     db.select({
       code: Req.code, title: Req.title, kind: Req.kind, urgency: Req.urgency, budgetCents: Req.budgetCents, status: Req.status, name: Req.name, sort: schema.specialisations.name, askedAt: Inv.createdAt, declinedAt: Inv.declinedAt,
       priceCents: Prop.priceCents, days: Prop.deliveryDays, quotedAt: Prop.createdAt, cover, unread, hired: Proj.designerId, stage: Proj.stage,
     }).from(Inv).innerJoin(Req, eq(Req.id, Inv.requestId)).innerJoin(schema.specialisations, eq(schema.specialisations.id, Req.specialisationId))
       .leftJoin(Prop, and(eq(Prop.requestId, Req.id), eq(Prop.designerId, d.id), inArray(Prop.status, ["submitted", "accepted"]))).leftJoin(T, and(eq(T.requestId, Req.id), eq(T.designerId, d.id))).leftJoin(Proj, eq(Proj.requestId, Req.id))
-      .where(eq(Inv.designerId, d.id)).orderBy(desc(Inv.createdAt)).limit(200),
+      .where(eq(Inv.designerId, d.id)).orderBy(sql`${Req.status} <> 'open'`, desc(Inv.createdAt)).limit(200),
     db.select({ code: O.code, title: O.title, status: O.status, stage: Proj.stage, dueOn: Proj.dueOn, name: O.customerName, totalCents: O.totalCents, platformFeeCents: O.platformFeeCents, back: refundedOn, completedAt: O.completedAt, updatedAt: O.updatedAt, cover, unread, paid: X.status })
       .from(O).innerJoin(Proj, eq(Proj.id, O.projectId)).innerJoin(Req, eq(Req.id, Proj.requestId)).leftJoin(T, and(eq(T.requestId, Req.id), eq(T.designerId, d.id))).leftJoin(X, eq(X.orderId, O.id))
-      .where(and(eq(O.kind, "design"), eq(O.designerId, d.id), sql`${O.placedAt} is not null`)).orderBy(asc(Proj.dueOn)).limit(200),
+      .where(and(eq(O.kind, "design"), eq(O.designerId, d.id), sql`${O.placedAt} is not null`)).orderBy(sql`not ${drawing}`, sql`case when ${drawing} then ${Proj.dueOn} end`, desc(O.updatedAt)).limit(200),
   ]);
   const tidy = <R extends { name: string; cover: string | null }>({ name, cover: c, ...r }: R) => ({ ...r, customer: firstName(name), image: c ? `/api/files/${c}` : null });
   const mine = briefs.map(tidy), jobs = projects.map(({ totalCents, platformFeeCents, back, ...p }) => tidy({ ...p, earningsCents: split({ status: p.status, totalCents, platformFeeCents }, back).providerCents }));
@@ -37,7 +39,7 @@ export async function designerWork(d: Designer) {
     asked: mine.filter((b) => live && b.status === "open" && !b.declinedAt && !b.priceCents && !taken(b)),
     quoted: mine.filter((b) => live && b.status === "open" && !b.declinedAt && b.priceCents && !taken(b)),
     active: jobs.filter((p) => ["in_progress", "delivered"].includes(p.status)),
-    done: jobs.filter((p) => !["in_progress", "delivered"].includes(p.status)).toSorted((a, b) => +b.updatedAt - +a.updatedAt),
+    done: jobs.filter((p) => !["in_progress", "delivered"].includes(p.status)),
     missed: mine.filter((b) => !b.declinedAt && (b.status === "closed" || (taken(b) && b.hired !== d.id))).slice(0, 25),
   };
 }
@@ -81,7 +83,7 @@ export async function designerBrief(userId: string, code: string) {
 export async function designerProject(userId: string, code: string) {
   const designer = await designerForUser(userId);
   const [row] = designer ? await db.select({ o: O, p: Proj, r: Req, prop: Prop, kind: schema.specialisations.name }).from(O).innerJoin(Proj, eq(Proj.id, O.projectId)).innerJoin(Req, eq(Req.id, Proj.requestId)).innerJoin(Prop, eq(Prop.id, Proj.proposalId))
-    .innerJoin(schema.specialisations, eq(schema.specialisations.id, Req.specialisationId)).where(and(eq(O.code, code.toUpperCase()), eq(O.kind, "design"), eq(O.designerId, designer.id), sql`${O.placedAt} is not null`)) : [];
+    .innerJoin(schema.specialisations, eq(schema.specialisations.id, Req.specialisationId)).where(and(eq(O.code, codeOf(code)), eq(O.kind, "design"), eq(O.designerId, designer.id), sql`${O.placedAt} is not null`)) : [];
   if (!designer || !row) throw new Refused("We could not find that project.", 404);
   const { o, p, r, prop } = row, E = schema.orderEvents;
   const [files, deliveries, events, [thread], [transfer], [review], problem, [{ back }]] = await Promise.all([
@@ -91,6 +93,7 @@ export async function designerProject(userId: string, code: string) {
   const customer = firstName(r.name), history = historyFor(events, customer), share = split(o, back);
   const wanted = p.stage === "changes_requested" ? (history.find((e) => e.message.startsWith(`${customer} asked for changes: `))?.message.split(" asked for changes: ")[1] ?? null) : null;
   return {
+    mat: designer.mat,
     order: { code: o.code, title: o.title, status: o.status, placedAt: o.placedAt, totalCents: o.totalCents, commissionCents: share.commissionCents, earningsCents: share.providerCents, backCents: o.totalCents - share.leftCents },
     project: { stage: p.stage, dueOn: p.dueOn, revisionsUsed: p.revisionsUsed, revisions: prop.revisions, scope: prop.scope, days: prop.deliveryDays, approvedAt: p.approvedAt, checkBy: p.stage === "delivered" && o.deliveredAt ? new Date(o.deliveredAt.getTime() + POLICY.designReviewDays * 86_400_000) : null },
     brief: words(r, row.kind), files, filesOpen: needsFiles(o.status, problem), deliveries, wanted, history, threadId: thread?.id ?? null, talked: !!thread?.last, problem,
@@ -115,7 +118,7 @@ export async function studioSetup(d: Designer | undefined, userId: string) {
 export async function studioPage(d: Designer) {
   const { specs, services, portfolio } = await detailsOf([d.id]);
   return {
-    studio: { displayName: d.displayName, company: d.company, headline: d.headline, bio: d.bio, yearsExperience: d.yearsExperience, software: d.software, hourlyRateCents: d.hourlyRateCents, minimumProjectCents: d.minimumProjectCents, availability: d.availability, suburb: d.suburb, state: d.state, postcode: d.postcode, links: d.links, specialisationIds: specs.map((s) => s.id),
+    studio: { displayName: d.displayName, into: d.into, mat: d.mat, company: d.company, headline: d.headline, bio: d.bio, yearsExperience: d.yearsExperience, software: d.software, hourlyRateCents: d.hourlyRateCents, minimumProjectCents: d.minimumProjectCents, availability: d.availability, suburb: d.suburb, state: d.state, postcode: d.postcode, links: d.links, specialisationIds: specs.map((s) => s.id),
       study: d.schoolEmail ? { course: d.course!, school: d.school!, email: d.schoolEmail, confirmed: !!studentOf(d) } : null },
     services: services.map((s) => ({ id: s.id, title: s.title, description: s.description, pricing: s.pricing, priceCents: s.priceCents, deliveryDays: s.deliveryDays })),
     work: portfolio.map((p) => ({ id: p.id, title: p.title, description: p.description, image: p.imagePath ?? (p.imageFileId ? `/api/files/${p.imageFileId}` : null), externalUrl: p.externalUrl })),

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense, type ReactNode } from "react";
 import { getViewer } from "@/server/auth/viewer";
 import { categories, licences } from "@/server/public";

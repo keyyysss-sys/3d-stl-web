@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { decidePrinter, decideProvider } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
@@ -85,9 +85,9 @@ async function Checks() {
                   {work.map((w) => (
                     <li key={w.id} className="w-40 text-sm">
                       {/* eslint-disable-next-line @next/next/no-img-element -- not public until this person is approved */}
-                      {(w.imagePath || w.imageFileId) ? <img src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt="" className="aspect-square w-full rounded-picture bg-bed object-cover" /> : <span className="grid aspect-square place-items-center rounded-picture bg-road text-ash">No picture</span>}
+                      {(w.imagePath || w.imageFileId) ? <img src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt="" className="aspect-square w-full rounded-picture bg-bed object-cover" /> : <span className="grid aspect-square place-items-center rounded-picture bg-desk text-ash">No picture</span>}
                       <b className="mt-1.5 block leading-tight">{w.title}</b>
-                      {w.externalUrl && <a href={w.externalUrl} target="_blank" rel="noreferrer noopener nofollow" className="link break-all">{new URL(w.externalUrl).hostname}</a>}
+                      {w.externalUrl && <a href={w.externalUrl} target="_blank" rel="noreferrer noopener nofollow" className="link break-all">{URL.parse(w.externalUrl)?.hostname ?? w.externalUrl}</a>}
                     </li>
                   ))}
                 </ul>
@@ -122,7 +122,7 @@ function Printer({ p }: { p: PrinterToCheck }) {
       </div>
       <p className="mt-1">{size(m.usableX, m.usableY, m.usableZ)}, {p.nozzleMm} mm nozzle. {money(p.hourlyRateCents)} an hour, {money(p.setupFeeCents)} to set up{p.minimumJobCents > 0 && `, ${money(p.minimumJobCents)} minimum`}.</p>
       <p className="mt-1">{p.materials.map((x) => `${plain(x.name)} at ${money(x.pricePerKgCents)} a kg`).join(", ") || "No materials listed"}</p>
-      {p.changes.length ? <ul className="mt-2 border-l-[6px] border-ink bg-road py-2 pl-3">{p.changes.map((c) => <li key={c}>{c}</li>)}</ul> : <p className="mt-1 text-ash">Same as the manufacturer sells it.</p>}
+      {p.changes.length ? <ul className="mt-2 border-l-[6px] border-ink bg-desk py-2 pl-3">{p.changes.map((c) => <li key={c}>{c}</li>)}</ul> : <p className="mt-1 text-ash">Same as the manufacturer sells it.</p>}
       {p.unusual.length > 0 && <p className="mt-2 font-bold text-stop">The manufacturer does not list {p.unusual.map(plain).join(", ")} for this printer.</p>}
       {p.limitations && <p className="mt-2">They say: {p.limitations}</p>}
       {p.verification === "pending" ? (

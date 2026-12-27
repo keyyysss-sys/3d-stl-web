@@ -1,24 +1,25 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "./db";
+import { Refused } from "./errors";
+import type { Viewer } from "./files/service";
+import { theirSaved } from "./whose";
 
 const S = schema.savedItems;
 export type Savable = { kind: "design" | "designer" | "printer"; id: string };
 const column = { design: S.designId, designer: S.designerId, printer: S.printerId } as const;
 const key = { design: "designId", designer: "designerId", printer: "printerId" } as const;
 
-/** Returns true if the item is saved afterwards. */
-export async function toggleSaved(userId: string, i: Savable): Promise<boolean> {
-  const gone = await db.delete(S).where(and(eq(S.userId, userId), eq(column[i.kind], i.id))).returning({ id: S.id });
-  if (gone.length) return false;
-  await db.insert(S).values({ userId, [key[i.kind]]: i.id }).onConflictDoNothing();
-  return true;
+/** Keeps something for later, in the account or, without one, for this browser. Asking for the same thing twice changes nothing. */
+export async function setSaved(v: Viewer, i: Savable, on: boolean): Promise<void> {
+  if (!v.userId && !v.visitorId) throw new Refused("Please allow cookies so we can keep this for you.");
+  if (on) await db.insert(S).values({ ...(v.userId ? { userId: v.userId } : { visitorId: v.visitorId }), [key[i.kind]]: i.id }).onConflictDoNothing();
+  else await db.delete(S).where(and(theirSaved(v), eq(column[i.kind], i.id)));
 }
 
-export async function isSaved(userId: string | null, i: Savable): Promise<boolean> {
-  if (!userId) return false;
-  return (await db.select({ id: S.id }).from(S).where(and(eq(S.userId, userId), eq(column[i.kind], i.id))).limit(1)).length > 0;
+/** Which of these they have kept. */
+export async function savedAmong(v: Viewer, kind: Savable["kind"], ids: string[]): Promise<Set<string>> {
+  if (!ids.length || (!v.userId && !v.visitorId)) return new Set();
+  const rows = await db.select({ id: column[kind] }).from(S).where(and(theirSaved(v), inArray(column[kind], ids)));
+  return new Set(rows.map((r) => r.id!));
 }
-
-export async function savedBy(userId: string) {
-  return db.select({ id: S.id, designId: S.designId, designerId: S.designerId, printerId: S.printerId }).from(S).where(eq(S.userId, userId)).orderBy(S.createdAt);
-}
+export const isSaved = async (v: Viewer, i: Savable): Promise<boolean> => (await savedAmong(v, i.kind, [i.id])).has(i.id);

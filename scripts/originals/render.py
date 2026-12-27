@@ -2,6 +2,9 @@
 
 blender -b -P render.py -- <paths-dir> <out-dir> <slug> [--size 1200x1200] [--samples 64] [--cut 0.6]
     [--view AZ,EL] [--shift X,Y] [--fill 0.7] [--nozzle] [--oidn DIR] [--field '#hex'] [--filament '#hex']
+
+With --above PIXELS_PER_MM the camera looks straight down and nothing is behind the part but its own shadow, so it can
+be laid on any surface at its true size. That also writes <name>.json: where the part sits inside the picture, in mm.
 """
 import argparse, json, math, os, subprocess, sys
 import bpy, numpy as np
@@ -15,6 +18,7 @@ ap.add_argument("--shift", default="0,0"); ap.add_argument("--fill", type=float,
 ap.add_argument("--nozzle", help="where the nozzle sits: RIGHT,BACK weights"); ap.add_argument("--oidn", default="")
 ap.add_argument("--field"); ap.add_argument("--filament"); ap.add_argument("--name"); ap.add_argument("--turn", type=float, default=0)
 ap.add_argument("--stand", default=""); ap.add_argument("--assemble", default=""); ap.add_argument("--threads", type=int, default=0)
+ap.add_argument("--above", type=float, default=0)
 a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
 W, H = map(int, a.size.split("x"))
 meta = json.load(open(os.path.join(a.paths, a.slug + ".json")))
@@ -94,7 +98,8 @@ me.materials.append(plastic("filament", linear(a.filament or meta["filament"]), 
 size = np.linalg.norm(V.max(0) - V.min(0)); top = V[:, 2].max()
 az, el = [math.radians(float(v)) for v in a.view.split(",")]
 g = 60 * size; bm = bpy.data.meshes.new("field"); bm.from_pydata([(-g, -g, -0.02), (g, -g, -0.02), (g, g, -0.02), (-g, g, -0.02)], [], [(0, 1, 2, 3)])
-bm.materials.append(plastic("field", linear(a.field or meta["field"]), 0.95, Specular_IOR_Level=0.0)); S.collection.objects.link(bpy.data.objects.new("field", bm))
+bm.materials.append(plastic("field", linear(a.field or meta["field"]), 0.95, Specular_IOR_Level=0.0)); floor = bpy.data.objects.new("field", bm); S.collection.objects.link(floor)
+if a.above: floor.is_shadow_catcher = True; S.render.film_transparent = True
 
 # --- a plain brass nozzle, resting where the last bead ended --------------------------------------------
 if a.nozzle:
@@ -141,15 +146,22 @@ centre = R @ np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2])
 cam.shift_x, cam.shift_y = -ox, -oy
 co.rotation_euler = rot.to_euler(); co.location = Vector(centre) - look * dist
 cam.clip_end = dist * 20; cam.clip_start = dist / 100
+if a.above:  # straight down and without perspective, so a millimetre is the same everywhere in the picture
+    lo, hi = V.min(0), V.max(0); reach = hi[2] * 0.58 + 12  # how far the shadow falls to the right and down
+    W, H = (round((hi[i] - lo[i] + 12 + reach) * a.above) for i in (0, 1))
+    cam.type, cam.sensor_fit, cam.ortho_scale = "ORTHO", "AUTO", max(W, H) / a.above; cam.shift_x = cam.shift_y = 0
+    co.rotation_euler = (0, 0, 0); co.location = (lo[0] - 12 + W / a.above / 2, hi[1] + 12 - H / a.above / 2, 1000); cam.clip_start, cam.clip_end = 1, 2000
 
 # --- light: a wide soft sun raking across the layers, a weak one opposite, and an even sky -----------------
 def sun(turn, up, soft, power):
     l = bpy.data.lights.new("l", "SUN"); l.angle = math.radians(soft); l.energy = power
     o = bpy.data.objects.new("l", l); t = az + math.radians(turn); e = math.radians(up)
     o.rotation_euler = (-Vector((math.cos(t) * math.cos(e), math.sin(t) * math.cos(e), math.sin(e)))).to_track_quat("-Z", "Y").to_euler(); S.collection.objects.link(o)
-sun(-108, 38, 26, 3.6); sun(64, 30, 50, 0.7)
+if a.above:
+    az, sky = 0, 0.85; sun(135, 56, 16, 2.9); lit = 2.9 * math.sin(math.radians(56)) / math.pi + sky
+else: sky = 0.5; sun(-108, 38, 26, 3.6); sun(64, 30, 50, 0.7)
 w = bpy.data.worlds.new("w"); S.world = w; w.use_nodes = True
-w.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1); w.node_tree.nodes["Background"].inputs[1].default_value = 0.5
+w.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1); w.node_tree.nodes["Background"].inputs[1].default_value = sky
 
 # --- render --------------------------------------------------------------------------------------------------
 S.render.engine = "CYCLES"; c = S.cycles; c.device = "CPU"; c.samples = a.samples; c.use_adaptive_sampling = False; c.use_denoising = False
@@ -167,24 +179,37 @@ S.render.filepath = os.path.join(tmp, "x.png"); bpy.ops.render.render(write_stil
 
 def load(k):
     im = bpy.data.images.load(os.path.join(tmp, f"{k}{S.frame_current:04d}.exr")); im.colorspace_settings.name = im.colorspace_settings.name
-    buf = np.empty(W * H * 4, dtype=np.float32); im.pixels.foreach_get(buf); return buf.reshape(H, W, 4)[:, :, :3]
+    buf = np.empty(W * H * 4, dtype=np.float32); im.pixels.foreach_get(buf); return buf.reshape(H, W, 4)
 def pfm(path, d):
     with open(path, "wb") as f: f.write(f"PF\n{W} {H}\n-1.0\n".encode()); f.write(d.astype("<f4").tobytes())
 img = {k: load(k) for k in "can"}
-if a.oidn:
-    for k, d in img.items(): pfm(os.path.join(tmp, k + ".pfm"), d)
+alpha = img["c"][:, :, 3]
+if a.above:  # again without the floor, to tell the part from its shadow
+    floor.hide_render = True; c.samples = 12; c.max_bounces = 0; bpy.ops.render.render(write_still=False); bpy.data.images.remove(bpy.data.images[0]); solid = load("c")[:, :, 3].copy()
+def clean(d):
+    if not a.oidn: return d
+    for k, v in (("c", d), ("a", img["a"][:, :, :3]), ("n", img["n"][:, :, :3])): pfm(os.path.join(tmp, k + ".pfm"), v)
     subprocess.run([os.path.join(a.oidn, "bin/oidnDenoise"), "--hdr", tmp + "/c.pfm", "--alb", tmp + "/a.pfm", "--nrm", tmp + "/n.pfm", "-o", tmp + "/o.pfm"], check=True, stdout=subprocess.DEVNULL, env={**os.environ, "LD_LIBRARY_PATH": os.path.join(a.oidn, "lib")})
-    raw = open(tmp + "/o.pfm", "rb").read(); out = np.frombuffer(raw[-W * H * 12:], dtype="<f4").reshape(H, W, 3)
-else:
-    out = img["c"]
+    raw = open(tmp + "/o.pfm", "rb").read(); return np.frombuffer(raw[-W * H * 12:], dtype="<f4").reshape(H, W, 3)
+out = clean(img["c"][:, :, :3])
 # Set the exposure from the backdrop, so a field comes out as the colour it was asked for.
+if a.above:
+    alpha = np.clip(clean(np.repeat(alpha[:, :, None], 3, 2)).mean(2), 0, 1)
+    # Lighter shadows than the real ones, so the surface still shows through them. The faintest shade reaches the picture's edge, so it goes.
+    shade = np.clip((alpha - solid) / np.maximum(1 - solid, 1e-3), 0, 1); shade = 0.6 * np.clip((shade - 0.06) / 0.94, 0, 1); shade[shade < 0.012] = 0
+    alpha = solid + (1 - solid) * shade; out = out / np.maximum(alpha, 1e-4)[:, :, None] / lit
 lum = np.array([0.2126, 0.7152, 0.0722]); cw, ch = W // 12, H // 12; patch = np.concatenate([out[y:y + ch, x:x + cw].reshape(-1, 3) for y in (0, H - ch) for x in (0, W - cw)])
-out = out * np.clip(np.dot(linear(a.field or meta["field"]), lum) / np.median(patch @ lum), 0.6, 2.4)
+if not a.above: out = out * np.clip(np.dot(linear(a.field or meta["field"]), lum) / np.median(patch @ lum), 0.6, 2.4)
 # Leave mid-tones alone and roll the highlights off gently, so a colour field stays the colour it was given.
 x = np.maximum(out, 0); x = np.where(x < 0.7, x, 0.7 + 0.3 * (1 - np.exp(-(x - 0.7) / 0.3)))
 srgb = np.where(x <= 0.0031308, x * 12.92, 1.055 * np.power(x, 1 / 2.4) - 0.055)
-rgba = np.dstack([np.clip(srgb, 0, 1), np.ones((H, W))]).astype(np.float32)
-o = bpy.data.images.new("o", W, H, float_buffer=False); o.colorspace_settings.name = "Non-Color" if "Non-Color" in [i.name for i in type(o.colorspace_settings).bl_rna.properties["name"].enum_items] else o.colorspace_settings.name
+rgba = np.dstack([np.clip(srgb, 0, 1), alpha if a.above else np.ones((H, W))]).astype(np.float32)
+if a.above:  # trim to what can be seen, and note where the part itself sits (rows run from the bottom up)
+    ys, xs = np.where(alpha.max(1) > 0)[0], np.where(alpha.max(0) > 0)[0]; x0, x1, y0, y1 = xs[0], xs[-1] + 1, ys[0], ys[-1] + 1
+    json.dump({"wide": round(float(hi[0] - lo[0]), 1), "deep": round(float(hi[1] - lo[1]), 1), "left": round(12 - x0 / a.above, 2), "top": round(12 - (H - y1) / a.above, 2),
+               "pictureWide": round((x1 - x0) / a.above, 2), "pictureDeep": round((y1 - y0) / a.above, 2)}, open(os.path.join(a.out, name + ".json"), "w"))
+    rgba = np.ascontiguousarray(rgba[y0:y1, x0:x1]); H, W = rgba.shape[:2]
+o = bpy.data.images.new("o", W, H, alpha=bool(a.above), float_buffer=False); o.alpha_mode = "STRAIGHT" if a.above else o.alpha_mode; o.colorspace_settings.name = "Non-Color" if "Non-Color" in [i.name for i in type(o.colorspace_settings).bl_rna.properties["name"].enum_items] else o.colorspace_settings.name
 o.pixels.foreach_set(rgba.ravel()); o.filepath_raw = os.path.join(a.out, name + ".png"); o.file_format = "PNG"; o.save()
 import shutil; shutil.rmtree(tmp)
-print("saved", name, "field at corner", (srgb[-20, 20] * 255).round().astype(int).tolist())
+print("saved", name, f"{W}x{H}" if a.above else ("field at corner", (srgb[-20, 20] * 255).round().astype(int).tolist()))

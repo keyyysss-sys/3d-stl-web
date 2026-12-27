@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { count } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { casualWage } from "@/lib/wage";
 import { getViewer } from "@/server/auth/viewer";
 import { env } from "@/server/env";
@@ -12,6 +13,7 @@ import { specialisations } from "@/server/public";
 import { designerForUser } from "@/server/requests/service";
 import { Specs } from "@/ui/bits";
 import { GearDrawing } from "@/ui/gear-drawing";
+import { MatBand } from "@/ui/mat";
 import { PhotoDrawing } from "@/ui/photo-drawing";
 import { Track } from "@/ui/track";
 import { URGENCY } from "@/ui/words";
@@ -28,12 +30,14 @@ export default function Page() {
       <section className="wrap pb-16 md:pb-24" aria-labelledby="desk">
         <h2 id="desk" className="max-w-[16ch] text-3xl">They send a photo. You send a price.</h2>
         <div className="mt-10 grid items-start gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <article className="bg-road p-5 sm:p-8" aria-label="An example brief">
+          <article className="mat p-4 pt-7 pl-7 sm:p-8 sm:pt-9 sm:pl-9" style={matStyle("blue")} aria-label="An example brief">
+            <div className="lying rounded-picture bg-paper p-5 text-ink sm:p-7">
             <PhotoDrawing />
             <h3 className="mt-7 text-xl">Bracket with one arm snapped off</h3>
             <p className="mt-2 max-w-prose font-text text-lg leading-relaxed">It held the shelf up in our caravan until we hit a pothole. I have both pieces, and there is a ruler in the photo. The company that made it has closed.</p>
             <Specs className="mt-4" rows={[["Kind of work", "Replacement components"], ["Needed", URGENCY.week], ["Budget", "$150"]]} />
             <p className="mt-4 text-sm text-ash">We wrote this example. Real ones go only to the designers a customer picks.</p>
+            </div>
           </article>
           <div className="lg:pt-6">
             <Suspense fallback={<div className="hold h-24" />}><Try /></Suspense>
@@ -67,8 +71,8 @@ function Sheet() {
     ["Made by", "A printer near them"], ["Paid", "When they approve it"],
   ];
   return (
-    <section className="wrap pt-6 md:pt-8">
-      <div className="relative md:border md:border-ink md:p-6">
+    <MatBand mat="blue" aria-labelledby="draw" className="pt-[calc(var(--cm)*1.8)] pb-[calc(var(--cm)*1.5)]">
+      <div className="lying relative bg-paper text-ink md:border md:border-ink md:p-6">
         <div aria-hidden className="hidden text-ash md:block">
           {["1", "2", "3", "4", "5", "6"].map((n, i) => <span key={n}><span className={cx(MARK, "top-0 h-6 w-6")} style={{ left: `calc(${(i + 0.5) * (100 / 6)}% - 0.75rem)` }}>{n}</span>{i > 0 && <span className="absolute top-0 h-6 w-px bg-ink" style={{ left: `${i * (100 / 6)}%` }} />}</span>)}
           {["A", "B", "C"].map((n, i) => <span key={n}><span className={cx(MARK, "left-0 h-6 w-6")} style={{ top: `calc(${(i + 0.5) * (100 / 3)}% - 0.75rem)` }}>{n}</span>{i > 0 && <span className="absolute left-0 h-px w-6 bg-ink" style={{ top: `${i * (100 / 3)}%` }} />}</span>)}
@@ -76,7 +80,7 @@ function Sheet() {
         <div className="border-[3px] border-ink lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
           <div className="flex flex-col justify-between gap-10 p-5 sm:p-8 lg:p-10">
             <div>
-              <h1 className="text-4xl leading-none">Draw what people can’t buy</h1>
+              <h1 id="draw" className="text-4xl leading-none">Draw what people can’t buy</h1>
               <p className="prose mt-6 text-xl">They have a broken part, a sketch or an idea, and no way to draw it. You quote, you draw, and the finished file goes to a printer near them.</p>
             </div>
             <div><Suspense fallback={<Link href="/offer-design/start" className="btn btn-go">Set up your profile</Link>}><Start /></Suspense><p className="mt-4 text-sm text-ash">Free to join. We check every new designer by hand, and <a href="#students" className="link">list students first</a>.</p></div>
@@ -89,8 +93,8 @@ function Sheet() {
           </div>
         </div>
       </div>
-      <p className="mt-2 text-xs text-ash">The gear is <Link href="/designs/spur-gear-24" className="link">from our library</Link>, drawn from its own dimensions in millimetres.</p>
-    </section>
+      <p className="mt-3 w-fit bg-mat text-xs text-print">The gear is <Link href="/designs/spur-gear-24" className="link">from our library</Link>, drawn from its own dimensions in millimetres.</p>
+    </MatBand>
   );
 }
 

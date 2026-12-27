@@ -3,7 +3,8 @@
 import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { attempt, f, read, type State } from "@/server/action";
+import { MAT_IDS } from "@/lib/mats";
+import { attempt, f, hobbiesIn, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
@@ -19,10 +20,16 @@ import { track } from "@/server/track";
 const act = (fn: (userId: string, form: FormData) => Promise<string | void>) => async (_: State, form: FormData): Promise<State> =>
   attempt(async () => {
     const said = await fn((await requireUser("/maker")).userId, form);
-    updateTag("makers");
     refresh();
     return said;
   });
+/** The same for what everybody can see. Only this empties the lists that visitors share, so a busy day of accepting and posting does not. */
+const show = (fn: Parameters<typeof act>[0]) => act(async (userId, form) => {
+  const said = await fn(userId, form);
+  updateTag("makers");
+  return said;
+});
+
 const count = (n: number) => (n ? ` ${n} ${n === 1 ? "job" : "jobs"} you had not accepted ${n === 1 ? "has" : "have"} gone to other makers.` : "");
 const orderId = (form: FormData) => read(form, { orderId: f.id() }).orderId;
 
@@ -33,9 +40,9 @@ const spotOf = (s: string | null) => {
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 };
 
-const profile = act(async (userId, form) => {
+const profile = show(async (userId, form) => {
   const { place, spot, workdays, abn, ...i } = read(form, {
-    displayName: f.text("a name customers will see", 60, 3), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2), spot: f.maybe(40),
+    displayName: f.text("a name people can call you by", 60, 2), into: hobbiesIn(), mat: f.pick(MAT_IDS, "Pick a mat."), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2), spot: f.maybe(40),
     dailyPrintHours: f.whole("hours", 1, 24), maxOpenJobs: f.whole("a number of jobs", 1, 100), handlingDays: f.whole("how many days", 0, 14), cutoffHour: f.whole("an hour", 0, 23), workdays: z.array(z.coerce.number().int().min(0).max(6)),
     offersShipping: f.tick(), offersCollection: f.tick(), collectionNotes: f.maybe(500), abn: f.maybe(20), gstRegistered: f.tick(),
   });
@@ -51,7 +58,7 @@ export async function saveProfile(s: State, form: FormData) {
 }
 
 const Stock = z.array(z.object({ materialId: z.string().max(20), pricePerKgCents: z.number().int().min(500, "Set a price per kilogram of at least $5.").max(100_000), inStock: z.boolean(), colours: z.array(z.object({ name: z.string().trim().min(1, "Name each colour.").max(30), hex: z.string().regex(/^#[0-9a-f]{6}$/i) })).max(24) })).max(12);
-const printer = act(async (userId, form) => {
+const printer = show(async (userId, form) => {
   const { printerId, limitations, materials, ...i } = read(form, {
     printerId: f.maybeId(), modelId: f.text("a printer model", 60), nickname: f.text("a name for this printer", 40), nozzleHardened: f.tick(), hasEnclosure: f.tick(), hasFiltration: f.tick(), limitations: f.maybe(500),
     hourlyRateCents: f.dollars("a rate per print hour", 0.5, 100), setupFeeCents: f.dollars("a set-up fee", 0, 200), minimumJobCents: f.dollars("a smallest job price", 0, 500), materials: f.json(Stock),
@@ -66,7 +73,7 @@ export async function savePrinterForm(s: State, form: FormData) {
 }
 
 const Rates = z.array(z.object({ label: z.string().trim().min(2, "Name each postage option.").max(60), priceCents: z.number().int().min(0).max(50_000), maxGrams: z.number().int().min(50).max(30_000), maxLongestMm: z.number().int().min(50).max(1500), transitDaysMin: z.number().int().min(1).max(30), transitDaysMax: z.number().int().min(1).max(45), sameStateOnly: z.boolean() })).max(8);
-const rates = act(async (userId, form) => {
+const rates = show(async (userId, form) => {
   await saveShippingRates(userId, read(form, { rates: f.json(Rates) }).rates);
   return "Postage saved.";
 });
@@ -86,14 +93,14 @@ const submit = act(async (userId) => {
 });
 export async function submitForReview(s: State, form: FormData) { return submit(s, form); }
 
-const pause = act(async (userId, form) => {
+const pause = show(async (userId, form) => {
   const paused = form.get("paused") === "1";
   const { handedBack } = await setMakerPaused(userId, paused);
   return paused ? `You are paused, so no new work will come in.${count(handedBack)}` : "You are taking work again.";
 });
 export async function pauseMaker(s: State, form: FormData) { return pause(s, form); }
 
-const printerState = act(async (userId, form) => {
+const printerState = show(async (userId, form) => {
   const i = read(form, { printerId: f.id(), status: f.pick(["active", "paused", "retired"]) });
   const { handedBack } = await setPrinterStatus(userId, i.printerId, i.status);
   return i.status === "active" ? "This printer is taking work again." : `${i.status === "paused" ? "Printer paused." : "Printer removed."}${count(handedBack)}`;

@@ -12,11 +12,17 @@ const TWO_WEEKS = 14 * 24;
 export const queuePay = (tx: Conn, orderId: string, because?: string) =>
   enqueue(tx, "payment.transfer", { orderId }, { dedupeKey: ["transfer", orderId, because].filter(Boolean).join(":"), maxAttempts: TWO_WEEKS });
 
+/**
+ * What held their money up is out of the way. A payment that is being tried at this moment may have looked just before
+ * that, so this always adds one that looks afterwards. However many there are, the money leaves once.
+ */
+export const queuePayAgain = (tx: Conn, orderId: string) => queuePay(tx, orderId, `again-${Date.now()}`);
+
 /** The same, without waiting for the next try. */
 export async function payNow(tx: Conn, orderId: string): Promise<void> {
   const J = schema.jobs;
   await tx.update(J).set({ runAt: new Date() }).where(and(eq(J.dedupeKey, `transfer:${orderId}`), eq(J.status, "queued")));
-  await queuePay(tx, orderId);
+  await queuePayAgain(tx, orderId);
 }
 
 /** A refund that stays stuck for a few hours goes to staff, because the customer should not have to wait longer to hear. */

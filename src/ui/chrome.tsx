@@ -1,37 +1,59 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { io } from "next/cache";
-import { Suspense } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { cache, Suspense } from "react";
 import { signOut } from "@/app/actions/auth";
 import { BRAND } from "@/config";
 import { cx } from "@/lib/cx";
-import { unreadNews } from "@/server/account";
+import { describeError } from "@/lib/describe-error";
+import { unreadNews, waitingHere } from "@/server/account";
 import { getViewer } from "@/server/auth/viewer";
 import { bagIds } from "@/server/bag";
-import { emailLive } from "@/server/email/outbox";
-import { env } from "@/server/env";
-import { LINKS, Menu, NavLinks, WORK } from "./nav";
+import { notices } from "@/server/notices";
+import { anybody } from "@/server/public";
+import { LINKS, Menu, NavLinks, PlainLinks, WORK } from "./nav";
 
-/** The name plate: white on black with a line set in, like an old street sign. */
+/** The name, on an offcut of the mat. */
 export function Plate({ className }: { className?: string }) {
-  return <span className={cx("inline-flex h-10 items-center rounded-[7px] bg-ink px-3.5 text-[1.375rem] leading-none font-extrabold tracking-tight text-paper shadow-[inset_0_0_0_2px_#000,inset_0_0_0_3.5px_#fff]", className)}>{BRAND.name}</span>;
+  return <span className={cx("inline-flex h-10 items-center rounded-[7px] bg-mat px-3.5 text-[1.375rem] leading-none font-extrabold tracking-tight text-paper", className)}>{BRAND.name}</span>;
 }
 
 const Count = ({ n, of }: { n: number; of?: string }) => <span className="figures ml-1.5 inline-grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs text-paper">{n}{of && <span className="sr-only"> {of}</span>}</span>;
 
+/** What somebody without an account can come back to in this browser. */
+const here = cache(async () => waitingHere(await getViewer()));
+
+/** This frame is around every page, so without its database it leaves out what it cannot know. An error here would take down pages that need nothing from it. */
+async function known<T>(ask: () => Promise<T>): Promise<T | null> {
+  try {
+    return await ask();
+  } catch (e) {
+    unstable_rethrow(e);
+    console.error(JSON.stringify({ level: "warn", msg: "page frame shown without the database", error: describeError(e) }));
+    return null;
+  }
+}
+
 async function Who() {
-  const v = await getViewer();
-  const [bag, news] = await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0]);
+  const got = await known(async () => {
+    const v = await getViewer();
+    return [v, ...await Promise.all([bagIds(v), v.userId ? unreadNews(v.userId) : 0, here()])] as const;
+  });
+  if (!got) return <Bag />;
+  const [v, bag, news, guest] = got, n = v.user ? news : guest.answers;
   return (
     <>
-      <Link href={v.user ? "/account" : "/sign-in"} className={cx("py-1 text-sm font-bold whitespace-nowrap hover:underline", !news && "hidden sm:inline")}>{v.user ? "Account" : "Sign in"}{news > 0 && <Count n={news} of="new" />}</Link>
-      <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag{bag.length > 0 && <Count n={bag.length} />}</Link>
+      <Link href={v.user || guest.any ? "/account" : "/sign-in"} className={cx("py-1 text-sm font-bold whitespace-nowrap hover:underline", !n && !guest.any && "hidden sm:inline")}>{v.user ? "Account" : guest.any ? "Your things" : "Sign in"}{n > 0 && <Count n={n} of={v.user ? "new" : "waiting for you"} />}</Link>
+      <Bag n={bag.length} />
     </>
   );
 }
 
 async function MenuFoot() {
-  const { user } = await getViewer();
-  if (!user) return <><Link href="/sign-in" className="py-2 underline">Sign in</Link><Link href="/sign-up" className="py-2 underline">Create an account</Link></>;
+  const got = await known(() => Promise.all([getViewer(), here()]));
+  if (!got) return null;
+  const [{ user }, guest] = got;
+  if (!user) return <>{guest.any && <Link href="/account" className="py-2 underline">Your things</Link>}<Link href="/sign-in" className="py-2 underline">Sign in</Link><Link href="/sign-up" className="py-2 underline">Create an account</Link></>;
   return (
     <>
       <Link href="/account" className="py-2 underline">Your account</Link>
@@ -41,26 +63,37 @@ async function MenuFoot() {
   );
 }
 
-/** Says plainly when the people, the payments or the emails promised on screen are not real. */
+const TEST = "bg-ink px-4 py-2 text-center text-xs text-paper", THERE = "border-b-2 border-ink px-4 py-2.5 text-center text-sm";
+/** Says plainly what on this site is not real, and when there is nobody to print anything. */
 async function Strip() {
   await io();
-  const e = env();
-  const says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", e.PAYMENTS === "off" && "nothing can be ordered yet", !emailLive() && "no email is sent"].filter((x) => x !== false);
-  if (!says.length) return null;
-  return <p className="bg-ink px-4 py-2 text-center text-xs text-paper">Test site: {new Intl.ListFormat("en-AU").format(says)}.</p>;
+  const n = notices(await known(anybody) ?? "open");
+  return (
+    <>
+      {n.test && <p className={TEST}>{n.test}</p>}
+      {n.there && <p className={THERE}>{n.there.say} <Link href="/sell" className="link font-bold">{n.there.join}</Link>.</p>}
+    </>
+  );
 }
+/** Stands exactly where the strip will. `/frame.css` puts the same words in, and shows only what this site has to say now. */
+const StripRoom = () => <><p className={cx("strip-test hidden", TEST)} /><p className={cx("strip-there hidden", THERE)}><b className="link" />.</p></>;
+
+const Bag = ({ n = 0 }: { n?: number }) => <Link href="/bag" className="py-1 text-sm font-bold whitespace-nowrap hover:underline">Bag{n > 0 && <Count n={n} />}</Link>;
 
 export function Header() {
   return (
     <>
-      <Suspense><Strip /></Suspense>
+      {/* eslint-disable-next-line @next/next/no-css-tags -- it is different on every site, so it cannot be built in */}
+      <link rel="stylesheet" href="/frame.css" precedence="frame" />
+      <Suspense fallback={<StripRoom />}><Strip /></Suspense>
       <header className="relative z-30 border-b-2 border-ink bg-paper">
         <div className="wrap flex h-16 items-center gap-7 md:h-[4.5rem]">
           <Link href="/" aria-label={`${BRAND.name}, home`} className="rounded-[7px]"><Plate /></Link>
-          <nav aria-label="Main" className="hidden items-center gap-6 text-sm font-bold lg:flex"><Suspense><NavLinks items={LINKS} /></Suspense></nav>
+          <nav aria-label="Main" className="hidden items-center gap-6 text-sm font-bold lg:flex"><Suspense fallback={<PlainLinks items={LINKS} />}><NavLinks items={LINKS} /></Suspense></nav>
           <div className="ml-auto flex items-center gap-5">
-            <nav aria-label="Work with us" className="hidden items-center gap-5 text-sm xl:flex"><Suspense><NavLinks items={WORK} /></Suspense></nav>
-            <Suspense fallback={<span className="h-6 w-16" />}><Who /></Suspense>
+            <nav aria-label="Work with us" className="hidden items-center gap-5 text-sm xl:flex"><Suspense fallback={<PlainLinks items={WORK} />}><NavLinks items={WORK} /></Suspense></nav>
+            {/* As wide as what a new visitor gets, so nothing beside it moves. */}
+            <Suspense fallback={<><span className="invisible hidden py-1 text-sm font-bold whitespace-nowrap sm:inline">Sign in</span><Bag /></>}><Who /></Suspense>
             <Menu signedIn={<Suspense><MenuFoot /></Suspense>} />
           </div>
         </div>

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { dayLong, duration, fileSize, grams, km, money, size, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { makerJob, type MakerJobView } from "@/server/orders/maker-view";
@@ -32,7 +33,7 @@ const GONE: Record<string, string> = {
 /** A price they worked out themselves is never passed on. */
 const wentOn = (how: string, handPriced: boolean) => `${GONE[how]}${!handPriced && ["declined", "expired", "cancelled_by_maker"].includes(how) ? ", so it went to another maker" : ""}.`;
 
-async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
+async function Job({ params, searchParams }: PageProps<"/maker/jobs/[code]">) {
   const { code } = await params, { userId } = await requireUser(`/maker/jobs/${code}`);
   const v = await makerJob(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
@@ -45,12 +46,12 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
       <header className="pt-8 pb-6"><p className="figures text-sm text-ash">Job {o.code}{o.placedAt && `, paid ${when(o.placedAt)}`}</p><h1 className="mt-1 text-3xl break-words">{o.title}</h1></header>
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="min-w-0">
-          <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now"><Now v={v} /></section>
+          <section className="sheet sheet-flush p-6 sm:p-8" style={matStyle(v.maker.mat)} aria-labelledby="now"><Now v={v} /></section>
 
           <section className="mt-12" aria-labelledby="print">
             <h2 id="print" className="border-t-2 border-ink pt-5 text-xl">{toMake ? "Print it like this" : ["cancelled", "refunded"].includes(o.status) ? "What it was" : "What you made"}</h2>
             <div className={cx("mt-5 grid gap-x-10 gap-y-6", v.file ? "md:grid-cols-2" : "max-w-xl")}>
-              {!v.file ? null : p.meshId && p.size ? <Viewer className="aspect-square self-start rounded-picture" meshId={p.meshId} size={p.size} colour={p.hex ?? undefined} label={`3D view of ${o.title}. Drag or use the arrow keys to turn it.`} /> : <div className="grid aspect-square place-items-center rounded-picture bg-road px-8 text-center text-sm text-ash">We could not draw this file. Open it in your slicer.</div>}
+              {!v.file ? null : p.meshId && p.size ? <Viewer className="aspect-square self-start rounded-picture" meshId={p.meshId} size={p.size} colour={p.hex ?? undefined} label={`3D view of ${o.title}. Drag or use the arrow keys to turn it.`} /> : <div className="grid aspect-square place-items-center rounded-picture bg-desk px-8 text-center text-sm text-ash">We could not draw this file. Open it in your slicer.</div>}
               <div>
                 <Specs className="-mt-2.5" rows={[
                   [toMake ? "Make" : "Asked for", <b key="q">{make}</b>], ...(p.colour ? [["Colour", <span key="c" className="inline-flex items-center gap-2">{p.hex && <Swatch hex={p.hex} />}{p.colour}</span>] as [string, ReactNode]] : []),
@@ -78,7 +79,7 @@ async function Job({ params }: PageProps<"/maker/jobs/[code]">) {
           {(v.file || v.talked) && (
             <section id="messages" className="mt-12 scroll-mt-6">
               <h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">Messages with {v.customer}</h2>
-              {v.threadId ? <Thread threadId={v.threadId} empty={v.problem ? "Nothing yet." : `Nothing yet. Tell ${v.customer} if something about the file worries you before you print it.`} /> : <p className="text-ash">You can message {v.customer} once you accept.</p>}
+              {v.threadId ? <Thread here={`/maker/jobs/${o.code}`} page={(await searchParams).messages} threadId={v.threadId} empty={v.problem ? "Nothing yet." : `Nothing yet. Tell ${v.customer} if something about the file worries you before you print it.`} /> : <p className="text-ash">You can message {v.customer} once you accept.</p>}
             </section>
           )}
         </div>

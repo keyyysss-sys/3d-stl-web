@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { decideDispute } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
 import { date, money, when } from "@/lib/format";
 import { moneyDesk } from "@/server/admin/desk";
+import { halves } from "@/server/admin/earnings";
 import { requireStaff } from "@/server/auth/viewer";
 import { canPartRefund } from "@/server/payments/split";
 import { Notice, Prose, Status } from "@/ui/bits";
@@ -154,6 +155,17 @@ async function Money() {
           </Table>
         ) : <None>No payments yet.</None>}
       </section>
+
+      {boss && (
+        <section id="tax" aria-labelledby="h-tax" className="mt-14 scroll-mt-6">
+          <h2 id="h-tax" className="mb-3 text-xl">For the tax office</h2>
+          <p className="mb-4 max-w-prose text-sm text-ash">What each maker and designer was paid, per quarter. Sites like this one have to report some of it twice a year: by 31 January for July to December, and by 31 July for January to June. Ask your accountant which rows have to go in. Test payments are left out.</p>
+          <form action="/api/admin/earnings" className="flex flex-wrap items-end gap-3">
+            <label className="grid gap-1.5 text-sm font-bold">Period<select name="half" className="input w-72 max-w-full">{halves().map((h) => <option key={h.value} value={h.value}>{h.label}</option>)}</select></label>
+            <button className="btn btn-plain">Download the list</button>
+          </form>
+        </section>
+      )}
     </>
   );
 }

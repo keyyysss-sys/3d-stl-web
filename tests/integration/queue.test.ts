@@ -6,7 +6,7 @@ import { sliceAhead } from "@/server/catalogue/prices";
 import { db, schema } from "@/server/db";
 import { env } from "@/server/env";
 import { lanesFor } from "@/server/jobs/lanes";
-import { claim, enqueue, releaseStale } from "@/server/jobs/queue";
+import { claim, enqueue, NEVER_ENDED, releaseStale } from "@/server/jobs/queue";
 import { ensureSlice } from "@/server/slicing/service";
 import { openShop, part } from "./shop";
 import { drain, maker, upload, visitor } from "./world";
@@ -63,9 +63,16 @@ describe("a worker that disappears", () => {
     expect(await taken()).toBe("email.send");
     const started = (minutes: number) => db.update(schema.jobs).set({ lockedAt: new Date(Date.now() - minutes * 60_000) });
     await started(14);
-    expect([await releaseStale(), await taken()]).toEqual([0, null]);
+    expect([await releaseStale(), await taken()]).toEqual([[], null]);
     await started(16);
-    expect([await releaseStale(), await taken()]).toEqual([1, "email.send"]);
+    expect([await releaseStale(), await taken()]).toEqual([[], "email.send"]);
+  });
+
+  it("does not bring down one worker after another with the same job", async () => {
+    await enqueue(db, "email.send", { emailId: "a" }, { maxAttempts: 2 });
+    const died = async () => { expect(await taken()).toBe("email.send"); await db.update(schema.jobs).set({ lockedAt: new Date(Date.now() - 16 * 60_000) }); return (await releaseStale()).map((j) => [j.kind, j.status, j.lastError]); };
+    expect([await died(), await died()]).toEqual([[], [["email.send", "dead", NEVER_ENDED]]]);
+    expect(await taken()).toBeNull();
   });
 });
 

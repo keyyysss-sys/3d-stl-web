@@ -6,9 +6,12 @@ import { quoteUpload } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { fileSize } from "@/lib/format";
 import { useForm } from "./form";
+import { reach } from "./reach";
 import { uploadFile, UploadError, type Purpose, type Uploaded } from "./upload";
 
 export const MODEL_TYPES = ".stl,.3mf,.obj,.step,.stp";
+/** Room for something that is not there yet. */
+const SPACE = "grid place-items-center rounded-control border-[3px] border-dashed border-print p-5 text-center transition-colors", PAPER = "lying w-full max-w-xl rounded-picture bg-paper p-7 text-left text-ink";
 
 /** A file picker that also notices a file chosen before the page's scripts had loaded, which happens on a slow phone. */
 function Picker({ take, ...rest }: { take: (files: File[]) => void } & Omit<ComponentProps<"input">, "type" | "onChange">) {
@@ -34,7 +37,7 @@ export function useModelUpload(wanted?: { printerId: string; slug: string }) {
     try {
       const { id } = await uploadFile(file, "model", (part) => setState({ step: "sending", name: file.name, part }));
       setState({ step: "pricing", name: file.name });
-      const r = await quoteUpload(id, wanted);
+      const r = await reach(() => quoteUpload(id, wanted));
       if ("error" in r) throw new UploadError(r.error);
       router.push(r.url);
       setTimeout(() => setState({ step: "idle" }), 4000);
@@ -72,6 +75,15 @@ export function UploadButton({ children, className, idleOnly, with: wanted }: { 
   );
 }
 
+/** The last square in a list of designs: room for one of your own. */
+export function UploadTile() {
+  return (
+    <UploadButton className="mat block aspect-square cursor-pointer p-3 pt-6 pl-6">
+      <span className={cx(SPACE, "h-full hover:border-solid")}><span className="rounded-control bg-mat p-2"><span className="block text-lg leading-tight font-extrabold tracking-tight">Your own file</span><span className="mt-1 block text-sm text-print">STL, 3MF, OBJ or STEP</span></span></span>
+    </UploadButton>
+  );
+}
+
 /** Dropping a model anywhere on the page starts a quote. */
 export function DropAnywhere() {
   const { state, send, busy } = useModelUpload();
@@ -98,37 +110,40 @@ export function DropAnywhere() {
   }, []);
   if (!over && !busy && state.step !== "failed") return null;
   return (
-    <div className={cx("fixed inset-0 z-50 grid place-items-center bg-go p-6", over && "pointer-events-none")}>
-      <div className="sign w-full max-w-xl p-10 text-center">
-        {over ? <p className="text-2xl font-extrabold">Drop it to get a price</p> : <div className="text-left"><UploadState state={state} />{state.step === "failed" && <button type="button" className="btn btn-plain mt-5" onClick={() => location.reload()}>Close</button>}</div>}
-        {over && <p className="mt-2 text-ash">STL, 3MF, OBJ or STEP</p>}
+    <div className={cx("mat on-dark fixed! inset-0 z-50 rounded-none! p-5 pt-8 pl-8", over && "pointer-events-none")}>
+      <div className={cx(SPACE, "h-full")}>
+        {over
+          ? <div className="bg-mat px-6 py-4"><p className="text-3xl font-extrabold tracking-tight">Drop it to get a price</p><p className="mt-3 text-lg text-print">STL, 3MF, OBJ or STEP</p></div>
+          : <div className={PAPER}><UploadState state={state} />{state.step === "failed" && <button type="button" className="btn btn-plain mt-5" onClick={() => location.reload()}>Close</button>}</div>}
       </div>
     </div>
   );
 }
 
-/** The big target on the upload page. */
-export function ModelDrop({ children }: { children?: ReactNode }) {
+/** The big target on the upload page: a space marked out on the mat, the size of nothing in particular. */
+export function ModelDrop({ limit, children }: { /** How large a file may be. */ limit?: ReactNode; children?: ReactNode }) {
   const { state, send, busy } = useModelUpload();
   const [over, setOver] = useState(false);
-  const id = useId();
+  const id = useId(), failed = state.step === "failed";
+  const choose = (
+    <label htmlFor={id} className="btn btn-go mt-6 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-current">
+      <Picker id={id} accept={MODEL_TYPES} take={([f]) => send(f)} />
+      Choose a file
+    </label>
+  );
   return (
     <div
-      className={cx("sign grid min-h-80 place-items-center p-8 text-center transition-colors md:min-h-[26rem]", over && "bg-go!")}
+      className="mat on-dark p-4 pt-7 pl-7 sm:p-8 sm:pt-10 sm:pl-10"
       onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); send(e.dataTransfer.files[0]); }}
     >
-      <div className="w-full max-w-md">
-        {busy ? <UploadState state={state} /> : (
-          <>
+      <div className={cx(SPACE, "min-h-72 sm:p-10 md:min-h-[25rem]", over && "border-solid border-go!")}>
+        {busy || failed ? <div className={PAPER}><UploadState state={state} />{failed && choose}</div> : (
+          <div className="max-w-md rounded-control bg-mat px-4 py-3">
             <p className="text-2xl font-extrabold tracking-tight"><span className="pointer-coarse:hidden">Drop your 3D file here</span><span className="hidden pointer-coarse:inline">Send your 3D file</span></p>
-            <p className="mt-2 text-ash">STL, 3MF, OBJ or STEP, up to 150 MB</p>
-            <label htmlFor={id} className="btn btn-go mt-6 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-ink">
-              <Picker id={id} accept={MODEL_TYPES} take={([f]) => send(f)} />
-              Choose a file
-            </label>
-            {state.step === "failed" && <div className="mt-5"><UploadState state={state} /></div>}
-          </>
+            <p className="mt-2 text-print">STL, 3MF, OBJ or STEP{limit}</p>
+            {choose}
+          </div>
         )}
         {children}
       </div>
@@ -175,9 +190,9 @@ export function FilesField({ name = "fileIds", label, hint, purpose, accept, max
             <button type="button" onClick={() => setDone((d) => d.filter((x) => x.id !== f.id))} className={cx("grid size-8 place-items-center rounded-control bg-ink text-lg leading-none text-paper", images && "absolute top-1.5 right-1.5")} aria-label={`Remove ${f.filename}`}>×</button>
           </div>
         ))}
-        {Object.entries(busy).map(([k, p]) => <div key={k} data-uploading role="status" className={cx("grid content-center gap-2 rounded-control bg-road px-4 text-sm", images ? "size-28" : "min-h-12")}>{Math.round(p * 100)}%<div className="working" /></div>)}
+        {Object.entries(busy).map(([k, p]) => <div key={k} data-uploading role="status" className={cx("grid content-center gap-2 rounded-control bg-desk px-4 text-sm", images ? "size-28" : "min-h-12")}>{Math.round(p * 100)}%<div className="working" /></div>)}
         {(one ? !done.length : done.length < max) && (
-          <label htmlFor={id} className={cx("grid place-items-center rounded-control border-2 border-dashed border-ash px-4 text-center text-sm font-bold hover:border-ink hover:bg-road has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink", images ? "size-28" : "min-h-13", error && "border-stop!")}>
+          <label htmlFor={id} className={cx("grid place-items-center rounded-control border-2 border-dashed border-ash px-4 text-center text-sm font-bold hover:border-ink hover:bg-desk has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink", images ? "size-28" : "min-h-13", error && "border-stop!")}>
             <Picker id={id} multiple={!one} accept={accept ?? (images ? "image/*" : undefined)} aria-labelledby={`${id}-l`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-e` : undefined} take={add} />
             {images ? (one ? "Add a photo" : "Add photos") : one ? "Choose a file" : "Add files"}
           </label>

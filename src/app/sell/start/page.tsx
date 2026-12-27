@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { money, moneyShort, size } from "@/lib/format";
+import { hobby } from "@/lib/hobbies";
+import { matOf, matStyle } from "@/lib/mats";
 import { getViewer } from "@/server/auth/viewer";
 import { db } from "@/server/db";
 import { env } from "@/server/env";
@@ -19,6 +21,8 @@ import { RatesForm } from "@/app/maker/settings/rates-form";
 import { Notice } from "@/ui/bits";
 import { whatYouKeep } from "@/server/quotes/pricing";
 import { PayoutSetup } from "@/ui/earnings";
+import { NameTag } from "@/ui/name-tag";
+import { makerTag } from "@/ui/people";
 import { ConfirmFirst } from "@/ui/confirm-first";
 import { one } from "@/ui/searched";
 import { SetupNav, type SetupStep } from "@/ui/setup-nav";
@@ -37,7 +41,9 @@ type StepId = keyof typeof TITLE;
 
 async function Setup({ searchParams }: PageProps<"/sell/start">) {
   const q = await searchParams, v = await getViewer();
-  if (!v.user) redirect("/sign-up?next=/sell/start");
+  // What they wrote on the tag at /sell comes along, through making an account too.
+  const tag = { displayName: (one(q.name) ?? "").trim().slice(0, 60), into: hobby(one(q.into)) ? [one(q.into)!] : [], mat: matOf(one(q.mat)).id };
+  if (!v.user) redirect(`/sign-up?next=${encodeURIComponent(`/sell/start?${new URLSearchParams({ name: tag.displayName, mat: tag.mat, ...(tag.into[0] && { into: tag.into[0] }) })}`)}`);
   const m = await makerForUser(db, v.user.id);
   if (m && (m.status === "active" || m.status === "suspended")) redirect("/maker");
   if (one(q.back)) await freshAccount(v.user.id);
@@ -65,7 +71,7 @@ async function Setup({ searchParams }: PageProps<"/sell/start">) {
             {changes && <Notice className="mb-8" title="We looked at your workshop and need one change">{changes}</Notice>}
             <StepHeading step={at}>{TITLE[at]}</StepHeading>
             <div className="mt-8">
-              {at === "you" && <ProfileForm setup profile={m} place={m ? undefined : await getPlace()} />}
+              {at === "you" && <ProfileForm setup profile={m} tag={tag} place={m ? undefined : await getPlace()} />}
               {at === "printers" && <Printers m={m!} adding={!!one(q.add) || !s.printers} next={posts ? "postage" : pay ? "payouts" : "check"} />}
               {at === "postage" && <Postage m={m!} />}
               {at === "payouts" && <><PayoutSetup e={await earnings(v.user.id, "print")} page="sell" back={!!one(q.back)} again={!!one(q.again)} /><Link href="/sell/start?step=check" className="btn-quiet mt-5 inline-flex items-center">{s.payouts ? "Go on" : "Do this later"}</Link></>}
@@ -102,12 +108,14 @@ async function Check({ m, email, confirmed }: { m: MakerRow; email: string; conf
   return (
     <>
       <p className="max-w-prose">This is what people nearby will see. We look over every new maker by hand and let you know when you are live.</p>
-      <div className="sign sign-flush mt-6 p-6 sm:p-7">
-        <h2 className="text-2xl">{m.displayName}</h2>
-        <p className="mt-1">{m.suburb}, {m.state}. {m.offersShipping && m.offersCollection ? "Posts, or you can collect" : m.offersShipping ? "Posts only" : "Collection only"}.</p>
-        <p className="mt-3 max-w-prose font-text text-[1.0625rem] leading-relaxed whitespace-pre-line">{m.bio}</p>
-        <ul className="mt-5 border-t border-line text-sm">{printers.map((x) => <li key={x.id} className="border-b border-line py-3"><b>{x.model.manufacturer} {x.model.model}</b>, up to {size(x.model.usableX, x.model.usableY, x.model.usableZ)}<span className="block text-ash">{x.materials.map((y) => plain(y.name)).join(", ")}. {moneyShort(x.hourlyRateCents)} an hour.</span></li>)}</ul>
-        {rates.length > 0 && <p className="mt-4 text-sm">Postage from {money(Math.min(...rates.map((r) => r.priceCents)))}</p>}
+      <div className="mat mt-6 grid gap-5 p-4 pt-7 pl-7 sm:p-6 sm:pt-9 sm:pl-9" style={matStyle(m.mat)}>
+        <NameTag big as="h2" tag={makerTag(m)} className="w-full max-w-sm" />
+        <div className="lying rounded-[3px] bg-paper p-5 text-ink sm:p-6">
+          <p className="max-w-prose font-text text-[1.0625rem] leading-relaxed whitespace-pre-line">{m.bio}</p>
+          <p className="mt-3 text-sm">{m.suburb}, {m.state}. {m.offersShipping && m.offersCollection ? "Posts, or you can collect" : m.offersShipping ? "Posts only" : "Collection only"}.</p>
+          <ul className="mt-5 border-t border-line text-sm">{printers.map((x) => <li key={x.id} className="border-b border-line py-3"><b>{x.model.manufacturer} {x.model.model}</b>, up to {size(x.model.usableX, x.model.usableY, x.model.usableZ)}<span className="block text-ash">{x.materials.map((y) => plain(y.name)).join(", ")}. {moneyShort(x.hourlyRateCents)} an hour.</span></li>)}</ul>
+          {rates.length > 0 && <p className="mt-4 text-sm">Postage from {money(Math.min(...rates.map((r) => r.priceCents)))}</p>}
+        </div>
       </div>
       {price && job && <p className="figures mt-6 max-w-prose">At your prices, our <b>{inline(job.title)}</b> would cost a customer <b>{money(price.itemsCents)}</b> plus delivery, and you would keep <b>{money(price.itemsCents - price.platformFeeCents)}</b>. <Link href="/sell/start?step=printers" className="link">Change your prices</Link></p>}
       {!confirmed && <Notice className="mt-7" title="Confirm your email first"><ConfirmFirst email={email} /></Notice>}

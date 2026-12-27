@@ -90,7 +90,19 @@ export async function pay(stripe: FakeStripe, checkoutId: string, o: { amount?: 
   return { ev, result: await acceptStripeEvent(ev.payload, ev.signature) };
 }
 
-/** Empties everything a test made and keeps the reference data. */
+/** What comes with the site. Everything else was made by a test, so a table nobody thought of is emptied too. */
+const COMES_WITH_IT = ["localities", "licences", "categories", "specialisations", "materials", "printer_models", "model_materials", "printer_model_facts", "slicer_profiles", "design_sources"];
+let emptying = "";
+
+/**
+ * Empties everything a test made and keeps the reference data. One statement deletes from all tables at once, so it does not matter
+ * which points at which, and it takes 2 ms where a truncate takes 120: that makes new files for some fifty tables and their indexes.
+ */
 export async function wipe() {
-  await db.execute(sql`truncate users, files, designs, jobs, emails, webhook_events, rate_limits, checkouts, quotes, slices, design_requests, orders, funnel_events, design_sync_runs restart identity cascade`);
+  // The database refuses to delete from these two row by row, which is right.
+  const { rows: [kept] } = await db.execute<{ any: boolean }>(sql`select exists (select 1 from order_events) or exists (select 1 from audit_log) as any`);
+  if (kept.any) await db.execute(sql`truncate order_events, audit_log`);
+  emptying ||= await db.execute<{ t: string }>(sql`select tablename as t from pg_tables where schemaname = 'public' and tablename <> all(${sql.param([...COMES_WITH_IT, "order_events", "audit_log"])}::text[])`)
+    .then(({ rows }) => `with ${rows.map((r, n) => `d${n} as (delete from "${r.t}")`).join(", ")} select 1`);
+  await db.execute(sql.raw(emptying));
 }

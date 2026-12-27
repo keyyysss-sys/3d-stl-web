@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/ui/link";
 import { useState } from "react";
 import { savePrinterForm } from "@/app/actions/making";
 import { cx } from "@/lib/cx";
@@ -98,7 +98,7 @@ export function PrinterForm({ models, printer, setup, examples, feeBps }: { mode
               </div>
               <TextArea className="mt-4" label="Anything it is not good at" name="limitations" optional rows={2} maxLength={500} defaultValue={printer?.limitations} hint="Customers see this. Being straight about limits saves refunds." />
             </div>
-            <div aria-live="polite" className="self-start bg-road p-5">
+            <div aria-live="polite" className="self-start bg-desk p-5">
               <h4 className="text-base">What that would earn you</h4>
               {trial.length ? <ul className="figures mt-2 text-sm">{trial.map((t) => <li key={t.title} className="flex items-baseline justify-between gap-5 border-b border-line py-2 last:border-0"><span>{t.title}<span className="block text-ash">{duration(t.run.printSeconds)}, customer pays {money(t.keep.itemsCents)}</span></span><b>{money(t.keep.itemsCents - t.keep.platformFeeCents)}</b></li>)}</ul> : <p className="mt-2 text-sm text-ash">Set an hourly price and at least one material price to see it worked out on real jobs.</p>}
             </div>

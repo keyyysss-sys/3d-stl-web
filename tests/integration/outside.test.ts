@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/resend/route";
+import { auspostTrouble } from "@/server/delivery/auspost";
 import { readEmail } from "@/server/admin/desk";
 import { sendHeldEmail } from "@/server/admin/service";
 import { db, schema } from "@/server/db";
@@ -173,13 +174,14 @@ describe("live prices from Australia Post", () => {
 
   it("are offered next to the maker's own for that very parcel, and never guessed", async () => {
     await maker("Coburg Prints", "coburg vic");
-    const v = visitor(), q = await priced(v);
+    // Answers are remembered for a while, so this one goes to a suburb no other test here sends to.
+    const v = visitor(), q = await priced(v, {}, "carlton north vic");
     expect(await options(v, q.id)).toContainEqual(["Australia Post Express Post", 1465]);
     // The satchel is cheaper, but only two services come without a size of their own to respect.
     expect((await options(v, q.id)).flat()).not.toContain("Australia Post Parcel Post Small Satchel");
     // The part is 40.3 by 30.25 by 25.17 mm and weighs 13 g. The box around it adds 4 cm each way and 120 g.
     const sizes = Object.fromEntries(asked[0].searchParams);
-    expect(sizes).toMatchObject({ from_postcode: "3058", to_postcode: "3056", length: "9", width: "8", height: "7", weight: expect.stringMatching(/^0\.13\d$/) });
+    expect(sizes).toMatchObject({ from_postcode: "3058", to_postcode: "3054", length: "9", width: "8", height: "7", weight: expect.stringMatching(/^0\.13\d$/) });
     // Asked once for the same parcel and the same two postcodes.
     const n = asked.length;
     await options(v, q.id);
@@ -202,5 +204,14 @@ describe("live prices from Australia Post", () => {
     expect(now.price!.shippingLabel).not.toMatch(/Australia Post/);
     expect((await options(v, q.id)).flat().join()).not.toMatch(/Australia Post/);
     vi.restoreAllMocks();
+  });
+
+  it("are missed by nobody but staff when they stop, so staff are told why", async () => {
+    expect(await auspostTrouble()).toBeNull();
+    postDown = true;
+    expect(await auspostTrouble()).toBe("Australia Post returned 503");
+    postDown = false;
+    configure({ ...KEYS, AUSPOST_API_KEY: "a wrong key" });
+    expect(await auspostTrouble()).toBe("Australia Post returned 403");
   });
 });

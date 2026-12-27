@@ -4,14 +4,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Working } from "@/ui/bits";
 
-/** Coming back from the payment page proves nothing. We wait for the payment provider to tell us itself. */
+/** Coming back from the payment page proves nothing. We wait for the payment provider to tell us itself, and ask it when that takes long. */
 export function WaitForPayment({ id, email }: { id: string; /** Where the order will be sent, if this site sends email. */ email: string | null }) {
   const router = useRouter();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     let stop = false, n = 0;
     const look = async () => {
-      const r = await fetch(`/api/checkouts/${id}`).catch(() => null);
+      // After a few seconds without news, have the server ask the payment provider instead of waiting to be told.
+      const r = await fetch(`/api/checkouts/${id}${n === 4 || n % 12 === 11 ? "?ask" : ""}`).catch(() => null);
       if (stop) return;
       if (r?.ok && ((await r.json()) as { status: string }).status !== "open") return router.refresh();
       if (++n > 12) setSlow(true);

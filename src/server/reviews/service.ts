@@ -15,8 +15,10 @@ export async function leaveReview(viewer: Viewer & { orderKeys?: Record<string, 
   if (!["delivered", "completed"].includes(o.status)) throw new Refused("You can review this once it has arrived.", 409);
   if (!Number.isInteger(i.rating) || i.rating < 1 || i.rating > 5) throw new Refused("Choose a rating from 1 to 5.");
   if (o.makerId || o.designerId) {
-    const [subject] = o.makerId ? await db.select({ userId: schema.makers.userId }).from(schema.makers).where(eq(schema.makers.id, o.makerId)) : await db.select({ userId: schema.designers.userId }).from(schema.designers).where(eq(schema.designers.id, o.designerId!));
-    if (viewer.userId && subject?.userId === viewer.userId) throw new Refused("You cannot review your own work.", 403);
+    const T = o.makerId ? schema.makers : schema.designers, U = schema.users;
+    const [subject] = await db.select({ userId: U.id, email: U.email }).from(T).innerJoin(U, eq(U.id, T.userId)).where(eq(T.id, (o.makerId ?? o.designerId)!));
+    // Also when they ordered from themselves without signing in.
+    if ([viewer.userId, o.userId].includes(subject.userId) || o.email.toLowerCase() === subject.email.toLowerCase()) throw new Refused("You cannot review your own work.", 403);
   }
   const [row] = await db.insert(R).values({ orderId: o.id, makerId: o.makerId, designerId: o.designerId, rating: i.rating, body: i.body.trim().slice(0, 2000), authorName: publicName(o.customerName) }).onConflictDoNothing().returning();
   if (!row) throw new Refused("You have already reviewed this order.", 409);

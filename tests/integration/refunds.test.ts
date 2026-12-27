@@ -172,6 +172,23 @@ describe("reviews", () => {
     expect(taken[0] + taken[1]).toBe(start.providerCents - now.providerCents);
   });
 
+  it("refunds once when staff press again because the answer never came", async () => {
+    const a = await paidMaker(), staff = { id: (await user("Ada Admin", "admin")).id, role: "admin" as const }, { v, o } = await bought(stripe);
+    await acceptOrder(a.user.id, o.id);
+    await startPrinting(a.user.id, o.id);
+    await markPosted(a.user.id, o.id, { carrier: "Sendle", trackingNumber: "S1" });
+    await confirmReceived(o.id, v);
+    await drain();
+    const give = async (cents: number, again: boolean) => { await refundOrder(staff, o.id, cents, "A mark on the lid.", again); await drain(); };
+    await give(300, false);
+    await give(300, true);
+    expect((await db.select().from(schema.refunds)).map((r) => r.amountCents)).toEqual([300]);
+    // Another amount is another refund, and so is the same one on purpose.
+    await give(200, true);
+    await give(300, false);
+    expect((await db.select().from(schema.refunds)).map((r) => r.amountCents).sort()).toEqual([200, 300, 300]);
+  });
+
   it("takes back the difference when a refund settles while the maker is being paid", async () => {
     const a = await paidMaker();
     const { v, o } = await bought(stripe);

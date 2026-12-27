@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { cookieOptions, VISITOR_COOKIE } from "./server/auth/cookies";
-import { openToAll } from "./server/files/listed";
+import { notOpenYet } from "./lib/not-open";
+import { missingSettings } from "./lib/settings";
+import { cookieOptions, NEW_COOKIE, VISITOR_COOKIE } from "./server/auth/cookies";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -21,24 +22,53 @@ function policy(): string {
 /** Our own pictures, and uploaded ones by their id. Nothing else goes through the image resizer. */
 const PICTURE = /^\/renders\/[\w-]+\.webp$|^\/api\/files\/([0-9a-f-]{36})$/;
 
+/**
+ * Whether anybody may open this file. Some hosts, Netlify among them, run this file away from the server, where the database driver
+ * does not load. So nothing here may import the database: `/api/files/[id]/open` looks it up. Only a plain yes counts.
+ */
+async function openToAll(req: NextRequest, id: string): Promise<boolean> {
+  // Next sets PORT where it runs its own server, and that server is right here. Elsewhere the site's own address is the way in, and a
+  // site that is closed to the public also wants the visitor's cookies.
+  const port = process.env.PORT;
+  const res = await fetch(new URL(`/api/files/${id}/open`, port ? `http://127.0.0.1:${port}` : req.nextUrl.origin), {
+    headers: port ? {} : { cookie: req.headers.get("cookie") ?? "" }, cache: "no-store", redirect: "manual",
+  }).catch(() => null);
+  return res?.status === 204;
+}
+
 /** The resizer keeps its copies and has no way to drop one, so the question whether anybody may see a picture is asked here, every time. */
-async function resizable(url: string): Promise<boolean> {
-  const found = PICTURE.exec(url);
-  return !!found && (!found[1] || (UUID.test(found[1]) && (await openToAll(found[1]))));
+async function resizable(req: NextRequest): Promise<boolean> {
+  const found = PICTURE.exec(req.nextUrl.searchParams.get("url") ?? "");
+  return !!found && (!found[1] || (UUID.test(found[1]) && (await openToAll(req, found[1]))));
+}
+
+/** Answers for the whole site until it has what it needs, and says what that is. */
+function notOpen(req: NextRequest): NextResponse | null {
+  // Netlify keeps nothing that is written to disk.
+  const missing = process.env.NODE_ENV === "production" ? missingSettings(process.env, !("Netlify" in globalThis)) : [];
+  if (!missing.length) return null;
+  const headers = { "cache-control": "no-store", "retry-after": "3600" };
+  if (req.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ error: "The site is not open yet." }, { status: 503, headers });
+  return new NextResponse(notOpenYet(missing), { status: 503, headers: { ...headers, "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
 }
 
 /** Gives each browser a private id, so uploads, quotes and the bag work without an account. */
 export async function proxy(req: NextRequest) {
-  if (req.nextUrl.pathname.startsWith("/_next/image")) return (await resizable(req.nextUrl.searchParams.get("url") ?? "")) ? NextResponse.next() : new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
+  const closed = notOpen(req);
+  if (closed) return closed;
+  if (req.nextUrl.pathname.startsWith("/_next/image")) return (await resizable(req)) ? NextResponse.next() : new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   const known = UUID.test(req.cookies.get(VISITOR_COOKIE)?.value ?? "");
   const id = known ? "" : crypto.randomUUID();
   if (!known) req.cookies.set(VISITOR_COOKIE, id);
   const res = known ? NextResponse.next() : NextResponse.next({ request: { headers: new Headers(req.headers) } });
   if (!known) {
     res.cookies.set(VISITOR_COOKIE, id, cookieOptions(365));
+    if (req.method === "GET") res.cookies.set(NEW_COOKIE, "1", cookieOptions(365));
     // Pages that are the same for everyone may be kept by a CDN. With an id on it, it would hand one person's bag and uploads to everybody.
     res.headers.set("cache-control", "private, no-store");
   }
+  // They did something, so from now on there may be things here that are theirs. Counting a visit is not something they did.
+  if (req.method !== "GET" && req.method !== "HEAD" && req.cookies.has(NEW_COOKIE) && req.nextUrl.pathname !== "/api/track") res.cookies.set(NEW_COOKIE, "", cookieOptions(0));
   // Uploaded files never come through here. They set a stricter policy of their own.
   if (!req.nextUrl.pathname.startsWith("/api/")) {
     const local = ["localhost", "127.0.0.1"].includes(req.nextUrl.hostname);

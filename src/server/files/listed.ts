@@ -1,4 +1,4 @@
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { db, schema } from "../db";
 
@@ -22,6 +22,12 @@ export async function openToAll(id: string): Promise<boolean> {
 
 /** For pages about something older than today, such as an order: a design's picture or address, or null once the design is gone. */
 export const whileListed = (column: PgColumn) => sql<string | null>`case when ${schema.designs.status} = 'published' then ${column} end`;
+
+/** Which of these designs we still list. */
+export async function listedOf(designIds: string[]): Promise<Set<string>> {
+  const D = schema.designs;
+  return new Set(designIds.length ? (await db.select({ id: D.id }).from(D).where(and(inArray(D.id, designIds), eq(D.status, "published")))).map((d) => d.id) : []);
+}
 
 /** True for a print of somebody's own file, and for a library design we still list. Takes the design's id. */
 export const onOffer = (designId: PgColumn | SQL) => sql<boolean>`(${designId} is null or exists (select 1 from designs listed where listed.id = ${designId} and listed.status = 'published'))`;

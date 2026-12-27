@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { cx } from "@/lib/cx";
@@ -8,13 +8,14 @@ import { studentOf } from "@/server/people/students";
 import { designerWork, studioSetup, type AskedBrief, type DesignJob } from "@/server/requests/designer-view";
 import { designerForUser } from "@/server/requests/service";
 import { Nothing, Notice, Status } from "@/ui/bits";
+import { Holding, RowsHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { SchoolNote } from "@/ui/school-note";
 import { Suspended } from "@/ui/suspended";
 import { KIND, URGENCY } from "@/ui/words";
 
 export default function Page() {
-  return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Work /></Suspense>;
+  return <Suspense fallback={<Holding><RowsHold className="mt-20" title="w-80 text-2xl" picture="w-28 sm:w-52" n={2} /></Holding>}><Work /></Suspense>;
 }
 
 async function Work() {
@@ -66,7 +67,7 @@ async function Work() {
 function Asked({ b, first }: { b: AskedBrief; first: boolean }) {
   return (
     <li className="grid items-center gap-x-8 gap-y-4 border-b border-ink py-5 sm:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(0,1fr)_auto]">
-      <Link href={`/designer/requests/${b.code}`} tabIndex={-1} aria-hidden className="block aspect-[4/3] overflow-hidden rounded-picture bg-road">
+      <Link href={`/designer/requests/${b.code}`} tabIndex={-1} aria-hidden className="block aspect-[4/3] overflow-hidden rounded-picture bg-desk">
         {b.image
           // eslint-disable-next-line @next/next/no-img-element -- private file, served with the reader's cookie
           ? <img src={b.image} alt="" className="size-full object-cover" />

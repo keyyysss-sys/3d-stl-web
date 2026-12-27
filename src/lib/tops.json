@@ -1,0 +1,20 @@
+{
+  "bag-clip": {"wide":146,"deep":32.9,"left":2.2,"top":2,"pictureWide":151,"pictureDeep":41.2},
+  "cable-comb": {"wide":108,"deep":26,"left":8,"top":10.4,"pictureWide":124.2,"pictureDeep":46},
+  "chair-foot-25": {"wide":32.8,"deep":32.8,"left":12,"top":12,"pictureWide":63.2,"pictureDeep":63.2},
+  "coat-hook": {"wide":55.7,"deep":92,"left":0.2,"top":0.2,"pictureWide":69,"pictureDeep":105.2},
+  "control-knob-6mm": {"wide":36,"deep":36,"left":7.4,"top":7.4,"pictureWide":52.2,"pictureDeep":52},
+  "fluted-planter": {"wide":119,"deep":119,"left":12,"top":12,"pictureWide":190.6,"pictureDeep":190.8},
+  "hex-key-stand": {"wide":128,"deep":49,"left":12,"top":12,"pictureWide":165.6,"pictureDeep":80.2},
+  "key-tray": {"wide":151.3,"deep":151.3,"left":12,"top":12,"pictureWide":181,"pictureDeep":180.8},
+  "marble-maze": {"wide":112,"deep":112,"left":8,"top":8.2,"pictureWide":128.6,"pictureDeep":129},
+  "parts-bin": {"wide":98,"deep":74,"left":12,"top":12,"pictureWide":142,"pictureDeep":116.2},
+  "phone-stand": {"wide":72.1,"deep":99,"left":12,"top":3.4,"pictureWide":117.8,"pictureDeep":139.4},
+  "pipe-clip-25": {"wide":66,"deep":31.9,"left":2.4,"top":3.4,"pictureWide":79,"pictureDeep":48.4},
+  "plant-labels": {"wide":201,"deep":122.1,"left":0.4,"top":0.2,"pictureWide":202.8,"pictureDeep":123.2},
+  "shelf-bracket": {"wide":139.5,"deep":104,"left":0.2,"top":0.2,"pictureWide":149.2,"pictureDeep":116.6},
+  "soap-rest": {"wide":105.2,"deep":78,"left":4,"top":4.4,"pictureWide":117.4,"pictureDeep":92.8},
+  "spur-gear-24": {"wide":52,"deep":52,"left":4.8,"top":4.8,"pictureWide":64.2,"pictureDeep":64.2},
+  "star-knob-m8": {"wide":53.6,"deep":48.6,"left":0.2,"top":0.2,"pictureWide":64.2,"pictureDeep":59.4},
+  "twist-pen-pot": {"wide":83.9,"deep":83.9,"left":5,"top":4,"pictureWide":145.6,"pictureDeep":145.4}
+}

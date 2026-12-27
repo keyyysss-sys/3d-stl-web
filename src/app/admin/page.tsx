@@ -1,9 +1,12 @@
-import Link from "next/link";
+import Link from "@/ui/link";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count, money } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { connections, funnel, takings, workload, type WorkKind } from "@/server/admin/queries";
 import { requireStaff } from "@/server/auth/viewer";
+import { auspostTrouble } from "@/server/delivery/auspost";
 import { Status } from "@/ui/bits";
 import { one } from "@/ui/searched";
 import { viewOf, Views } from "./parts";
@@ -37,28 +40,26 @@ export default function Page(p: PageProps<"/admin">) {
 async function Overview({ searchParams }: PageProps<"/admin">) {
   await requireStaff();
   const show = viewOf(DAYS, one((await searchParams).show), "30"), days = Number(show);
-  const [work, money30, steps] = await Promise.all([workload(), takings(days), funnel(days)]);
+  const [work, money30] = await Promise.all([workload(), takings(days)]);
   const waiting = work.filter((w) => w.n);
   return (
     <>
       <h1 className="sr-only">To do</h1>
-      <section aria-labelledby="todo" className="on-dark mt-10 rounded-sign bg-ink p-2 text-paper">
-        <div className="rounded-[10px] px-4 pt-5 pb-3 shadow-[inset_0_0_0_2px_#fff] sm:px-7 sm:pt-7">
-          <h2 id="todo" className="border-b-2 border-paper pb-3 text-2xl">{waiting.length ? "Waiting for us" : "Nothing is waiting"}</h2>
+      <section aria-labelledby="todo" className="sheet sheet-flush mt-10 px-4 pt-5 pb-3 sm:px-7 sm:pt-7" style={matStyle("black")}>
+          <h2 id="todo" className="border-b-2 border-ink pb-3 text-2xl">{waiting.length ? "Waiting for us" : "Nothing is waiting"}</h2>
           {waiting.length ? (
             <ul>
               {waiting.map((w, i) => (
-                <li key={w.kind} className="border-b border-paper/30 last:border-0">
+                <li key={w.kind} className="border-b border-line last:border-0">
                   <Link href={WORK[w.kind].href} className="group grid grid-cols-[3.25rem_1fr] items-center gap-x-4 py-3 sm:grid-cols-[4.5rem_1fr_auto] sm:gap-x-6">
-                    <span className={cx("figures grid h-11 place-items-center rounded-control text-xl font-extrabold tracking-tight", i ? "border-2 border-paper/60" : "bg-go text-ink")}>{w.n}</span>
-                    <span><span className="text-lg leading-snug font-extrabold tracking-tight group-hover:underline sm:text-xl">{w.n === 1 ? WORK[w.kind].one : WORK[w.kind].many}</span><span className="block text-sm text-paper/75">{WORK[w.kind].why}</span></span>
-                    <span className="col-start-2 text-sm text-paper/75 sm:col-start-3 sm:text-right">{w.hours !== null && `Oldest: ${ago(w.hours)}`}</span>
+                    <span className={cx("figures grid h-11 place-items-center rounded-control text-xl font-extrabold tracking-tight", i ? "border-2 border-ink" : "bg-go text-ink")}>{w.n}</span>
+                    <span><span className="text-lg leading-snug font-extrabold tracking-tight group-hover:underline sm:text-xl">{w.n === 1 ? WORK[w.kind].one : WORK[w.kind].many}</span><span className="block text-sm text-ash">{WORK[w.kind].why}</span></span>
+                    <span className="col-start-2 text-sm text-ash sm:col-start-3 sm:text-right">{w.hours !== null && `Oldest: ${ago(w.hours)}`}</span>
                   </Link>
                 </li>
               ))}
             </ul>
           ) : <p className="py-5">Orders are moving, everyone new has been checked, and no money is held up.</p>}
-        </div>
       </section>
 
       <div className="mt-14 flex flex-wrap items-end justify-between gap-x-10 gap-y-2 border-b-2 border-ink pb-2">
@@ -66,7 +67,7 @@ async function Overview({ searchParams }: PageProps<"/admin">) {
         <Views label="How far back" base="/admin" views={DAYS} at={show} />
       </div>
       <Takings t={money30} />
-      <Funnel rows={steps} />
+      <Suspense fallback={<div className="hold mt-14 h-96" />}><Funnel days={days} /></Suspense>
       <Connections />
     </>
   );
@@ -92,12 +93,20 @@ const JOURNEYS: { id: string; title: string; steps: [string, string][] }[] = [
   { id: "offer", title: "Joining as a designer", steps: [["landing", "Read the page"], ["sell_start", "Started signing up"], ["sell_submitted", "Sent it for checking"]] },
 ];
 
+/** Reads every step of every visitor, which takes seconds once there are millions. Nobody decides anything on the last few minutes of it. */
+async function counted(days: number) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
+  return funnel(days);
+}
+
 /** Separate browsers that reached each step. Bars share a scale inside one journey only. */
-function Funnel({ rows }: { rows: Awaited<ReturnType<typeof funnel>> }) {
+async function Funnel({ days }: { days: number }) {
+  const rows = await counted(days);
   return (
     <section aria-labelledby="stop" className="mt-14">
       <h2 id="stop" className="text-xl">Where people stop</h2>
-      <p className="mt-1 max-w-prose text-sm text-ash">Each browser is counted once a step. We record the step, not who it was.</p>
+      <p className="mt-1 max-w-prose text-sm text-ash">Each browser is counted once a step. We record the step, not who it was. These numbers can be up to 15 minutes old.</p>
       <div className="mt-6 grid gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
         {JOURNEYS.map((j) => {
           const n = j.steps.map(([e]) => Number(rows.find((r) => r.journey === j.id && r.event === e)?.visitors ?? 0)), most = Math.max(...n, 1), first = n.find((x) => x) ?? 0, last = n[n.length - 1];
@@ -118,6 +127,12 @@ function Funnel({ rows }: { rows: Awaited<ReturnType<typeof funnel>> }) {
   );
 }
 
+/** Customers are not told when it is silent, because they still get the makers' own prices. So somebody has to be told here. */
+async function PostAnswers() {
+  const wrong = await auspostTrouble();
+  return wrong ? <span className="block font-bold text-stop">It did not answer just now, so only makers’ own prices are offered. {wrong}</span> : <span className="block text-ash">It answered just now.</span>;
+}
+
 function Connections() {
   return (
     <section aria-labelledby="links" className="mt-14">
@@ -126,11 +141,11 @@ function Connections() {
         {connections().map((c) => (
           <li key={c.name} className="grid gap-x-8 gap-y-1 border-b border-line py-3 md:grid-cols-[13rem_8rem_1fr]">
             <b>{c.name}</b><span><Status tone={c.on ? "on" : "off"}>{c.on ? "Set up" : "Not set up"}</Status></span>
-            <span>{c.mode}{!c.on && <span className="block text-ash">Needs {c.needs}</span>}</span>
+            <span>{c.mode}{!c.on && <span className="block text-ash">Needs {c.needs}</span>}{c.on && c.name === "Australia Post" && <Suspense fallback={<span className="block text-ash">Asking it now</span>}><PostAnswers /></Suspense>}</span>
           </li>
         ))}
       </ul>
-      <p className="mt-3 max-w-prose text-sm text-ash">This reads the settings only. It does not mean a service answered.</p>
+      <p className="mt-3 max-w-prose text-sm text-ash">“Set up” reads the settings only. Whether each one works shows here: Stripe under <Link className="link" href="/admin/money">Money</Link>, emails and Stripe’s messages under <Link className="link" href="/admin/system">System</Link>. Australia Post is asked each time you open this page.</p>
     </section>
   );
 }

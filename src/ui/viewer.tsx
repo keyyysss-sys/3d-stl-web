@@ -57,7 +57,7 @@ export function Viewer({ meshId, size, bed = null, colour = "#ffc800", slicing =
           if (d) { e.preventDefault(); scene.current?.turn(...d); }
         }}
       />
-      {state !== "ready" && <p className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-ash" role="status">{!meshId ? "Reading your file" : state === "failed" ? "This browser cannot show the 3D preview. Your price is not affected." : "Loading the preview"}</p>}
+      {state !== "ready" && <p className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-ash" role="status">{!meshId ? "Reading your file" : state === "failed" ? "The 3D preview did not load. Your price is not affected." : "Loading the preview"}</p>}
       {state === "ready" && bed && (
         <button type="button" className="btn btn-sm btn-plain absolute right-3 bottom-3" onClick={() => { scene.current?.frame(!whole); setWhole(!whole); }}>{whole ? "Closer" : "Show on the printer"}</button>
       )}

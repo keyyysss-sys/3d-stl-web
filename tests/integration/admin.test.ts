@@ -7,7 +7,7 @@ import { addKey, parseKeys } from "@/server/auth/cookies";
 import { db, schema } from "@/server/db";
 import { limit } from "@/server/limits";
 import { whySuspended } from "@/server/orders/maker-view";
-import { toggleSaved } from "@/server/saved";
+import { isSaved, setSaved } from "@/server/saved";
 import { track } from "@/server/track";
 import { bought, openShop, order } from "./shop";
 import { drain, maker, user, visitor } from "./world";
@@ -130,8 +130,8 @@ describe("small things", () => {
   });
   it("saves and unsaves, and records steps without personal data", async () => {
     const m = await maker("Coburg Prints", "coburg vic"), u = await user("Sam");
-    expect(await toggleSaved(u.id, { kind: "printer", id: m.printerId })).toBe(true);
-    expect(await toggleSaved(u.id, { kind: "printer", id: m.printerId })).toBe(false);
+    const me = { userId: u.id, visitorId: null }, it = { kind: "printer", id: m.printerId } as const;
+    for (const on of [true, false]) { await setSaved(me, it, on); expect(await isSaved(me, it)).toBe(on); }
     await track(visitor().visitorId, "landing", "none");
     expect(Object.keys((await db.select().from(schema.funnelEvents))[0]).sort()).toEqual(["createdAt", "event", "id", "journey", "quoteId", "visitorId"]);
   });

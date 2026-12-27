@@ -1,8 +1,9 @@
-import Link from "next/link";
+import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count, day, duration, km, money, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { requireUser } from "@/server/auth/viewer";
 import { db } from "@/server/db";
 import { makerForUser } from "@/server/orders/core";
@@ -10,6 +11,7 @@ import { makerJobs, setupOf, type MakerJob } from "@/server/orders/maker-view";
 import { add, titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { Nothing, Notice, Status } from "@/ui/bits";
+import { Holding, RowsHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Tile } from "@/ui/look";
 import { one } from "@/ui/searched";
@@ -17,7 +19,7 @@ import { Suspended } from "@/ui/suspended";
 import { plain } from "@/ui/words";
 
 export default function Page(p: PageProps<"/maker">) {
-  return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Jobs {...p} /></Suspense>;
+  return <Suspense fallback={<Holding><RowsHold className="mt-20" title="w-32 text-xl" picture="w-14" /></Holding>}><Jobs {...p} /></Suspense>;
 }
 
 async function Jobs({ searchParams }: PageProps<"/maker">) {
@@ -41,7 +43,7 @@ async function Jobs({ searchParams }: PageProps<"/maker">) {
       {offers.length > 0 && (
         <section className="mt-8" aria-labelledby="offers">
           <h2 id="offers" className="text-2xl">{offers.length === 1 ? "A job needs your answer" : `${offers.length} jobs need your answer`}</h2>
-          <ul className="mt-5 grid gap-4">{offers.map((jobs, i) => <Offer key={jobs[0].code} jobs={jobs} first={i === 0} />)}</ul>
+          <ul className="mt-5 grid gap-4">{offers.map((jobs, i) => <Offer key={jobs[0].code} jobs={jobs} mat={m.mat} first={i === 0} />)}</ul>
         </section>
       )}
 
@@ -58,10 +60,10 @@ async function Jobs({ searchParams }: PageProps<"/maker">) {
 const what = (j: MakerJob) => `${j.quantity} × ${plain(j.material)}${j.colour ? `, ${j.colour.toLowerCase()}` : ""}`;
 
 /** One question for everything that goes in one parcel. */
-function Offer({ jobs, first }: { jobs: MakerJob[]; first: boolean }) {
+function Offer({ jobs, mat, first }: { jobs: MakerJob[]; mat: string; first: boolean }) {
   const [j] = jobs, several = jobs.length > 1;
   return (
-    <li className="sign sign-flush grid items-center gap-x-7 gap-y-4 p-4 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:p-5 lg:grid-cols-[7.5rem_minmax(0,1fr)_auto_auto]">
+    <li className="sheet sheet-flush grid items-center gap-x-7 gap-y-4 p-4 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:p-5 lg:grid-cols-[7.5rem_minmax(0,1fr)_auto_auto]" style={matStyle(mat)}>
       <div className={cx("hidden aspect-square gap-1 overflow-hidden rounded-picture sm:grid", several && "grid-cols-2")}>{jobs.slice(0, 4).map((x) => <Tile key={x.code} look={x.look} className="aspect-auto! rounded-none!" />)}</div>
       <div className="min-w-0">
         <h3 className="text-xl break-words"><Link href={`/maker/jobs/${j.code}`} className="hover:underline">{titles(jobs)}</Link></h3>

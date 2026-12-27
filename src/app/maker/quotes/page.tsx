@@ -46,7 +46,7 @@ async function Quotes() {
       <ul className="mt-8 grid gap-10">
         {open.map((r, i) => (
           <li key={r.id} className="grid gap-x-10 gap-y-6 border-t-2 border-ink pt-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
-            {r.meshId && r.size ? <Viewer className="aspect-[4/3] self-start rounded-picture lg:aspect-square" meshId={r.meshId} size={r.size} label={`3D view of ${r.title}`} /> : <div className="grid aspect-[4/3] place-items-center rounded-picture bg-road px-8 text-center text-sm text-ash">We could not draw this file. Download it to take a look.</div>}
+            {r.meshId && r.size ? <Viewer className="aspect-[4/3] self-start rounded-picture lg:aspect-square" meshId={r.meshId} size={r.size} label={`3D view of ${r.title}`} /> : <div className="grid aspect-[4/3] place-items-center rounded-picture bg-desk px-8 text-center text-sm text-ash">We could not draw this file. Download it to take a look.</div>}
             <div>
               <h2 className="text-xl break-words">{r.title}</h2>
               <p className="mt-1 text-sm text-ash">Asked {when(r.at)}. After {count(POLICY.askHours, "hour")} we ask somebody else as well, but you can answer until {dayMonth(r.until)}. <a className="link" href={`/api/files/${r.fileId}`} download>Download {r.filename}</a></p>

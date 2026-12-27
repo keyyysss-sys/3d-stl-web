@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { count, date, dayLong, money, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { designerProject, type DesignerProjectView } from "@/server/requests/designer-view";
@@ -34,7 +35,7 @@ function milestones(v: DesignerProjectView): Step[] {
   return all.map(([was, is, on, done], i) => { const past = done && (at === -1 || i < at); return { label: past ? was : is, at: past ? on : null, state: past ? "done" : i === at ? "now" : "next" }; });
 }
 
-async function Project({ params }: PageProps<"/designer/projects/[code]">) {
+async function Project({ params, searchParams }: PageProps<"/designer/projects/[code]">) {
   const { code } = await params, { userId } = await requireUser(`/designer/projects/${code}`);
   const v = await designerProject(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
@@ -48,7 +49,7 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
       {!ended && <Steps className="mb-11" steps={milestones(v)} />}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="min-w-0">
-          <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now"><Now v={v} /></section>
+          <section className="sheet sheet-flush p-6 sm:p-8" style={matStyle(v.mat)} aria-labelledby="now"><Now v={v} /></section>
 
           {latest && (
             <section className="mt-12" aria-labelledby="files">
@@ -57,7 +58,7 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
               <div className="mt-5 grid gap-6">
                 {latest.files.map((f) => (
                   <div key={f.id}>
-                    {f.reading ? <div className="grid aspect-[16/9] content-center rounded-picture bg-road px-10"><Working>Reading {f.filename}</Working></div> : f.meshId && f.size ? <Viewer className="aspect-[4/3] rounded-picture sm:aspect-[16/9]" meshId={f.meshId} size={f.size} label={`3D view of ${f.filename}. Drag or use the arrow keys to turn it.`} /> : null}
+                    {f.reading ? <div className="grid aspect-[16/9] content-center rounded-picture bg-desk px-10"><Working>Reading {f.filename}</Working></div> : f.meshId && f.size ? <Viewer className="aspect-[4/3] rounded-picture sm:aspect-[16/9]" meshId={f.meshId} size={f.size} label={`3D view of ${f.filename}. Drag or use the arrow keys to turn it.`} /> : null}
                     <p className="mt-2 flex flex-wrap items-baseline justify-between gap-x-6 text-sm"><a className="link break-all" href={`/api/files/${f.id}`} download>{f.filename}</a>{f.size && <span className="figures text-ash">{f.size.map((n) => n.toFixed(1)).join(" × ")} mm</span>}</p>
                     {f.problem && <Notice tone="problem" className="mt-2">{f.problem} {b.customer} sees this too, so send a fixed version if you can.</Notice>}
                   </div>
@@ -77,7 +78,7 @@ async function Project({ params }: PageProps<"/designer/projects/[code]">) {
           {v.threadId && (v.filesOpen || v.talked) && (
             <section id="messages" className="mt-12 scroll-mt-6">
               <h2 className="mb-5 border-t-2 border-ink pt-5 text-xl">Messages with {b.customer}</h2>
-              <Thread threadId={v.threadId} empty={`Nothing yet. Ask ${b.customer} here if you need a size or another photo.`} />
+              <Thread here={`/designer/projects/${o.code}`} page={(await searchParams).messages} threadId={v.threadId} empty={`Nothing yet. Ask ${b.customer} here if you need a size or another photo.`} />
             </section>
           )}
         </div>

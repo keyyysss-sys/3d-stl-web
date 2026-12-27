@@ -1,36 +1,20 @@
-# The whole marketplace on one machine: database, site and worker.
+# The site and the worker on one machine. The database is the one in DATABASE_URL, at Supabase or anywhere else.
 #
 #   cp .env.example .env        then fill it in
-#   docker compose up --build
+#   docker compose up --build -d
 #
-# On a public server, put something that speaks HTTPS in front of port 3000 (Caddy, nginx or a load
-# balancer). It must add the visitor's address to X-Forwarded-For, because rate limits rely on it.
+# compose.postgres.yaml adds a database of its own, for whoever does not want one from outside.
+# On a public server, COMPOSE_PROFILES=https in .env adds HTTPS. docs/RUNBOOK.md has the whole list.
 name: fettle
 
 x-app: &app
   env_file: .env
-  environment:
-    DATABASE_URL: postgres://fettle:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/fettle
+  # Only used with STORAGE_DRIVER=local.
   volumes:
     - files:/files
   init: true
 
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: fettle
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: fettle
-    volumes:
-      - db:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fettle"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-    restart: unless-stopped
-
   # Brings the database up to date, then stops. The site and the worker wait for it.
   release:
     <<: *app
@@ -38,8 +22,6 @@ services:
     image: fettle-worker
     command: ["sh", "release.sh"]
     healthcheck: { disable: true }
-    depends_on:
-      db: { condition: service_healthy }
 
   worker:
     <<: *app
@@ -58,12 +40,25 @@ services:
       args:
         APP_URL: ${APP_URL:?Set APP_URL in .env}
     image: fettle-web
+    # Only this machine can open it. Without a proxy in front, visitors could make up their address and get around every limit.
     ports:
-      - "${WEB_PORT:-3000}:3000"
+      - "${WEB_ADDRESS:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     depends_on:
       release: { condition: service_completed_successfully }
     restart: unless-stopped
 
+  # HTTPS for a server with nothing else in front. It gets the certificate for APP_URL and renews it by itself.
+  https:
+    profiles: [https]
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${APP_URL} --to 127.0.0.1:${WEB_PORT:-3000}
+    # Straight on the machine's own network, so that it sees each visitor's real address.
+    network_mode: host
+    volumes:
+      - certificates:/data
+    depends_on: [web]
+    restart: unless-stopped
+
 volumes:
-  db:
   files:
+  certificates:

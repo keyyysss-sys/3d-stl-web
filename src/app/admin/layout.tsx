@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense, type ReactNode } from "react";
 import { workload, type WorkKind } from "@/server/admin/queries";
 import { requireStaff } from "@/server/auth/viewer";
+import { BarHold } from "@/ui/hold";
 import { WorkBar } from "@/ui/work-bar";
 
 export const metadata: Metadata = { title: { default: "Staff tools", template: "%s | Staff tools" }, robots: { index: false } };
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <><Suspense fallback={<div className="h-36 border-b-2 border-ink bg-road" />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
+  return <><Suspense fallback={<BarHold mat="black" tabs={8} />}><Bar /></Suspense><div className="wrap pb-24">{children}</div></>;
 }
 
 async function Bar() {
@@ -16,7 +17,7 @@ async function Bar() {
   const work = await workload(), n = (...kinds: WorkKind[]) => work.filter((w) => kinds.includes(w.kind)).reduce((t, w) => t + w.n, 0);
   return (
     <WorkBar
-      label="Staff tools" name="Staff tools"
+      label="Staff tools" name="Staff tools" mat="black"
       action={<p className="text-sm">{user.name}, {user.role === "admin" ? "administrator" : "support"}. <Link href="/account" className="link font-bold">Your account</Link></p>}
       tabs={[
         { href: "/admin", label: "To do" }, { href: "/admin/orders", label: "Orders", n: n("late", "stuck", "old") }, { href: "/admin/money", label: "Money", n: n("disputes", "refunds", "transfers", "takebacks", "payouts") },

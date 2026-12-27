@@ -41,7 +41,7 @@ export function GiveUp({ id, prints, handPriced }: { id: string; prints: number;
   const [open, setOpen] = useState(false);
   if (!open) return <button type="button" className="btn-quiet text-sm" onClick={() => setOpen(true)}>I can no longer make this</button>;
   return (
-    <Form action={giveUpJob} className="border-l-[6px] border-ink bg-road p-4">
+    <Form action={giveUpJob} className="border-l-[6px] border-ink bg-desk p-4">
       <Id id={id} />
       <TextArea label="What happened?" name="reason" rows={3} maxLength={500} hint={`${handPriced ? "You worked this price out yourself, so nobody else can take it on and the customer can have their money back" : `${prints > 1 ? "Everything in the parcel goes" : "The job goes"} to another maker at the same price`}. The customer is told, but does not see your reason.`} />
       <div className="mt-4 flex flex-wrap gap-4"><Submit look="stop" small busy="Handing it back">Hand it back</Submit><button type="button" className="btn-quiet text-sm" onClick={() => setOpen(false)}>Keep it</button></div>

@@ -1,11 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/ui/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { cx } from "@/lib/cx";
 
-/** Index tabs. The open one joins the page below it. */
+/** Tabs on the mat. The open one is paper, and joins the page below it. */
 export function WorkTabs({ label, items }: { label: string; items: { href: string; label: string; n?: number }[] }) {
   const path = usePathname(), box = useRef<HTMLElement>(null);
   const at = items.filter((i) => path === i.href || path.startsWith(`${i.href}/`)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
@@ -21,10 +21,10 @@ export function WorkTabs({ label, items }: { label: string; items: { href: strin
     return () => watch.disconnect();
   }, [at]);
   return (
-    <nav ref={box} aria-label={label} className="wrap relative flex overflow-x-auto bg-[linear-gradient(#000,#000)] bg-[length:100%_2px] bg-bottom bg-no-repeat bg-origin-content [scrollbar-width:none]">
+    <nav ref={box} aria-label={label} className="relative -mx-[clamp(1rem,4vw,3rem)] flex overflow-x-auto px-[clamp(1rem,4vw,3rem)] [scrollbar-width:none]">
       {items.map((i) => (
-        <Link key={i.href} href={i.href} aria-current={i.href === at ? "page" : undefined} className={cx("flex min-h-12 shrink-0 items-center gap-2 rounded-t-control border-2 border-b-0 px-4 text-sm font-bold whitespace-nowrap", i.href === at ? "border-ink bg-paper" : "border-transparent hover:underline")}>
-          {i.label}{!!i.n && <span className="figures grid h-6 min-w-6 place-items-center rounded-full bg-ink px-1.5 text-xs text-paper">{i.n}<span className="sr-only"> waiting</span></span>}
+        <Link key={i.href} href={i.href} aria-current={i.href === at ? "page" : undefined} className={cx("flex min-h-12 shrink-0 items-center gap-2 rounded-t-control px-4 text-sm font-bold whitespace-nowrap", i.href === at ? "bg-paper text-ink" : "bg-mat hover:underline")}>
+          {i.label}{!!i.n && <span className={cx("figures grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs", i.href === at ? "bg-ink text-paper" : "bg-paper text-ink")}>{i.n}<span className="sr-only"> waiting</span></span>}
         </Link>
       ))}
     </nav>

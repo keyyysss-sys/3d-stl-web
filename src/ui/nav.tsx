@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/ui/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
@@ -16,8 +16,9 @@ export const WORK = [
   { href: "/offer-design", label: "Offer design services" },
 ];
 
-export function NavLinks({ items, className }: { items: typeof LINKS; className?: string }) {
-  const path = usePathname();
+export const NavLinks = ({ items, className }: { items: typeof LINKS; className?: string }) => <PlainLinks items={items} className={className} path={usePathname()} />;
+/** Marks no page as open, for the moment before the address is known. */
+export function PlainLinks({ items, path = "", className }: { items: typeof LINKS; path?: string; className?: string }) {
   return items.map((l) => (
     <Link key={l.href} href={l.href} aria-current={path === l.href || path.startsWith(`${l.href}/`) ? "page" : undefined} className={cx("border-b-[3px] border-transparent py-1 whitespace-nowrap hover:border-ink aria-[current]:border-ink", className)}>{l.label}</Link>
   ));

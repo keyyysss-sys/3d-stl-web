@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { and, eq, inArray } from "drizzle-orm";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";

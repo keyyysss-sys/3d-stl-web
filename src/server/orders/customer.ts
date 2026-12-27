@@ -1,12 +1,13 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { money } from "../../lib/format";
-import { db, schema, type Tx } from "../db";
+import { db, schema, type Tx, type Conn } from "../db";
 import { notify, sendEmail } from "../email/outbox";
+import { env } from "../env";
 import { Refused } from "../errors";
 import { queueRefund } from "../payments/queue";
 import { finishOrder, openRefund, refundedSoFar } from "../payments/service";
 import { canPartRefund, refundOwed } from "../payments/split";
-import { hasOpenProblem, liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "./core";
+import { hasOpenProblem, liveAssignment, lockOrder, logEvent, lookAtWaiting, move, O, orderLink, site, userEmail, type Order } from "./core";
 import { resume } from "./finish";
 import { askAround, comesBack, jobOf, leaveParcel, searchAgain, titles } from "./parcel";
 import { canMove, CUSTOMER_CAN_CANCEL } from "./state";
@@ -19,6 +20,7 @@ async function releaseMaker(tx: Tx, o: Order, why: string): Promise<void> {
   const a = await liveAssignment(tx, o.id);
   if (!a) return;
   await tx.update(schema.assignments).set({ status: "withdrawn", respondedAt: new Date() }).where(eq(schema.assignments.id, a.id));
+  await lookAtWaiting(tx);
   const [m] = await tx.select().from(schema.makers).where(eq(schema.makers.id, a.makerId));
   const who = await userEmail(tx, m.userId), As = schema.assignments;
   // "Cancelled" must not sound like all of it when they are holding more from the same customer.
@@ -71,7 +73,9 @@ export async function confirmReceived(orderId: string, by: By): Promise<void> {
   });
 }
 
-export const PROBLEMS = ["It has not arrived", "It arrived broken", "It is the wrong size or shape", "The quality is not good enough", "It is the wrong material or colour", "Something else"] as const;
+export const PROBLEMS = ["It has not arrived", "It arrived broken", "It is the wrong size or shape", "The quality is not good enough", "It is the wrong material or colour", "It hurt somebody, or could have", "Something else"] as const;
+/** The law gives us two days to report an injury, so somebody has to read this at once. */
+const HURT = PROBLEMS[5];
 export const DESIGN_PROBLEMS = ["I have not heard from the designer", "The files do not match what we agreed", "The files do not open or print", "Something else"] as const;
 
 /** Stops the maker being paid until staff have looked at it. */
@@ -88,7 +92,12 @@ export async function reportProblem(orderId: string, by: By, i: { problem: strin
       await openRefund(tx, x, { amountCents: Math.max(1, x.totalCents - (await refundedSoFar(tx, x.id))), reason: `${i.problem}. ${i.detail}`.trim().slice(0, 2000), by: "customer", approved: false });
       await tx.insert(schema.orderEvents).values({ orderId: x.id, actor: "customer", actorUserId: by.userId, message: `You reported a problem: ${i.problem.toLowerCase()}. Our team will reply by email, and nobody is paid until this is settled.` });
     }
-    await sendEmail(tx, { kind: "refund-requested", to: o.email, orderId, dedupeKey: `refund-requested:${orderId}:${Date.now()}`, subject: `We are looking into ${titles(about)}`, body: ["Thanks for telling us. A person on our team will look at this and reply by email.", [["Problem", i.problem]], "Photos help. You can add them in the messages on your order page."], action: { label: "Add photos or details", url: orderLink(o) } });
+    await sendEmail(tx, { kind: "refund-requested", to: o.email, orderId, dedupeKey: `refund-requested:${orderId}:${Date.now()}`, subject: `We are looking into ${titles(about)}`, body: ["Thanks for telling us. A person on our team will look at this and reply by email.", [["Problem", i.problem]], ...(i.problem === HURT ? ["Stop using it, and keep it, because we may need to look at it. If somebody is hurt, get medical help first."] : []), "Photos help. You can add them in the messages on your order page."], action: { label: "Add photos or details", url: orderLink(o) } });
+    const inbox = env().SUPPORT_EMAIL;
+    if (inbox && i.problem === HURT) await sendEmail(tx, {
+      kind: "staff-safety", to: inbox, orderId, dedupeKey: `staff-safety:${orderId}:${Date.now()}`, subject: `A print may have hurt somebody: ${o.title}`,
+      body: ["Read this now. If somebody died, was badly hurt or fell seriously ill, the law gives us two days from this moment to tell the ACCC, even when we are not sure that the print caused it.", "What to do is in the runbook, under “When a print hurts somebody”."], action: { label: "Read the report", url: site(`/admin/orders/${o.code}`) },
+    });
   });
 }
 
@@ -114,7 +123,7 @@ export async function adoptRefund(i: { id: string; paymentIntentId: string | nul
     // One of ours failed and someone paid the same amount from the dashboard instead. That is the one it settles.
     const [failed, ...more] = await tx.select({ id: R.id }).from(R).where(and(eq(R.paymentId, p.id), eq(R.amountCents, i.amountCents), refundOwed("refunds")));
     if (failed && !more.length) {
-      await tx.update(R).set({ providerRefundId: i.id }).where(eq(R.id, failed.id));
+      await tx.update(R).set({ providerRefundId: i.id, status: "processing" }).where(eq(R.id, failed.id));
       return;
     }
     const orders = await tx.select({ id: O.id }).from(O).where(eq(O.checkoutId, p.checkoutId)).orderBy(O.id);
@@ -134,8 +143,8 @@ export async function adoptRefund(i: { id: string; paymentIntentId: string | nul
 }
 
 /** Staff answer to a reported problem. */
-export async function decideRefund(staffId: string, refundId: string, i: { approve: boolean; amountCents: number; note: string }): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function decideRefund(staffId: string, refundId: string, i: { approve: boolean; amountCents: number; note: string }, conn: Conn = db): Promise<void> {
+  await conn.transaction(async (tx) => {
     const R = schema.refunds;
     const [about] = await tx.select({ orderId: R.orderId }).from(R).where(eq(R.id, refundId));
     if (!about) throw new Refused("We could not find that request.", 404);

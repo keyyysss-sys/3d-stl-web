@@ -86,7 +86,7 @@ describe("a design that is taken down", () => {
     await drain();
     await acceptOrder(m.user.id, o.id);
     const [row] = await db.select().from(schema.makers).where(eq(schema.makers.id, m.id));
-    const pictures = async () => [(await orderView(mine, o.code)).part!.image, (await printsUnderWay(sam.id))[0].look.src, (await makerJobs(row)).toMake[0].look.src].map((x) => x?.includes(image) ?? false);
+    const pictures = async () => [(await orderView(mine, o.code)).part!.image, (await printsUnderWay({ userId: sam.id, visitorId: null }))[0].look.src, (await makerJobs(row)).toMake[0].look.src].map((x) => x?.includes(image) ?? false);
     expect(await pictures()).toEqual([true, true, true]);
     await takeDown();
     expect(await pictures()).toEqual([false, false, false]);
@@ -101,9 +101,9 @@ describe("a design that is taken down", () => {
     expect([row2.title, row2.unposted]).toEqual(["Cable clip", 1]);
     await db.update(schema.orders).set({ status: "completed" });
     expect((await findDesigns({ view: "hidden", q: null, source: null, page: 1 })).rows[0].unposted).toBe(0);
-    expect((await pastOrders(sam.id, 5)).orders.map((x) => x.canRepeat)).toEqual([false]);
+    expect((await pastOrders({ userId: sam.id, visitorId: null }, 5)).orders.map((x) => x.canRepeat)).toEqual([false]);
     await list();
-    expect((await pastOrders(sam.id, 5)).orders.map((x) => x.canRepeat)).toEqual([true]);
+    expect((await pastOrders({ userId: sam.id, visitorId: null }, 5)).orders.map((x) => x.canRepeat)).toEqual([true]);
   });
 
   it("is not priced by hand any more", async () => {
@@ -132,9 +132,9 @@ describe("a design that is taken down", () => {
     await list();
     const { q } = await wanted(id);
     await db.update(schema.quotes).set({ userId: sam.id }).where(eq(schema.quotes.id, q.id));
-    expect(await unusedPrices(sam.id)).toHaveLength(1);
+    expect(await unusedPrices({ userId: sam.id, visitorId: null })).toHaveLength(1);
     await takeDown();
-    expect(await unusedPrices(sam.id)).toEqual([]);
+    expect(await unusedPrices({ userId: sam.id, visitorId: null })).toEqual([]);
   });
 });
 

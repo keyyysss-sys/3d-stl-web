@@ -5,9 +5,9 @@
 import { cpSync, existsSync, readFileSync } from "node:fs";
 import { build } from "esbuild";
 
-const beside = ["sharp", "occt-import-js", "manifold-3d"];
+const beside = ["sharp", "occt-import-js", "manifold-3d", "@node-rs/argon2"];
 // seed-demo refuses to run unless the machine is set up as a demo.
-const scripts = ["migrate", "seed-reference", "build-profiles", "publish-originals", "grant-role", "close-account", "seed-demo"];
+const scripts = ["migrate", "seed-reference", "build-profiles", "publish-originals", "grant-role", "move-account", "close-account", "seed-demo"];
 
 await build({
   entryPoints: ["worker/index.ts", "worker/analyse-child.ts", ...scripts.map((s) => `scripts/${s}.ts`)],

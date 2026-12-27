@@ -13,7 +13,7 @@ import { askMakerAgain, cancelOrder, keepWaiting } from "@/server/orders/custome
 import { acceptOrder, declineOrder, giveUpOrder } from "@/server/orders/maker";
 import { handQuotes } from "@/server/orders/maker-view";
 import { orderView } from "@/server/orders/view";
-import { setMakerPaused } from "@/server/people/makers";
+import { setMakerPaused, whoPrints } from "@/server/people/makers";
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
 import { briefsUnderWay } from "@/server/account";
@@ -339,8 +339,22 @@ describe("a part a person has to price", () => {
     expect(await buy(v, id, 28500)).toMatchObject({ url: expect.any(String) });
   });
 
+  it("promises no more people than there are", async () => {
+    const { v, id } = await stuckPart(), says = async () => (await quoteView(v, id)).couldAsk;
+    expect([await says(), await whoPrints(true)]).toEqual([0, "empty"]);
+    const a = await maker("Coburg Prints", "coburg vic");
+    expect([await says(), await whoPrints(true)]).toEqual([1, "open"]);
+    await setMakerPaused(a.user.id, true);
+    expect([await says(), await whoPrints(true)]).toEqual([0, "resting"]);
+    await setMakerPaused(a.user.id, false);
+    for (const [name, where] of [["Preston Prints", "preston vic"], ["Geelong Prints", "geelong vic"], ["Ballarat Prints", "ballarat vic"]]) await maker(name, where);
+    expect(await says()).toBe(POLICY.asksAtOnce);
+    expect(await ask(v, id)).toBe(POLICY.asksAtOnce);
+  });
+
   it("keeps its word when there was nobody to ask", async () => {
     const { v, id } = await stuckPart();
+    expect(await quoteView(v, id)).toMatchObject({ status: "needs_manual", couldAsk: 0 });
     expect(await ask(v, id)).toBe(0);
     expect(await quoteView(v, id)).toMatchObject({ status: "manual_requested", asking: { looking: 0, asked: 0 } });
     await hourly(2);
@@ -433,7 +447,7 @@ describe("a brief sent to designers", () => {
     await declineInvite(a.user.id, code);
     expect(await told(NOBODY)).toEqual([]);
     expect(await seen(v, code)).toEqual({ who: ["Priya Designs: passed", "Leo Draws: looking"], room: 4 });
-    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 1, tried: 2, quotes: 0 }]);
+    expect(await briefsUnderWay(v)).toMatchObject([{ asked: 1, tried: 2, quotes: 0 }]);
     await declineInvite(b.user.id, code);
     for (let i = 0; i < 3; i++) await tellNobody(db);
     const [mail, ...more] = await told(NOBODY);
@@ -442,7 +456,7 @@ describe("a brief sent to designers", () => {
     expect(mail).toContain(`/r/${code}/`);
     expect(await db.select({ href: schema.notifications.href }).from(schema.notifications).where(eq(schema.notifications.userId, sam.id))).toEqual([{ href: `/requests/${code}` }]);
     expect(await seen(v, code)).toEqual({ who: ["Priya Designs: passed", "Leo Draws: passed"], room: 5 });
-    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 0, tried: 2, quotes: 0 }]);
+    expect(await briefsUnderWay(v)).toMatchObject([{ asked: 0, tried: 2, quotes: 0 }]);
     // The next one is a new round, so it is said again if they pass too.
     await inviteDesigners(v, code, [c.id]);
     expect(await seen(v, code)).toMatchObject({ room: 4 });
@@ -456,7 +470,7 @@ describe("a brief sent to designers", () => {
   });
 
   it("does not wait for ever for somebody who does not answer, and still takes their late quote", async () => {
-    const all = await some(7), five = all.slice(0, 5), { v, sam, code } = await send(five);
+    const all = await some(7), five = all.slice(0, 5), { v, code } = await send(five);
     await expect(inviteDesigners(v, code, [all[5].id])).rejects.toThrow(/up to 5/);
     await daysPass(POLICY.designerDays - 1);
     await tellNobody(db);
@@ -470,7 +484,7 @@ describe("a brief sent to designers", () => {
     expect(await seen(v, code)).toMatchObject({ who: ["Priya Designs: looking", "Leo Draws: quiet", "Mina Makes: quiet", "Omar Studio: quiet", "Tess Models: quiet"], room: 4 });
     await declineInvite(five[0].user.id, code);
     expect(await told(NOBODY)).toMatchObject([expect.stringMatching(/You asked 5 designers\. One cannot take it on and 4 have not answered yet/)]);
-    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 0, tried: 5 }]);
+    expect(await briefsUnderWay(v)).toMatchObject([{ asked: 0, tried: 5 }]);
     await inviteDesigners(v, code, [all[5].id, all[6].id]);
     // The quiet ones may still answer.
     await submitProposal(five[1].user.id, code, quote);
@@ -490,14 +504,14 @@ describe("a brief sent to designers", () => {
   });
 
   it("takes nothing from a designer who may no longer work here, and says so to the customer", async () => {
-    const [a, b] = await some(2), { v, sam, code, id, photo } = await send([a, b]), boss = await staff();
+    const [a, b] = await some(2), { v, code, id, photo } = await send([a, b]), boss = await staff();
     await submitProposal(a.user.id, code, quote);
     const [p] = await db.select().from(schema.proposals);
     const as = (d: D): Viewer => ({ userId: d.user.id, visitorId: null });
     await setSuspended(boss, "designer", a.id, true, "Work that was not theirs");
     expect(await seen(v, code)).toEqual({ who: ["Priya Designs: away", "Leo Draws: looking"], room: 4 });
     expect((await requestView(v, code)).asked[0].quote).toBeNull();
-    expect(await briefsUnderWay(sam.id)).toMatchObject([{ asked: 1, tried: 2, quotes: 0, lowest: null }]);
+    expect(await briefsUnderWay(v)).toMatchObject([{ asked: 1, tried: 2, quotes: 0, lowest: null }]);
     await expect(acceptProposal(v, code, p.id)).rejects.toThrow(/Priya Designs is no longer taking work/);
     await expect(submitProposal(a.user.id, code, quote)).rejects.toThrow(/suspended/);
     expect([await readableFile(as(a), photo.id), !!(await readableFile(as(b), photo.id))]).toEqual([null, true]);

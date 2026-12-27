@@ -2,6 +2,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import pg from "pg";
 import { env } from "../env";
+import { connectTo } from "./address";
 import * as schema from "./schema";
 
 export type Db = NodePgDatabase;
@@ -14,12 +15,12 @@ const store = globalThis as unknown as { __pool?: pg.Pool; __db?: Db };
 function pool(): pg.Pool {
   if (store.__pool) return store.__pool;
   store.__pool = new pg.Pool({
-    connectionString: env().DATABASE_URL,
+    ...connectTo(env().DATABASE_URL),
     max: 10,
     // A database that does not answer, or a stuck query, should fail the request, not hang it.
     connectionTimeoutMillis: 10_000,
-    statement_timeout: 30_000,
-    idle_in_transaction_session_timeout: 60_000,
+    // Set once connected instead of while connecting: the poolers in front of managed databases refuse to connect with them.
+    onConnect: (client) => client.query("set statement_timeout = '30s'; set idle_in_transaction_session_timeout = '60s'"),
   });
   // When the database restarts it drops connections nobody is using. The pool replaces them, but only if someone listens:
   // without this line the whole process would stop.

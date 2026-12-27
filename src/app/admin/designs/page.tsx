@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { Suspense } from "react";
 import { decideDesign, feature, resizeDesign, switchSource, syncSource } from "@/app/actions/staff";
 import { cx } from "@/lib/cx";
@@ -73,7 +73,7 @@ function Design({ d, view, price }: { d: DesignRow; view: DesignViewName; price?
   return (
     <li className="grid grid-cols-[6.5rem_1fr] gap-x-5 gap-y-3 border-b border-line py-5 text-sm sm:grid-cols-[9rem_1fr]">
       {/* eslint-disable-next-line @next/next/no-img-element -- may be a private upload that has not been approved */}
-      {src ? <img src={src} alt={`${d.title}, as it will be shown`} loading="lazy" className="aspect-square w-full rounded-picture bg-bed object-contain" /> : <span className="grid aspect-square place-items-center rounded-picture bg-road p-2 text-center text-ash">No picture yet</span>}
+      {src ? <img src={src} alt={`${d.title}, as it will be shown`} loading="lazy" className="aspect-square w-full rounded-picture bg-bed object-contain" /> : <span className="grid aspect-square place-items-center rounded-picture bg-desk p-2 text-center text-ash">No picture yet</span>}
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1"><h2 className="text-base">{d.status === "published" ? <Link href={`/designs/${d.slug}`} className="link">{d.title}</Link> : d.title}</h2>{d.rank !== null && d.status === "published" && <Status tone="on">Homepage {d.rank}</Status>}{d.reports > 0 && <Status tone="problem">Reported</Status>}</div>
         <p className="mt-0.5 max-w-prose">{d.summary}</p>
@@ -82,7 +82,7 @@ function Design({ d, view, price }: { d: DesignRow; view: DesignViewName; price?
           <Fact k="Licence">{d.licence}{!d.sold && <b className="text-stop">, which does not allow paid printing</b>}</Fact>
           <Fact k="Category">{d.category}</Fact>
           <Fact k="File">{ready ? <a className="link" href={`/api/files/${d.fileId}`}>{size(d.x!, d.y!, d.z!)}</a> : d.reading === "failed" ? <b className="text-stop">Could not be read. {d.readError}</b> : "Still being read"}{d.resized && ", resized by us"}</Fact>
-          {d.sourceUrl && <Fact k="Link"><a className="link break-all" href={d.sourceUrl} target="_blank" rel="noreferrer noopener nofollow">{new URL(d.sourceUrl).hostname}</a></Fact>}
+          {d.sourceUrl && <Fact k="Link"><a className="link break-all" href={d.sourceUrl} target="_blank" rel="noreferrer noopener nofollow">{URL.parse(d.sourceUrl)?.hostname ?? d.sourceUrl}</a></Fact>}
           {d.status === "published" && <Fact k="Price">{price ? `from ${money(price.cents)}, ${count(price.makers, "maker")}` : <b>None to show. Nobody taking orders can print it as listed, or it is still being worked out.</b>}</Fact>}
           {d.printed > 0 && <Fact k="Printed">{count(d.printed, "time")}</Fact>}
         </dl>

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
+import { io } from "next/cache";
 import { Suspense } from "react";
+import { env } from "@/server/env";
 import { PageHead } from "@/ui/bits";
 import { ModelDrop } from "@/ui/drop";
 import { one, Searched } from "@/ui/searched";
@@ -10,6 +12,12 @@ export const metadata: Metadata = { title: "Upload a 3D file", description: "Dro
 async function Said({ params }: { params: PageProps<"/upload">["searchParams"] }) {
   const q = one((await params).q);
   return q && <Searched q={q} here="upload" />;
+}
+
+/** The limit is a setting of the server, so it is not known yet when the page is built. Only these words may come late: a box that is replaced loses the file somebody already chose in it. */
+async function Limit() {
+  await io();
+  return <>, up to {env().MAX_UPLOAD_MB} MB</>;
 }
 
 const NOTES: [string, string][] = [
@@ -24,7 +32,7 @@ export default function Page({ searchParams }: PageProps<"/upload">) {
       <Suspense><Said params={searchParams} /></Suspense>
       <div className="wrap pb-20">
         <PageHead title="Upload a 3D file">You will see the price before you tell us who you are.</PageHead>
-        <div className="-mx-1 rounded-sign bg-bed p-4 sm:p-8 md:p-12"><ModelDrop /></div>
+        <ModelDrop limit={<Suspense><Limit /></Suspense>} />
         <dl className="mt-12 grid gap-x-10 gap-y-8 md:grid-cols-3">
           {NOTES.map(([t, d]) => <div key={t} className="border-t-[3px] border-ink pt-4"><dt className="text-lg font-extrabold tracking-tight">{t}</dt><dd className="mt-2 font-text text-[1.0625rem] leading-relaxed">{d}</dd></div>)}
         </dl>

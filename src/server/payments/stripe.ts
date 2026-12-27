@@ -74,6 +74,11 @@ export function stripeDriver(): PaymentDriver {
         return (await stripe().checkout.sessions.retrieve(id)).status === "complete" ? "complete" : "expired";
       }
     },
+    async paidOn(id) {
+      const s = await stripe().checkout.sessions.retrieve(id, { expand: ["payment_intent"] }), pi = s.payment_intent as Stripe.PaymentIntent | null;
+      if (s.payment_status !== "paid" || !pi) return null;
+      return { paymentIntentId: pi.id, chargeId: typeof pi.latest_charge === "string" ? pi.latest_charge : (pi.latest_charge?.id ?? null), amountCents: s.amount_total!, livemode: s.livemode };
+    },
     async refund(i) {
       const note = `${i.id}:${i.tries}`;
       const r = (await ours(stripe().refunds.list({ payment_intent: i.paymentIntentId, limit: 100 }), "refund", note))

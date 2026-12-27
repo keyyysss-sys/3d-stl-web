@@ -16,6 +16,8 @@ import { tick } from "../src/server/jobs/schedule";
 const id = `${hostname()}:${process.pid}`;
 const kinds = kindsFrom(process.env.WORKER_KINDS);
 const log = (level: string, msg: string, extra: object = {}) => console.log(JSON.stringify({ level, msg, worker: id, at: new Date().toISOString(), ...extra }));
+// A log that cannot be written, for example because the disk is full, must not stop the work.
+for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
 
 let stopping = false;
 let lastBeat = Date.now();

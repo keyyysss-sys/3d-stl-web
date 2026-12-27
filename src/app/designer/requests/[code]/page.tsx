@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { casualWage } from "@/lib/wage";
 import { count, moneyShort, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { requireUser } from "@/server/auth/viewer";
 import { env } from "@/server/env";
 import { Refused } from "@/server/errors";
@@ -23,7 +24,7 @@ export default function Page(p: PageProps<"/designer/requests/[code]">) {
   return <Suspense fallback={<div className="hold mt-10 h-[60vh]" />}><Brief {...p} /></Suspense>;
 }
 
-async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
+async function Brief({ params, searchParams }: PageProps<"/designer/requests/[code]">) {
   const { code } = await params, { userId } = await requireUser(`/designer/requests/${code}`);
   const v = await designerBrief(userId, decodeURIComponent(code)).catch((e) => { if (e instanceof Refused) return null; throw e; });
   if (!v) notFound();
@@ -44,12 +45,12 @@ async function Brief({ params }: PageProps<"/designer/requests/[code]">) {
           {v.threadId && (v.filesOpen || v.talked) && (
             <section id="messages" className="mt-14 scroll-mt-6 border-t-2 border-ink pt-5">
               <h2 className="mb-5 text-xl">Messages with {b.customer}</h2>
-              <Thread threadId={v.threadId} empty={v.state === "hired" ? "Nothing yet." : `Nothing yet. If a size or a photo is missing, ask ${b.customer} here before you quote.`} />
+              <Thread here={`/designer/requests/${b.code}`} page={(await searchParams).messages} threadId={v.threadId} empty={v.state === "hired" ? "Nothing yet." : `Nothing yet. If a size or a photo is missing, ask ${b.customer} here before you quote.`} />
             </section>
           )}
         </div>
         <aside className="order-first lg:order-none">
-          <div className="sign sign-flush p-5 sm:p-7 lg:sticky lg:top-6">
+          <div className="sheet sheet-flush p-5 sm:p-7 lg:sticky lg:top-6" style={matStyle(v.designer.mat)}>
             {v.state === "open" && <><h2 className="mb-5 text-2xl">Quote for {b.customer}</h2><QuoteForm code={b.code} customer={b.customer} feeBps={feeBps} wage={casualWage()} /><div className="mt-3"><Pass code={b.code} /></div><p className="mt-3 text-sm text-ash">If you cannot take it, please pass, so {b.customer} can ask somebody else. After {POLICY.designerDays} days we suggest that anyway, and you can still quote.</p></>}
             {v.state === "quoted" && v.quote && (
               <>

@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
 import { cx } from "@/lib/cx";
 import { count, dayLong, dayRange, duration, grams, money, when } from "@/lib/format";
+import { matStyle } from "@/lib/mats";
 import { getViewer } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
 import { titles } from "@/server/orders/parcel";
 import { STATUS_LABEL } from "@/server/orders/state";
 import { orderView, printSteps, type OrderView } from "@/server/orders/view";
-import { DemoTag, Docket, Notice, Said, Specs } from "@/ui/bits";
+import { Docket, Notice, Said, Specs } from "@/ui/bits";
+import { Block, Holding, Line, LinesHold, Paper, SheetHold, TagHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { LinkNeeded } from "@/ui/link-needed";
+import { NameTag } from "@/ui/name-tag";
 import { RefundLines } from "@/ui/refund-lines";
 import { one } from "@/ui/searched";
 import { Steps } from "@/ui/steps";
@@ -27,8 +30,27 @@ import { AgainButton, AskThemButton, CancelButton, ProblemForm, ReceivedButton, 
 export const metadata: Metadata = { title: "Your order", robots: { index: false }, referrer: "no-referrer" };
 
 export default function Page(p: PageProps<"/orders/[code]">) {
-  return <Suspense fallback={<div className="wrap py-12"><div className="hold h-[70vh]" /></div>}><Order {...p} /></Suspense>;
+  return <Suspense fallback={<Coming />}><Order {...p} /></Suspense>;
 }
+
+const Coming = () => (
+  <Holding>
+    <div className="wrap pb-20">
+      <div className="pt-8 pb-6 md:pt-12"><Line className="w-64 max-w-full text-sm" /><Line className="mt-1 w-[28rem] max-w-full text-3xl" /></div>
+      <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="min-w-0">
+          <SheetHold className="p-6 sm:p-8"><Line className="w-80 max-w-full text-2xl" /><Line n={2} className="mt-3" /></SheetHold>
+          <div className="mt-9 flex gap-3">{[0, 1, 2, 3, 4, 5].map((i) => <Block key={i} className="h-[22px] flex-1" />)}</div>
+          <div className="mt-20 border-t-2 border-ink pt-5"><Line className="mb-5 w-56 text-xl" /><Block className="h-40" /></div>
+        </div>
+        <div>
+          <div className="mat grid gap-4 p-4 pt-7 pl-7"><Paper className="rounded-[3px]! p-1.5"><Block className="aspect-[4/3]" /></Paper><TagHold className="z-10 -mt-12 ml-4 w-full max-w-[min(18rem,calc(100%-1rem))]" /></div>
+          <LinesHold n={5} className="mt-3" /><LinesHold n={3} className="mt-8" />
+        </div>
+      </div>
+    </div>
+  </Holding>
+);
 
 async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
   const { code } = await params, viewer = await getViewer();
@@ -40,7 +62,9 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
     throw e;
   }
   if (v.requestCode) redirect(`/requests/${v.requestCode}`);
-  const o = v.order, fresh = one((await searchParams).new) === "1", busy = !["completed", "cancelled", "refunded"].includes(o.status);
+  // Whoever is making it, or the person we are asking right now.
+  const who = v.maker ?? v.asked, turn = v.part?.meshId && v.part.size && !v.part.image;
+  const o = v.order, q = await searchParams, fresh = one(q.new) === "1", at = { here: `/orders/${o.code}`, page: q.messages }, busy = !["completed", "cancelled", "refunded"].includes(o.status);
   return (
     <div className="wrap pb-20">
       {/* Choosing the first maker takes a second or two, so look again soon until there is a name to show. */}
@@ -55,7 +79,7 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
       {v.testMode && <Notice className="mb-6">This order was paid with a Stripe test card. No money was taken.</Notice>}
       <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0">
-          <section className="sign sign-flush p-6 sm:p-8" aria-labelledby="now">
+          <section className="sheet sheet-flush p-6 sm:p-8" style={matStyle(who?.mat)} aria-labelledby="now">
             <Now v={v} />
             {v.parcel.length > 0 && <p className="mt-6 border-t border-line pt-4 text-sm">In the same parcel: {v.parcel.map((x, i) => <span key={x.code}>{i > 0 && ", "}<Link href={`/orders/${x.code}`} className="link font-bold">{x.title}</Link> ({STATUS_LABEL[x.status].toLowerCase()})</span>)}.{o.status === "dispatched" && " Check each one when it arrives, and confirm it on its own page."}</p>}
           </section>
@@ -63,21 +87,26 @@ async function Order({ params, searchParams }: PageProps<"/orders/[code]">) {
           {v.can.review && <Section title={`How did ${v.maker!.name} do?`}><ReviewForm code={o.code} /></Section>}
           {v.review && <Section title="Your review"><p><b className="figures">{v.review.rating} out of 5.</b> {v.review.body}</p></Section>}
           {o.placedAt && (v.threadId || !(["cancelled", "refunded"].includes(o.status) || v.stuck?.why === "theirs")) && <Section id="messages" title={v.maker ? `Messages with ${v.maker.name}` : "Messages"}>
-            {v.threadId ? <Thread threadId={v.threadId} empty="Nothing yet. Ask about fit, finish or timing here, and it stays with your order." /> : <p className="text-ash">You can message the maker as soon as one accepts the job.</p>}
+            {v.threadId ? <Thread {...at} threadId={v.threadId} empty="Nothing yet. Ask about fit, finish or timing here, and it stays with your order." /> : <p className="text-ash">You can message the maker as soon as one accepts the job.</p>}
           </Section>}
-          {v.earlier.map((t) => <details key={t.id} open={t.unread} className="mt-8"><summary className="link w-fit cursor-pointer text-sm">Earlier messages with {t.name}</summary><div className="mt-5"><Thread threadId={t.id} empty="" /></div></details>)}
+          {v.earlier.map((t) => <details key={t.id} open={t.unread || !!q.messages} className="mt-8"><summary className="link w-fit cursor-pointer text-sm">Earlier messages with {t.name}</summary><div className="mt-5"><Thread {...at} threadId={t.id} empty="" /></div></details>)}
           <Section title="What has happened">
             <ol className="border-t border-line">{v.events.map((e) => <li key={e.id} className="grid gap-x-6 border-b border-line py-3 text-sm sm:grid-cols-[9rem_1fr]"><time className="figures text-ash" dateTime={e.at.toISOString()}>{when(e.at)}</time><span>{e.message}</span></li>)}</ol>
           </Section>
         </div>
         <aside>
-          {v.part?.image ? (
-            <div className="relative aspect-[4/3] overflow-hidden rounded-picture" style={{ background: v.part.tint ?? undefined }}><Image src={v.part.image} alt="" fill loading="eager" sizes="24rem" className="object-cover" /></div>
-          ) : v.part?.meshId && v.part.size && <Viewer className="aspect-[4/3] rounded-picture" meshId={v.part.meshId} size={v.part.size} label={`3D view of ${o.title}`} />}
+          {/* The part and the person making it, on the maker's own mat. */}
+          {(v.part?.image || turn || who) && (
+            <div className="mat grid gap-4 p-4 pt-7 pl-7" style={matStyle(who?.mat)}>
+              {v.part?.image ? (
+                <div className="lying relative aspect-[4/3] overflow-hidden rounded-[3px] border-[6px] border-paper" style={{ background: v.part.tint ?? undefined }}><Image src={v.part.image} alt="" fill loading="eager" sizes="22rem" className="object-cover" /></div>
+              ) : turn && <div className="lying overflow-hidden rounded-[3px] border-[6px] border-paper bg-paper"><Viewer className="aspect-[4/3]" meshId={v.part!.meshId!} size={v.part!.size!} label={`3D view of ${o.title}`} /></div>}
+              {who && <NameTag tag={{ does: `Prints in ${who.suburb}`, ...who }} href={who.slug ? `/printers/${who.slug}` : undefined} className={cx("w-full max-w-72", v.part?.image && "z-10 -mt-12 ml-4 max-w-[min(18rem,calc(100%-1rem))]!")} />}
+            </div>
+          )}
           {v.part?.image && v.part.colour && v.part.otherColour && <p className="mt-2 text-sm text-ash">Yours will be {v.part.colour.toLowerCase()}, not the colour in the picture.</p>}
           {v.part && <Specs className="mt-3" rows={[
             ["Quantity", String(v.part.quantity)], ["Material", `${plain(v.part.material)}${v.part.colour ? `, ${v.part.colour.toLowerCase()}` : ""}`],
-            ...(v.maker ? [["Maker", <span key="m" className="inline-flex items-center gap-2">{v.maker.slug ? <Link className="link" href={`/printers/${v.maker.slug}`}>{v.maker.name}</Link> : v.maker.name}{v.maker.isDemo && <DemoTag />}</span>] as [string, ReactNode]] : []),
             ...(v.printer ? [["Printer", v.printer] as [string, ReactNode]] : []),
             ...(v.price.printSeconds ? [["Print time", duration(v.price.printSeconds)] as [string, ReactNode], ["Plastic", grams(v.price.grams)] as [string, ReactNode]] : []),
           ]} />}
@@ -131,7 +160,9 @@ function Now({ v }: { v: OrderView }) {
     case "dispatched": return say("On its way", <><p>{who} posted it{o.carrier && ` with ${o.carrier}`}.{o.arriveFrom && o.arriveTo && <> It should arrive <b>{dayRange(o.arriveFrom, o.arriveTo)}</b>.</>}</p>{o.trackingNumber && <p className="mt-2">Tracking number <b className="figures">{o.trackingNumber}</b>{o.trackingUrl && <>. <a className="link" href={o.trackingUrl} rel="noreferrer">Track the parcel</a></>}</p>}</>, v.can.confirm && <ReceivedButton code={o.code} label="It arrived and it is fine" />);
     case "delivered": return say("Check it over", <>If everything is right, say so and {who} is paid. If something is wrong, report it{v.checkBy && <> before <b>{when(v.checkBy)}</b></>} and they are not paid until it is sorted out.</>, v.can.confirm && <ReceivedButton code={o.code} label="Everything is fine" />);
     case "completed": return say("Finished", <>Thank you.{!v.held && ` The money goes to ${who} now.`}{v.can.review && " A short review helps the next person choose."}</>);
-    case "cancelled": return !o.placedAt ? say("You did not finish ordering this", "Nothing was charged, and nobody is making it. Your settings are saved.", <AgainButton code={o.code} label="Carry on ordering" look="go" />) : say("Cancelled", <>This order will not be made. {owed ? `We still owe you ${money(owed.amountCents)}, because the refund did not go through. Our team has been told and will sort it out with you.` : back ? "Your money has been refunded." : v.refunds.length ? "Your refund is on its way." : "Nothing was charged."}</>);
+    case "cancelled": return !o.placedAt && v.refunds.length
+      ? say("Your payment came too late", owed ? `The payment page had closed, so nothing was ordered. We still owe you ${money(owed.amountCents)}, because the refund did not go through. Our team has been told and will sort it out with you.` : `The payment page had closed, so nothing was ordered. ${back ? "Your money has been sent back to the card you paid with. Banks usually take 5 to 10 days to show it." : "We are sending all of your money back."}`)
+      : !o.placedAt ? say("You did not finish ordering this", "Nothing was charged, and nobody is making it. Your settings are saved.", <AgainButton code={o.code} label="Carry on ordering" look="go" />) : say("Cancelled", <>This order will not be made. {owed ? `We still owe you ${money(owed.amountCents)}, because the refund did not go through. Our team has been told and will sort it out with you.` : back ? "Your money has been refunded." : v.refunds.length ? "Your refund is on its way." : "Nothing was charged."}</>);
     case "refunded": return owed
       ? say("We still owe you a refund", `We sent ${money(owed.amountCents)} back to your card, but your bank returned it to us. Our team has been told and will sort it out with you.`)
       : say("Refunded", !back ? "Your bank returned this payment to you, so this order is closed." : back.byHand ? "Your money has been returned to you." : "Your money has been sent back to the card you paid with. Banks usually take 5 to 10 days to show it.");
