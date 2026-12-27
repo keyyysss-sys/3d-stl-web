@@ -3,6 +3,7 @@ import { Suspense, type ReactNode } from "react";
 import { BRAND } from "@/config";
 import { Footer, Header } from "@/ui/chrome";
 import { DropAnywhere } from "@/ui/drop";
+import { PageFade } from "@/ui/page-fade";
 import { drawing, main, marker, text } from "./fonts";
 import "./globals.css";
 
@@ -27,6 +28,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <main id="main" tabIndex={-1} className="outline-none">{children}</main>
         <Footer />
         <Suspense><DropAnywhere /></Suspense>
+        <Suspense><PageFade /></Suspense>
       </body>
     </html>
   );
