@@ -11,7 +11,7 @@ import { quoteView } from "@/server/quotes/view";
 import { acceptProposal, closeRequest, createRequest, declineInvite, submitProposal, writeAbout } from "@/server/requests/service";
 import { requestView } from "@/server/requests/view";
 import { forgetUnused } from "@/server/retention";
-import { isSaved, toggleSaved } from "@/server/saved";
+import { isSaved, setSaved } from "@/server/saved";
 import { binaryStl, boxTris } from "../shapes";
 import { bought, openShop, order, priced } from "./shop";
 import { designer, drain, maker, pay, place, upload, user, visitor } from "./world";
@@ -156,8 +156,8 @@ describe("what a browser remembers for somebody without an account", () => {
     await writeAbout(v, told.code, "other@example.test");
     await requestManualQuote(v, id, { note: "" });
     const design = { kind: "designer", id: d.id } as const, printer = { kind: "printer", id: m.printerId } as const;
-    for (const x of [design, printer]) await toggleSaved(v, x);
-    await toggleSaved(me, printer);
+    for (const x of [design, printer]) await setSaved(v, x, true);
+    await setSaved(me, printer, true);
 
     await claimVisitorWork(db, v.visitorId!, sam.id);
     const emails = await db.select({ code: schema.designRequests.code, email: schema.designRequests.email }).from(schema.designRequests);
@@ -174,13 +174,15 @@ describe("what a browser remembers for somebody without an account", () => {
 
   it("keeps things for later, apart from everybody else's", async () => {
     const d = await designer("Priya Designs"), v = visitor(), it = { kind: "designer", id: d.id } as const;
-    expect(await toggleSaved(v, it)).toBe(true);
+    // The second is somebody pressing again because the first answer never reached them.
+    for (let n = 0; n < 2; n++) await setSaved(v, it, true);
     expect([await isSaved(v, it), await isSaved(visitor(), it), await isSaved({ userId: null, visitorId: null }, it)]).toEqual([true, false, false]);
     expect(await waitingHere(v)).toEqual({ any: true, answers: 0 });
     expect((await savedThings(v)).designers.map((x) => x.id)).toEqual([d.id]);
-    expect(await toggleSaved(v, it)).toBe(false);
+    for (let n = 0; n < 2; n++) await setSaved(v, it, false);
+    expect(await isSaved(v, it)).toBe(false);
     expect(await waitingHere(v)).toEqual({ any: false, answers: 0 });
-    await expect(toggleSaved({ userId: null, visitorId: null }, it)).rejects.toThrow(/allow cookies/);
+    await expect(setSaved({ userId: null, visitorId: null }, it, true)).rejects.toThrow(/allow cookies/);
   });
 });
 
@@ -212,7 +214,7 @@ describe("briefs nobody was hired for", () => {
     await db.update(schema.proposals).set({ updatedAt: later(POLICY.keepUnusedDays) });
     expect((await forgetUnused(later(POLICY.keepUnusedDays + 1))).briefs).toBe(0);
     // What a guest saved outlasts it, but not for ever.
-    await toggleSaved(v, { kind: "designer", id: d.id });
+    await setSaved(v, { kind: "designer", id: d.id }, true);
     await forgetUnused(later(POLICY.keepStepsDays - 1));
     expect(await db.select().from(schema.savedItems)).toHaveLength(1);
     await forgetUnused(later(POLICY.keepStepsDays + 1));

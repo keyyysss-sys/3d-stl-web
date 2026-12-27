@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db, schema } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { Refused } from "../errors";
@@ -55,7 +55,7 @@ export async function markRead(viewer: ThreadViewer, threadId: string): Promise<
   if (c.side !== "staff") await db.update(T).set(c.side === "customer" ? { customerReadAt: new Date() } : { providerReadAt: new Date() }).where(eq(T.id, threadId));
 }
 
-export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { body: string; fileIds: string[] }): Promise<void> {
+export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { body: string; fileIds: string[]; /** Our answer to an earlier try never reached them. */ again?: boolean }): Promise<void> {
   const c = await sideOf(viewer, threadId);
   if (c.side === "staff") throw new Refused("Staff can read conversations but not write in them.", 403);
   if (c.ended) throw new Refused(c.ended, 409);
@@ -66,8 +66,16 @@ export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { b
     const f = await getFile(id);
     if (!f || f.status !== "stored" || !ownsFile(f, viewer)) throw new Refused("One of your files did not finish uploading. Please add it again.");
   }
+  const sender = c.side === "customer" ? "customer" : c.provider.kind;
   await db.transaction(async (tx) => {
-    const [m] = await tx.insert(M).values({ threadId, sender: c.side === "customer" ? "customer" : c.provider.kind, senderUserId: viewer.userId, body }).returning();
+    // One at a time, so a second try finds the first.
+    await tx.select({ id: T.id }).from(T).where(eq(T.id, threadId)).for("update");
+    if (i.again) {
+      const [last] = await tx.select().from(M).where(and(eq(M.threadId, threadId), eq(M.sender, sender), gt(M.createdAt, new Date(Date.now() - 3600_000)))).orderBy(desc(M.createdAt)).limit(1);
+      const files = last ? await tx.select().from(schema.messageFiles).where(eq(schema.messageFiles.messageId, last.id)) : [];
+      if (last?.body === body && files.length === i.fileIds.length && files.every((f) => i.fileIds.includes(f.fileId))) return;
+    }
+    const [m] = await tx.insert(M).values({ threadId, sender, senderUserId: viewer.userId, body }).returning();
     if (i.fileIds.length) await tx.insert(schema.messageFiles).values(i.fileIds.map((fileId) => ({ messageId: m.id, fileId })));
     await tx.update(T).set({ lastMessageAt: new Date(), ...(c.side === "customer" ? { customerReadAt: new Date() } : { providerReadAt: new Date() }) }).where(eq(T.id, threadId));
     // At most one email per person per conversation every half hour, so a chat does not flood an inbox.

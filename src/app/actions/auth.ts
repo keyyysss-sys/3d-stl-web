@@ -59,7 +59,7 @@ export async function signIn(_: State, form: FormData): Promise<State> {
   });
 }
 
-export async function signOut(): Promise<void> {
+export async function signOut(): Promise<never> {
   await auth().api.signOut({ headers: await headers() }).catch(() => {});
   // The next person at this computer should not inherit the bag or the private order links.
   const jar = await cookies();

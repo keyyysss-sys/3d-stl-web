@@ -9,13 +9,11 @@ export type Savable = { kind: "design" | "designer" | "printer"; id: string };
 const column = { design: S.designId, designer: S.designerId, printer: S.printerId } as const;
 const key = { design: "designId", designer: "designerId", printer: "printerId" } as const;
 
-/** Keeps something for later, in the account or, without one, for this browser. Returns true if it is saved afterwards. */
-export async function toggleSaved(v: Viewer, i: Savable): Promise<boolean> {
+/** Keeps something for later, in the account or, without one, for this browser. Asking for the same thing twice changes nothing. */
+export async function setSaved(v: Viewer, i: Savable, on: boolean): Promise<void> {
   if (!v.userId && !v.visitorId) throw new Refused("Please allow cookies so we can keep this for you.");
-  const gone = await db.delete(S).where(and(theirSaved(v), eq(column[i.kind], i.id))).returning({ id: S.id });
-  if (gone.length) return false;
-  await db.insert(S).values({ ...(v.userId ? { userId: v.userId } : { visitorId: v.visitorId }), [key[i.kind]]: i.id }).onConflictDoNothing();
-  return true;
+  if (on) await db.insert(S).values({ ...(v.userId ? { userId: v.userId } : { visitorId: v.visitorId }), [key[i.kind]]: i.id }).onConflictDoNothing();
+  else await db.delete(S).where(and(theirSaved(v), eq(column[i.kind], i.id)));
 }
 
 /** Which of these they have kept. */

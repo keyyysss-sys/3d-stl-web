@@ -6,6 +6,7 @@ import { quoteUpload } from "@/app/actions/shop";
 import { cx } from "@/lib/cx";
 import { fileSize } from "@/lib/format";
 import { useForm } from "./form";
+import { reach } from "./reach";
 import { uploadFile, UploadError, type Purpose, type Uploaded } from "./upload";
 
 export const MODEL_TYPES = ".stl,.3mf,.obj,.step,.stp";
@@ -36,7 +37,7 @@ export function useModelUpload(wanted?: { printerId: string; slug: string }) {
     try {
       const { id } = await uploadFile(file, "model", (part) => setState({ step: "sending", name: file.name, part }));
       setState({ step: "pricing", name: file.name });
-      const r = await quoteUpload(id, wanted);
+      const r = await reach(() => quoteUpload(id, wanted));
       if ("error" in r) throw new UploadError(r.error);
       router.push(r.url);
       setTimeout(() => setState({ step: "idle" }), 4000);

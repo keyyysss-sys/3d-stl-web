@@ -3,17 +3,27 @@
 import { createContext, startTransition, use, useActionState, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { cx } from "@/lib/cx";
 import type { State } from "@/server/action";
+import { reach } from "./reach";
 
 type Action = (prev: State, form: FormData) => Promise<State>;
-const Ctx = createContext<{ state: State; pending: boolean; /** Sending as soon as the files have arrived. */ held?: boolean }>({ state: {}, pending: false });
+export type Reply = State & { /** No answer came back. */ lost?: boolean; /** Nor to an earlier try, which may have arrived all the same. */ unsure?: boolean };
+const Ctx = createContext<{ state: Reply; pending: boolean; /** Sending as soon as the files have arrived. */ held?: boolean }>({ state: {}, pending: false });
 export const useForm = () => use(Ctx);
 
 /**
- * A form that posts to a server action. It keeps what people typed when something is wrong, moves focus to
- * the first problem, and still works before scripts have loaded.
+ * A form that posts to a server action. It keeps what people typed when something is wrong or the connection drops,
+ * moves focus to the first problem, and still works before scripts have loaded.
  */
-export function Form({ action, children, className, clearWhenDone, onDone, onError, quiet, ...rest }: { action: Action; children: ReactNode; clearWhenDone?: boolean; onDone?: (s: State) => void; onError?: (s: State) => void; /** Leave messages to the caller. */ quiet?: boolean } & Omit<ComponentProps<"form">, "action" | "onSubmit" | "onError">) {
-  const [state, run, pending] = useActionState(action, {} as State);
+export function Form({ action, children, className, clearWhenDone, onDone, onError, instant, quiet, ...rest }: { action: Action; children: ReactNode; clearWhenDone?: boolean; onDone?: (s: State) => void; onError?: (s: Reply) => void; /** Shows the outcome before the answer, for a small change that is easy to undo. It can be pressed again meanwhile. */ instant?: () => void; /** Leave messages to the caller. */ quiet?: boolean } & Omit<ComponentProps<"form">, "action" | "onSubmit" | "onError">) {
+  // Until the scripts have loaded the browser posts the form to the action by itself, and `posted` is what came back.
+  const [posted, post] = useActionState(action, {} as State);
+  const [state, run, sending] = useActionState(async (prev: Reply, data: FormData): Promise<Reply> => {
+    // So the server can tell a second try from a second order of the same thing.
+    if (prev.unsure) data.set("again", "1");
+    const now: Reply = await reach(() => action(prev, data));
+    return { ...now, unsure: !now.at && (now.lost || prev.unsure) };
+  }, posted);
+  const pending = sending && !instant;
   const ref = useRef<HTMLFormElement>(null);
   const [held, hold] = useState<{ by: HTMLElement | null } | null>(null);
   const done = useRef({ onDone, onError });
@@ -40,14 +50,14 @@ export function Form({ action, children, className, clearWhenDone, onDone, onErr
   return (
     <Ctx value={{ state, pending: pending || !!held, held: !!held }}>
       <form
-        ref={ref} action={run} noValidate className={className} aria-busy={pending} {...rest}
+        ref={ref} action={post} noValidate className={className} aria-busy={sending} {...rest}
         onSubmit={(e) => {
           e.preventDefault();
           if (pending) return;
           const by = (e.nativeEvent as SubmitEvent).submitter;
           if (e.currentTarget.querySelector("[data-uploading]")) return hold({ by });
           const data = new FormData(e.currentTarget, by);
-          startTransition(() => run(data));
+          startTransition(() => { instant?.(); run(data); });
         }}
       >
         {children}
@@ -57,11 +67,19 @@ export function Form({ action, children, className, clearWhenDone, onDone, onErr
   );
 }
 
-export function FormMessage({ className }: { className?: string }) {
+const PROBLEM = "border-l-[6px] border-stop bg-stop-pale px-4 py-3 text-sm outline-none";
+export function FormMessage({ className, plain }: { className?: string; /** What was done shows for itself, so only say it to people who cannot see it. */ plain?: boolean }) {
   const { state } = useForm();
-  if (state.error) return <p data-form-error tabIndex={-1} role="alert" className={cx("mt-4 border-l-[6px] border-stop bg-stop-pale px-4 py-3 text-sm outline-none", className)}>{state.error}</p>;
-  if (state.done) return <p role="status" className={cx("mt-4 border-l-[6px] border-ink bg-desk px-4 py-3 text-sm", className)}>{state.done}</p>;
+  if (state.error) return <p data-form-error tabIndex={-1} role="alert" className={cx("mt-4", PROBLEM, className)}>{state.error}</p>;
+  if (state.done) return <p role="status" className={plain ? "sr-only" : cx("mt-4 border-l-[6px] border-ink bg-desk px-4 py-3 text-sm", className)}>{state.done}</p>;
   return null;
+}
+
+/** What went wrong with something that is not a form. It takes the focus, so it is seen and read out wherever the page was. */
+export function Problem({ className, children }: { className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return <p ref={ref} tabIndex={-1} role="alert" className={cx(PROBLEM, className)}>{children}</p>;
 }
 
 export function Submit({ children, busy, look = "go", small, className, ...rest }: { children: ReactNode; busy?: string; look?: "go" | "plain" | "quiet" | "stop"; small?: boolean } & ComponentProps<"button">) {

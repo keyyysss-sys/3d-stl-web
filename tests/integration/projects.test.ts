@@ -258,6 +258,40 @@ describe("messages", () => {
   });
 });
 
+describe("pressing send again because the answer never came", () => {
+  it("sends a brief once, unless something in it was changed", async () => {
+    const d = await designer("Priya Designs"), v = visitor(), photo = await upload(v, PNG, "gear.png", "photo"), first = brief({ designerIds: [d.id], fileIds: [photo.id] });
+    const r = await createRequest(v, first);
+    expect((await createRequest(v, first, true)).code).toBe(r.code);
+    expect((await createRequest(v, { ...first, measurements: "50 mm across" }, true)).code).not.toBe(r.code);
+    await createRequest(v, { ...first, measurements: "50 mm across", fileIds: [] }, true);
+    expect(await db.select().from(schema.designRequests)).toHaveLength(3);
+    // The same words from somebody else, or on purpose, are a brief of their own.
+    await createRequest(visitor(), { ...first, fileIds: [] }, true);
+    await createRequest(v, first);
+    expect(await db.select().from(schema.designRequests)).toHaveLength(5);
+  });
+  it("opens one brief when both tries arrive together", async () => {
+    const v = visitor(), first = brief();
+    const both = await Promise.all([createRequest(v, first, true), createRequest(v, first, true)]);
+    expect(both[0].id).toBe(both[1].id);
+  });
+  it("sends a message once, also when the other side has answered since", async () => {
+    const d = await designer("Priya Designs"), v = visitor(), r = await createRequest(v, brief({ designerIds: [d.id] })), t = (await threadFor({ requestId: r.id, designerId: d.id }))!;
+    const pic = await upload(v, PNG, "side view.png", "attachment"), said = { body: "Here is another angle.", fileIds: [pic.id] }, them = { userId: d.user.id, visitorId: null };
+    await sendMessage(v, t.id, said);
+    await sendMessage(them, t.id, { body: "Thank you.", fileIds: [] });
+    await sendMessage(v, t.id, { ...said, again: true });
+    const words = async () => (await readThread(v, t.id)).messages.map((m) => m.body);
+    expect(await words()).toEqual(["Here is another angle.", "Thank you."]);
+    // Changed since, said by the other side, or said twice on purpose.
+    await sendMessage(v, t.id, { ...said, fileIds: [], again: true });
+    await sendMessage(them, t.id, { body: said.body, fileIds: [], again: true });
+    await sendMessage(them, t.id, { body: said.body, fileIds: [] });
+    expect(await words()).toHaveLength(5);
+  });
+});
+
 describe("a conversation about a job that went to somebody else", () => {
   const as = (userId: string): Viewer => ({ userId, visitorId: null });
   const say = (who: Viewer, thread: string, body = "Is anything else needed?") => sendMessage(who, thread, { body, fileIds: [] });

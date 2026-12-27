@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { date, money } from "../../lib/format";
 import { humanCode, uuidv7 } from "../../lib/ids";
@@ -29,14 +29,22 @@ export type NewRequest = {
 export const MAX_INVITES = 5;
 const CLOSED = "You closed this brief. Use “Ask again” to start a new one with the same words.";
 
-/** Saves a brief and sends it to the designers the customer picked. Nobody else can read it. */
-export async function createRequest(viewer: Viewer, i: NewRequest): Promise<DesignRequest> {
+/** Saves a brief and sends it to the designers the customer picked. Nobody else can read it. `again` means our answer to an earlier try never reached them. */
+export async function createRequest(viewer: Viewer, i: NewRequest, again = false): Promise<DesignRequest> {
   if (i.designerIds.length > MAX_INVITES) throw new Refused(`You can ask up to ${MAX_INVITES} designers at once.`);
   for (const id of i.fileIds) {
     const f = await getFile(id);
     if (!f || f.status !== "stored" || !ownsFile(f, viewer)) throw new Refused("One of your files did not finish uploading. Please add it again.");
   }
-  return saveRequest(viewer, i);
+  return saveRequest(viewer, i, again);
+}
+
+/** Their newest brief, if it is this very one: the first try did arrive. */
+async function arrived(tx: Tx, viewer: Viewer, { fileIds, designerIds: _d, ...words }: NewRequest): Promise<DesignRequest | null> {
+  const [r] = await tx.select().from(Req).where(and(eq(Req.visitorId, viewer.visitorId!), gt(Req.createdAt, new Date(Date.now() - 3600_000)))).orderBy(desc(Req.createdAt)).limit(1);
+  if (!r || Object.entries(words).some(([k, v]) => r[k as keyof typeof words] !== (v ?? null))) return null;
+  const files = await tx.select().from(schema.designRequestFiles).where(eq(schema.designRequestFiles.requestId, r.id));
+  return files.length === fileIds.length && files.every((f) => fileIds.includes(f.fileId)) ? r : null;
 }
 
 /** Starts again with the same words and files, so nobody has to write a brief twice because a project ended. */
@@ -49,10 +57,14 @@ export async function copyRequest(viewer: ReqViewer, code: string): Promise<Desi
   return saveRequest({ ...viewer, userId: viewer.userId ?? r.userId }, { kind, specialisationId, title, description, name, email, whatBroke, productModel, measurements, budgetCents, urgency, fileIds: files.map((f) => f.fileId), designerIds: [] });
 }
 
-async function saveRequest(viewer: Viewer, i: NewRequest): Promise<DesignRequest> {
+async function saveRequest(viewer: Viewer, i: NewRequest, again = false): Promise<DesignRequest> {
   if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your request.");
   const id = uuidv7();
   return db.transaction(async (tx) => {
+    // One at a time, so a second try finds the first.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`brief:${viewer.visitorId}`}))`);
+    const sent = again && (await arrived(tx, viewer, i));
+    if (sent) return sent;
     const { fileIds, designerIds, ...fields } = i;
     const [r] = await tx.insert(Req).values({ ...fields, id, code: humanCode("R"), visitorId: viewer.visitorId!, userId: viewer.userId, accessTokenHash: hashToken(orderToken(id)) }).returning();
     if (fileIds.length) await tx.insert(schema.designRequestFiles).values(fileIds.map((fileId) => ({ requestId: r.id, fileId })));

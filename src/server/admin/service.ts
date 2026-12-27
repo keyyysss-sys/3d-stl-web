@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { money } from "../../lib/format";
 import { notApproved, SENT_BACK, SETUP_PAGE, SUSPENDED, WORK_PAGE } from "../../ui/words";
 import { db, schema, type Tx } from "../db";
@@ -211,13 +211,20 @@ export async function payAgain(s: Staff, orderId: string): Promise<void> {
   });
 }
 
-/** Refund without a customer request, for example when a maker reports a problem themselves. A full refund also stops the work. */
-export async function refundOrder(s: Staff, orderId: string, amountCents: number, note: string): Promise<void> {
+/**
+ * Refund without a customer request, for example when a maker reports a problem themselves. A full refund also stops the work.
+ * `again` means our answer to an earlier try never reached them. If that one did arrive, this must not send the money twice.
+ */
+export async function refundOrder(s: Staff, orderId: string, amountCents: number, note: string, again = false): Promise<void> {
   adminOnly(s);
   if (note.trim().length < 5) throw new Refused("Say why. The customer will see this.");
   await db.transaction(async (tx) => {
     if ((await refundsOf(tx, orderId)).some((r) => r.owed)) throw new Refused("A refund on this order did not go through. Send that one again first, or record how else they got it.", 409);
-    const o = await leaveParcel(tx, await lockOrder(tx, orderId), { actor: "staff", userId: s.id });
+    const found = await lockOrder(tx, orderId);
+    const R = schema.refunds;
+    const sent = again && (await tx.select({ id: R.id }).from(R).where(and(eq(R.orderId, orderId), eq(R.decidedBy, s.id), eq(R.amountCents, amountCents), eq(R.reason, note), gt(R.createdAt, new Date(Date.now() - 3600_000)))));
+    if (sent && sent.length) return;
+    const o = await leaveParcel(tx, found, { actor: "staff", userId: s.id });
     if (o.status === "refunded") throw new Refused("The customer already has all their money back for this order.", 409);
     const all = amountCents === o.totalCents - (await refundedSoFar(tx, o.id));
     if (!all && !canPartRefund(o)) throw new Refused("This can still move to another maker, who has to be paid in full. Refund all of it, or wait until it has been posted.", 409);

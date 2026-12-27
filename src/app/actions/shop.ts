@@ -14,7 +14,7 @@ import { getPlace, setPlace } from "@/server/place";
 import { chooseManualQuote, requestManualQuote, writeAboutPrice } from "@/server/quotes/manual";
 import { createQuote, getQuote, setUnits, updateQuote, type QuotePatch } from "@/server/quotes/service";
 import { quoteView, type QuoteView } from "@/server/quotes/view";
-import { toggleSaved } from "@/server/saved";
+import { setSaved } from "@/server/saved";
 import { journeyOf, track } from "@/server/track";
 
 async function placeFrom(text: string) {
@@ -156,11 +156,11 @@ export async function pay(_: State, form: FormData): Promise<State> {
 
 export async function toggleSave(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const i = read(form, { kind: f.pick(["design", "designer", "printer"]), id: f.id() });
+    const i = read(form, { kind: f.pick(["design", "designer", "printer"]), id: f.id(), on: f.tick() });
     const v = await getViewer();
     await limit(`save:${v.userId ?? v.visitorId}`, 300, 3600);
-    const saved = await toggleSaved(v, { kind: i.kind, id: i.id });
+    await setSaved(v, { kind: i.kind, id: i.id }, i.on);
     refresh();
-    return saved ? "Saved" : "Removed";
+    return i.on ? "Saved" : "Removed";
   });
 }

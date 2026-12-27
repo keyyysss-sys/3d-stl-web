@@ -27,7 +27,7 @@ const run = {
   review: act(async (s, form) => admin.moderateReview(s, id(form), form.get("hide") === "1", read(form, { note: f.maybe(500) }).note ?? "")),
   report: act(async (s, form) => admin.closeReport(s, id(form), form.get("actioned") === "1")),
   answerRefund: act(async (s, form) => admin.answerRefund(s, id(form), { approve: form.get("decision") === "approve", amountCents: form.get("decision") === "approve" ? read(form, { amount: f.dollars("an amount", 0.01, 100_000) }).amount : 0, note: read(form, { note: f.text("a note for the customer", 1000, 5) }).note })),
-  refund: act(async (s, form) => { const i = read(form, { amount: f.dollars("an amount", 0.01, 100_000), note: f.text("a reason", 1000, 5) }); await admin.refundOrder(s, id(form), i.amount, i.note); }),
+  refund: act(async (s, form) => { const i = read(form, { amount: f.dollars("an amount", 0.01, 100_000), note: f.text("a reason", 1000, 5), again: f.tick() }); await admin.refundOrder(s, id(form), i.amount, i.note, i.again); }),
   byHand: act(async (s, form) => admin.refundedByHand(s, id(form), read(form, { note: f.text("how they got the money", 500, 5) }).note)),
   resend: act(async (s, form) => { await admin.resendRefund(s, id(form)); return "Sending it again."; }),
   payAgain: act(async (s, form) => { await admin.payAgain(s, id(form)); return "Trying now."; }),

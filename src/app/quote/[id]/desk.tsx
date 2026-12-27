@@ -12,8 +12,9 @@ import { POLICY } from "@/config";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
 import { pictureOf } from "@/ui/design-card";
-import { Form, FormMessage, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
+import { Form, FormMessage, Problem, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
 import { Into, NameStrip } from "@/ui/name-tag";
+import { reach } from "@/ui/reach";
 import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
 import { WayBack } from "@/ui/way-back";
@@ -51,6 +52,8 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   const [wish, setWish] = useState<Change>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A change went out and no answer came back, so this page may show something else than what we have. Nobody pays until it has caught up.
+  const [unsure, setUnsure] = useState(false);
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
   const docket = useRef<HTMLDivElement>(null);
@@ -60,10 +63,11 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
     setBusy(true);
     setError("");
     setWish((w) => ({ ...w, ...c }));
-    const r = await changeQuote(view.id, c).catch(() => ({ error: "We could not reach the site, so nothing has changed. Check your connection and try again." }));
+    const r = await reach(() => changeQuote(view.id, c));
     if (mine !== seq.current) return;
     setBusy(false);
     setWish({});
+    setUnsure("lost" in r);
     if ("error" in r) setError(r.error);
     else setView(r.view);
   };
@@ -71,7 +75,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
     const mine = seq.current;
     const r = await fetch(`/api/quotes/${view.id}`).catch(() => null);
     const next = r?.ok ? ((await r.json()) as QuoteView) : null;
-    if (next && mine === seq.current) setView(next);
+    if (next && mine === seq.current) { setView(next); setUnsure(false); }
     setTick((n) => n + 1);
   };
   const latest = useRef(look);
@@ -81,10 +85,10 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   const comparing = view.others.some((o) => !o.offer);
   const asked = view.status === "manual_requested" && !view.over;
   useEffect(() => {
-    if (busy || !(waiting || comparing || asked)) return;
-    const t = setTimeout(() => latest.current(), waiting ? 900 : comparing ? 2500 : 20_000);
+    if (busy || !(unsure || waiting || comparing || asked)) return;
+    const t = setTimeout(() => latest.current(), waiting ? 900 : unsure || comparing ? 2500 : 20_000);
     return () => clearTimeout(t);
-  }, [tick, busy, waiting, comparing, asked, view]);
+  }, [tick, busy, unsure, waiting, comparing, asked, view]);
 
   const picked = {
     material: wish.materialId ?? view.materialId, colour: wish.materialId ? null : (wish.colour ?? view.colour), strength: wish.strength ?? view.strength, quality: wish.quality ?? view.quality,
@@ -119,7 +123,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
           {!view.over && view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand && !view.asking ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
-        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, error, ready, waiting, who, mode, emails, place, link, change, look }} /></div></div>
+        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }} /></div></div>
         <div className="min-w-0 lg:col-start-1">
           {!view.over && view.part && (
             <div className="mt-2 grid gap-10">
@@ -234,9 +238,9 @@ function Workings({ view }: { view: QuoteView }) {
 
 /* ---- the price, the delivery and the payment ------------------------------------------------ */
 
-type PanelProps = { view: QuoteView; wish: Change; busy: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; link: string | null; change: (c: Change) => void; look: () => void };
+type PanelProps = { view: QuoteView; wish: Change; busy: boolean; unsure: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; link: string | null; change: (c: Change) => void; look: () => void };
 
-function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, place, link, change, look }: PanelProps) {
+function Panel({ view, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }: PanelProps) {
   const p = view.price, t = view.timing, speck = speckOf(view.part);
   const [sure, setSure] = useState(false);
   const lines: PriceLine[] = p ? [
@@ -276,10 +280,10 @@ function Panel({ view, wish, busy, error, ready, waiting, who, mode, emails, pla
               <p className="mt-2 text-sm">We read this file as {speck} mm long. If it was drawn in another unit, pick the right one under the picture and the price follows.</p>
               <button type="button" className="btn btn-plain mt-4 w-full" onClick={() => setSure(true)}>It really is {speck} mm long</button>
             </div>
-          ) : <Pay {...{ view, busy, who, mode, emails, look }} />)}
+          ) : <Pay {...{ view, busy: busy || unsure, who, mode, emails, look }} />)}
         </>
       )}
-      {error && <Notice tone="problem" className="mt-4">{error}</Notice>}
+      {error && <Problem className="mt-4">{error}</Problem>}
     </div>
   );
 }
@@ -356,7 +360,7 @@ function Bagged({ view, changing, look }: { view: QuoteView; changing: boolean; 
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   if (view.inBag) return <p className="text-sm">In your bag. <Link href="/bag" className="link font-bold">Open your bag</Link></p>;
-  return <><button type="button" className="btn-quiet text-sm" disabled={busy || changing} onClick={async () => { setBusy(true); const r = await toggleBag(view.id, true); setSaid(r.error ?? ""); setBusy(false); look(); }}>{busy ? "Adding" : "Add to bag and keep looking"}</button>{said && <p role="alert" className="text-sm text-stop">{said}</p>}</>;
+  return <><button type="button" className="btn-quiet text-sm" disabled={busy || changing} onClick={async () => { setBusy(true); setSaid(""); const r = await reach(() => toggleBag(view.id, true)); setSaid(r.error ?? ""); setBusy(false); look(); }}>{busy ? "Adding" : "Add to bag and keep looking"}</button>{said && <Problem className="mt-1 w-full">{said}</Problem>}</>;
 }
 
 /** Whose hands it will be in, before anything about money. */

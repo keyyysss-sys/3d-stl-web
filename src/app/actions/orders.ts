@@ -52,10 +52,10 @@ export async function review(s: State, form: FormData) { return rate(s, form); }
 
 export async function send(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const i = read(form, { threadId: f.id(), body: f.maybe(5000), fileIds: f.ids() });
+    const i = read(form, { threadId: f.id(), body: f.maybe(5000), fileIds: f.ids(), again: f.tick() });
     const v = await getViewer();
     await limit(`message:${v.userId ?? v.visitorId}`, 60, 3600);
-    await sendMessage(v, i.threadId, { body: i.body ?? "", fileIds: i.fileIds });
+    await sendMessage(v, i.threadId, { body: i.body ?? "", fileIds: i.fileIds, again: i.again });
     refresh();
   });
 }
