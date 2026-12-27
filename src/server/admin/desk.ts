@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { codeOf } from "../../lib/typed";
 import { db, schema } from "../db";
 import { HOLDS_A_KEY } from "../email/outbox";
 import { env } from "../env";
@@ -69,9 +70,10 @@ export async function findOrders(i: { view: OrderViewName; q: string | null; pag
   return paged(rows);
 }
 
-/** One order with everything staff need to settle an argument about it. */
-export async function staffOrder(code: string) {
-  const [o] = await db.select().from(O).where(eq(O.code, code.toUpperCase()));
+const AT_ONCE = 200;
+/** One order with everything staff need to settle an argument about it. Its newest messages, or older ones when `asked` for page 2 and on. */
+export async function staffOrder(code: string, asked = 1) {
+  const [o] = await db.select().from(O).where(eq(O.code, codeOf(code)));
   if (!o) return null;
   const [events, offers, refunds, payment, [transfer], reports, emails, [part], [maker], [designer], [request], threads, [account], siblings, job] = await Promise.all([
     db.select({ id: schema.orderEvents.id, at: schema.orderEvents.createdAt, actor: schema.orderEvents.actor, who: U.name, message: schema.orderEvents.message, to: schema.orderEvents.toStatus, shown: schema.orderEvents.customerVisible }).from(schema.orderEvents).leftJoin(U, eq(U.id, schema.orderEvents.actorUserId)).where(eq(schema.orderEvents.orderId, o.id)).orderBy(desc(schema.orderEvents.createdAt), desc(schema.orderEvents.id)),
@@ -97,13 +99,14 @@ export async function staffOrder(code: string) {
     jobOf(db, o),
   ]);
   const paid = payment.find((p) => ["succeeded", "partially_refunded", "refunded"].includes(p.status)) ?? payment[0] ?? null;
+  const said = inArray(schema.messages.threadId, threads.map((t) => t.id)), written = threads.length ? await db.$count(schema.messages, said) : 0, talkPage = Math.max(1, Math.min(asked, Math.ceil(written / AT_ONCE)));
   const [stuck, messages, disputes] = await Promise.all([
     whyStuck(db, o),
-    threads.length ? db.select({ id: schema.messages.id, at: schema.messages.createdAt, sender: schema.messages.sender, body: schema.messages.body, files: sql<{ id: string; name: string }[]>`coalesce((select json_agg(json_build_object('id', f.id, 'name', f.filename)) from message_files mf join files f on f.id = mf.file_id where mf.message_id = ${schema.messages.id}), '[]'::json)` }).from(schema.messages).where(inArray(schema.messages.threadId, threads.map((t) => t.id))).orderBy(asc(schema.messages.createdAt)).limit(200) : [],
+    db.select({ id: schema.messages.id, at: schema.messages.createdAt, sender: schema.messages.sender, body: schema.messages.body, files: sql<{ id: string; name: string }[]>`coalesce((select json_agg(json_build_object('id', f.id, 'name', f.filename)) from message_files mf join files f on f.id = mf.file_id where mf.message_id = ${schema.messages.id}), '[]'::json)` }).from(schema.messages).where(said).orderBy(desc(schema.messages.createdAt), desc(schema.messages.id)).limit(AT_ONCE).offset((talkPage - 1) * AT_ONCE),
     paid ? db.select().from(Di).where(eq(Di.paymentId, paid.id)).orderBy(desc(Di.createdAt)) : [],
   ]);
   const refunded = refunds.filter((r) => r.status === "succeeded").reduce((n, r) => n + r.amountCents, 0);
-  return { order: o, stuck, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages, disputes, account: account ?? null, siblings, parcel: siblings.filter((x) => o.parcelId && x.parcelId === o.parcelId), prints: job.length, share: split(o, refunded), refundedCents: refunded, leftCents: comesBack(o, job) - refunded, partOk: canPartRefund(o) };
+  return { order: o, stuck, events, offers, refunds, payment: paid, transfer: transfer ?? null, reports, emails, part: part ?? null, who: maker ?? designer ?? null, request: request ?? null, messages: messages.reverse(), /** Which of all the messages these are. */ talk: { page: talkPage, first: written - (talkPage - 1) * AT_ONCE - messages.length + 1, total: written }, disputes, account: account ?? null, siblings, parcel: siblings.filter((x) => o.parcelId && x.parcelId === o.parcelId), prints: job.length, share: split(o, refunded), refundedCents: refunded, leftCents: comesBack(o, job) - refunded, partOk: canPartRefund(o) };
 }
 export type StaffOrder = NonNullable<Awaited<ReturnType<typeof staffOrder>>>;
 

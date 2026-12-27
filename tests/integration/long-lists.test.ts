@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { HOBBY_IDS } from "@/lib/hobbies";
 import { printsUnderWay } from "@/server/account";
+import { staffOrder } from "@/server/admin/desk";
 import { db, schema } from "@/server/db";
 import type { Viewer } from "@/server/files/service";
 import { searchPlaces } from "@/server/geo";
@@ -54,6 +55,12 @@ describe("a long conversation", () => {
     expect([oldest.page, oldest.first, sorted(oldest.numbers)]).toEqual([3, 1, upTo(1, 100)]);
     // Asking for more than there is gives the last page, never an empty one.
     expect((await said(v, 9_999)).numbers).toEqual(oldest.numbers);
+
+    // Staff settle arguments with these, so they get the newest ones too, and all the others.
+    const staff = async (page?: number) => (await staffOrder(o.code, page))!, latest = await staff(), first = await staff(6);
+    expect([latest.talk, latest.messages.length, latest.messages.at(-1)!.body]).toEqual([{ page: 1, first: 901, total: 1100 }, 200, "Message 1100"]);
+    expect([first.talk, first.messages.length]).toEqual([{ page: 6, first: 1, total: 1100 }, 100]);
+    expect(first.messages.some((x) => x.body === "Message 1")).toBe(true);
 
     await sendMessage(v, id, { body: "Message 1101", fileIds: [] });
     expect(await said(v)).toMatchObject({ first: 602, total: 1101, messages: { length: 500, 499: { body: "Message 1101", mine: true } } });

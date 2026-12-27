@@ -10,9 +10,10 @@ import { requireStaff } from "@/server/auth/viewer";
 import { titles } from "@/server/orders/parcel";
 import { Docket, Notice, Prose, Said, Specs, Status, type Tone } from "@/ui/bits";
 import { KeepFresh } from "@/ui/keep-fresh";
+import { one } from "@/ui/searched";
 import { DETAIL, plain, STRENGTH } from "@/ui/words";
 import { Act } from "../../act";
-import { Actions, because, OrderStatusTag, OwedRefund, RefundActions, Table } from "../../parts";
+import { Actions, because, OrderStatusTag, OwedRefund, pageOf, RefundActions, Table } from "../../parts";
 
 export const metadata: Metadata = { title: "Order" };
 export default function Page(p: PageProps<"/admin/orders/[code]">) {
@@ -25,8 +26,8 @@ const PAID: Record<NonNullable<StaffOrder["payment"]>["status"], string> = { pen
 const SENT: Record<Exclude<NonNullable<StaffOrder["transfer"]>["status"], "reversed">, string> = { pending: "On its way", blocked: "Held", paid: "Sent", failed: "Failed" };
 const BACK: Record<StaffOrder["refunds"][number]["status"], string> = { requested: "asked for", approved: "on its way", processing: "on its way", succeeded: "returned", failed: "did not go through", declined: "turned down" };
 
-async function Order({ params }: PageProps<"/admin/orders/[code]">) {
-  const { user } = await requireStaff(), v = await staffOrder((await params).code);
+async function Order({ params, searchParams }: PageProps<"/admin/orders/[code]">) {
+  const { user } = await requireStaff(), v = await staffOrder((await params).code, pageOf(one((await searchParams).messages)));
   if (!v) notFound();
   const { order: o, part, who, payment, transfer } = v, boss = user.role === "admin", print = o.kind === "print", worker = print ? "maker" : "designer", stopped = ["cancelled", "refunded"].includes(o.status);
   const asked = v.refunds.find((r) => r.status === "requested"), held = v.reports.filter((r) => r.status === "open"), dispute = v.disputes.find((d) => !["won", "warning_closed", "prevented"].includes(d.status) && !d.decision), openRefund = v.refunds.some((r) => ["requested", "approved", "processing"].includes(r.status)), owed = v.refunds.filter((r) => r.owed);
@@ -112,7 +113,14 @@ async function Order({ params }: PageProps<"/admin/orders/[code]">) {
           )}
 
           <section aria-labelledby="talk">
-            <h2 id="talk" className="mb-3 text-xl">Messages</h2>
+            <h2 id="talk" className="mb-3 scroll-mt-6 text-xl">Messages</h2>
+            {v.messages.length < v.talk.total && (
+              <p className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                Messages {v.talk.first} to {v.talk.first + v.messages.length - 1} of {v.talk.total}.
+                {v.talk.first > 1 && <Link href={`/admin/orders/${o.code}?messages=${v.talk.page + 1}#talk`} className="link">Show earlier messages</Link>}
+                {v.talk.page > 1 && <Link href={`/admin/orders/${o.code}?messages=${v.talk.page - 1}#talk`} className="link">Show newer messages</Link>}
+              </p>
+            )}
             {v.messages.length ? (
               <ol className="border-t-2 border-ink text-sm">{v.messages.map((m) => <li key={m.id} className="grid gap-x-6 gap-y-0.5 border-b border-line py-3 sm:grid-cols-[9.5rem_1fr]"><span className="figures text-ash">{when(m.at)}<span className="block">{m.sender === "customer" ? o.customerName : (who?.name ?? WHO[m.sender])}</span></span><div><p className="whitespace-pre-line">{m.body}</p>{m.files.map((f) => <a key={f.id} href={`/api/files/${f.id}`} className="link mr-4 inline-block">{f.name}</a>)}</div></li>)}</ol>
             ) : <p className="text-ash">Nobody has written anything.</p>}
