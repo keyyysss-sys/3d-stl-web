@@ -90,6 +90,26 @@ export async function sendMessage(viewer: ThreadViewer, threadId: string, i: { b
   });
 }
 
+/**
+ * Which conversations are somebody's: about their order or their brief, or with them as the maker or the designer. Each of the four has an index.
+ * Asked in one go with `or`, the database reads every conversation there is, and the count below is on every page of an account.
+ * They come as a list, so that it looks up just those. From `in (…)` it expects thousands and reads the whole table after all.
+ */
+const theirs = (userId: string) => sql`any(array(select x.id from threads x where x.order_id in (select id from orders where user_id = ${userId})
+  union select x.id from threads x where x.request_id in (select id from design_requests where user_id = ${userId})
+  union select x.id from threads x where x.maker_id in (select id from makers where user_id = ${userId})
+  union select x.id from threads x where x.designer_id in (select id from designers where user_id = ${userId})))`;
+
+/** How many conversations have something new for them, on either side. */
+export async function unreadMessages(userId: string): Promise<number> {
+  const { rows } = await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from threads t left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id left join makers m on m.id = t.maker_id left join designers d on d.id = t.designer_id
+    where t.id = ${theirs(userId)} and t.last_message_at is not null and case when coalesce(m.user_id, d.user_id) = ${userId}
+      then t.last_message_at > coalesce(t.provider_read_at, 'epoch') and not (t.maker_id is not null and ${movedOn("t")})
+      else t.last_message_at > coalesce(t.customer_read_at, 'epoch') end`);
+  return rows[0].n;
+}
+
 /** Conversations for a signed-in person, on either side, newest first. A maker who lost the job cannot open its page, so theirs goes from the list. */
 /** How many conversations the list shows, newest first. */
 export const LISTED = 100;
@@ -102,7 +122,7 @@ export async function inbox(userId: string) {
       t.last_message_at is not null and t.last_message_at > coalesce(case when coalesce(m.user_id, d.user_id) = ${userId} then t.provider_read_at else t.customer_read_at end, 'epoch') as unread
     from threads t left join orders o on o.id = t.order_id left join design_requests r on r.id = t.request_id left join makers m on m.id = t.maker_id left join designers d on d.id = t.designer_id
     left join lateral (select body from messages where thread_id = t.id order by created_at desc limit 1) lm on true
-    where (o.user_id = ${userId} or r.user_id = ${userId} or (m.user_id = ${userId} and not ${movedOn("t")}) or d.user_id = ${userId}) and t.last_message_at is not null
+    where t.id = ${theirs(userId)} and (o.user_id = ${userId} or r.user_id = ${userId} or (m.user_id = ${userId} and not ${movedOn("t")}) or d.user_id = ${userId}) and t.last_message_at is not null
     order by last_at desc limit ${LISTED}`);
   return rows;
 }

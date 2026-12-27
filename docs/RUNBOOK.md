@@ -93,12 +93,22 @@ To go back, start the images from before. That works as long as the new version'
 
 ## Growing
 
-- **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`). Each server remembers lists of designs and makers for a few minutes, so a change can show on one before another.
-- **More slicing:** add workers, each on a machine of its own with `compose.worker.yaml`. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time.
-- **Database connections:** each site server and each worker uses up to ten.
-- **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
+What gives way first is the slicer, not the pages. Measured on one machine with four cores, with the database, the site and the visitors all on it:
 
-None of this has been load-tested.
+| | What it takes | Before it is too much |
+| --- | --- | --- |
+| Looking around | 13 to 24 ms of server time a page | 1,000 people clicking at the same moment all had their pages. Half of the answers took under 0.02 seconds, the slowest twentieth 0.6 |
+| Doing something, such as saving a design or opening a price | About 30 ms a page | Not measured with 1,000 people. It needs the database every time |
+| A price for an uploaded part | About 9 seconds of slicing, three at a time | **About 20 slicer runs a minute.** One price needs one run, and the other makers' prices beside it up to five more. First prices go first |
+
+So a busy hour is about workers. In this order:
+
+- **More slicing:** add workers, each on a machine of its own with `compose.worker.yaml`. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time. Each four cores add about 20 runs a minute. When the queue is long people still get their price, only later, and the page keeps looking by itself.
+- **More copies of the site on one machine:** nothing to do. The site starts one copy per core, up to four, and shares visitors out between them. `WEB_COPIES` sets another number. Count half a gigabyte for each, and up to 0.9 on a busy day.
+- **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`), then put a load balancer in front and set `TRUSTED_PROXIES`. Copies on one machine tell each other about every change. Different machines do not, so there a design that was taken down can stay on a list for a few minutes and its page for up to one. Its files and its price close at once everywhere.
+- **Database connections:** each copy of the site and each worker uses up to ten, and Postgres allows 100 unless you change it. Eight copies and one worker fit. For more, raise `max_connections` or put a pooler in front.
+- **A shared cache such as Redis:** only worth it once there are several site machines. On one machine the site already keeps what everybody sees in memory, which is quicker than asking Redis for it.
+- **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
 
 ## Backups
 
@@ -245,6 +255,6 @@ npm run test:integration
 npm run e2e
 ```
 
-The first needs nothing. The second needs Postgres on this machine and OrcaSlicer in `/opt/orcaslicer`: it prices real files with the real slicer, against a stand-in for Stripe. The third builds the site and walks every journey in a browser, on desktop and phone sizes. Its first run prepares a database with sample orders, which takes several minutes. Later runs reuse it.
+The first needs nothing. The second needs Postgres on this machine and OrcaSlicer in `/opt/orcaslicer`: it prices real files with the real slicer, against a stand-in for Stripe. Each different part goes through the slicer once in a run, and tests that need the same part again get that same answer. The third builds the site and walks every journey in a browser on a desktop, and what a small screen can break on a phone as well. Its first run prepares a database with sample orders, which takes several minutes. Later runs reuse it.
 
 Both make databases named `fettle_test*` and `fettle_e2e*`, and never delete them. `dropdb NAME` removes one.

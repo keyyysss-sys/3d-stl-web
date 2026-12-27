@@ -1,4 +1,5 @@
 import Link from "@/ui/link";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { cx } from "@/lib/cx";
 import { count, money } from "@/lib/format";
@@ -38,7 +39,7 @@ export default function Page(p: PageProps<"/admin">) {
 async function Overview({ searchParams }: PageProps<"/admin">) {
   await requireStaff();
   const show = viewOf(DAYS, one((await searchParams).show), "30"), days = Number(show);
-  const [work, money30, steps] = await Promise.all([workload(), takings(days), funnel(days)]);
+  const [work, money30] = await Promise.all([workload(), takings(days)]);
   const waiting = work.filter((w) => w.n);
   return (
     <>
@@ -65,7 +66,7 @@ async function Overview({ searchParams }: PageProps<"/admin">) {
         <Views label="How far back" base="/admin" views={DAYS} at={show} />
       </div>
       <Takings t={money30} />
-      <Funnel rows={steps} />
+      <Suspense fallback={<div className="hold mt-14 h-96" />}><Funnel days={days} /></Suspense>
       <Connections />
     </>
   );
@@ -91,12 +92,20 @@ const JOURNEYS: { id: string; title: string; steps: [string, string][] }[] = [
   { id: "offer", title: "Joining as a designer", steps: [["landing", "Read the page"], ["sell_start", "Started signing up"], ["sell_submitted", "Sent it for checking"]] },
 ];
 
+/** Reads every step of every visitor, which takes seconds once there are millions. Nobody decides anything on the last few minutes of it. */
+async function counted(days: number) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 900, expire: 3600 });
+  return funnel(days);
+}
+
 /** Separate browsers that reached each step. Bars share a scale inside one journey only. */
-function Funnel({ rows }: { rows: Awaited<ReturnType<typeof funnel>> }) {
+async function Funnel({ days }: { days: number }) {
+  const rows = await counted(days);
   return (
     <section aria-labelledby="stop" className="mt-14">
       <h2 id="stop" className="text-xl">Where people stop</h2>
-      <p className="mt-1 max-w-prose text-sm text-ash">Each browser is counted once a step. We record the step, not who it was.</p>
+      <p className="mt-1 max-w-prose text-sm text-ash">Each browser is counted once a step. We record the step, not who it was. These numbers can be up to 15 minutes old.</p>
       <div className="mt-6 grid gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
         {JOURNEYS.map((j) => {
           const n = j.steps.map(([e]) => Number(rows.find((r) => r.journey === j.id && r.event === e)?.visitors ?? 0)), most = Math.max(...n, 1), first = n.find((x) => x) ?? 0, last = n[n.length - 1];

@@ -154,7 +154,10 @@ Each of these has tests.
 - **Pages are built ahead of time and filled in as people ask.** `src/server/public.ts` holds the cached reads. Anything about a person is read inside `<Suspense>`. Building needs no database, and `await io()` marks where a page has to wait for a real request.
 - **The notice above the header has its words in two places.** The first part of a page is made when the site is built, before anybody knows its settings. So `/frame.css` holds exactly the room the notice will take, and nothing jumps when it comes. `src/server/notices.ts` gives both the same words.
 - **The footer hides while a placeholder is on screen** (`globals.css`). It would stand in the first screen and be pushed out again. Placeholders come from `src/ui/hold.tsx` and have the shape of what is coming.
-- **Each site process has its own cache.** After staff publish a design, the process that handled it shows it at once and any others within a minute or two.
+- **There are two memories in front of the database, and no Redis.** `src/server/public.ts` keeps lists of designs, makers and designers, which are the same for everybody. In front of Next, `scripts/ready.mjs` keeps whole answers: scripts, fonts and pictures for an hour, and public pages for 20 seconds, only for people who have done nothing but look around. `fettle_new` is the cookie that says so, and anything but reading a page removes it. `scripts/serve.mjs` runs one copy of the site per core and passes every change on to the others, so a design that is taken down is gone from all of them at once. Copies on other machines hear nothing. There a list can be a few minutes old and a page 60 seconds.
+- **Links load the next page only when somebody points at them** (`src/ui/link.tsx`). Next would load every link in view, which was 40 requests for four pages.
+- **What a maker does all day does not empty those memories.** Only what the public can see does. See `show` in `src/app/actions/making.ts`.
+- **First prices go before prices to compare with.** Both are slicer runs. The second kind is marked `soon` in `src/server/jobs/queue.ts`, which puts it behind everything somebody waits for and ahead of the catalogue.
 - **"Your things" belongs to a browser until there is an account.** `src/server/whose.ts` decides whose rows a page may show: the account's for somebody signed in, or else what this browser made that no account owns. Signing in moves it all across.
 - **The slicer is told the bed is a textured PEI sheet.** Its default is a cold plate that refuses PETG, ABS and nylon.
 - **The Anycubic Kobra 3 profile is changed in one place**, because the shipped one makes the command line refuse every part. The reason is in `slicing/manifest.ts`, and the change is part of the hash.
@@ -166,7 +169,7 @@ Each of these has tests.
 
 | Choice | Why | What it costs |
 | --- | --- | --- |
-| Postgres as the queue | Jobs are saved with the change that needs them, and there is one thing fewer to run | Not load-tested. If the jobs table itself ever becomes the slow part, a real queue |
+| Postgres as the queue | Jobs are saved with the change that needs them, and there is one thing fewer to run | If the jobs table itself ever becomes the slow part, a real queue |
 | Separate charges and transfers | One payment, many makers, and makers can change | We carry refunds and disputes, and our own payouts must be manual. See [INTEGRATIONS.md](INTEGRATIONS.md#stripe) |
 | Makers pay for their own postage from what the customer paid | No carrier account needed to start | Makers must set sensible prices |
 | Slicing on real profiles | Prices can be defended | Seconds instead of instant, and a worker with the slicer on it |
@@ -180,7 +183,7 @@ Each of these has tests.
 | --- | --- | --- |
 | `npm test` | Matching, money, dates, measuring files, wording | Nothing |
 | `npm run test:integration` | Orders, reassignment, refunds, disputes, webhooks, access rules, projects, the real slicer. Stripe, Resend, Australia Post and the file storage are local stand-ins that check what we send | Postgres and OrcaSlicer |
-| `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop and a phone. Plus accessibility on every page | Both, and Chromium |
+| `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop. Those tagged `@phone` run on a phone too: the ones a small screen can break. Plus accessibility on every page | Both, and Chromium |
 | `npm run originals:check` | That each of our own designs is watertight and fits the smallest printer we support | Nothing |
 
 **With the files in a bucket.** A site that runs in several places, or on a host like Netlify, keeps its files in a bucket. The walks can do that too, with a real S3 server on this machine. Run them this way after changing anything in `src/server/storage` or the upload: it found an upload that every real bucket would have refused and our stand-in took.

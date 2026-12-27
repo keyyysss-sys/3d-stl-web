@@ -6,12 +6,12 @@ import { db, schema } from "./db";
 import { onOffer } from "./files/listed";
 import type { Viewer } from "./files/service";
 import { LOOK, withLook } from "./look";
-import { movedOn } from "./messages/service";
+import { unreadMessages } from "./messages/service";
 import { detailsOf } from "./people/designers";
 import { inPlaySql } from "./requests/asked";
 import { theirBriefs, theirOrders, theirPrices, theirSaved } from "./whose";
 
-const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyses: A, designRequests: R, projects: P, requestInvites: Inv, notifications: N, threads: T } = schema;
+const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyses: A, designRequests: R, projects: P, requestInvites: Inv, notifications: N } = schema;
 
 const cover = sql<string | null>`(select f.id from design_request_files rf join files f on f.id = rf.file_id where rf.request_id = ${R.id} and f.content_type like 'image/%' and f.content_type <> 'image/heic' order by f.created_at limit 1)`;
 
@@ -125,11 +125,10 @@ export async function markSeen(userId: string | null, path?: string): Promise<vo
 
 /** The other sides of the site this person also works from. */
 export async function hats(userId: string): Promise<{ maker: boolean; designer: boolean; listings: number; unreadMessages: number }> {
-  const [[m], [d], [l], [t]] = await Promise.all([
+  const [[m], [d], [l], unread] = await Promise.all([
     db.select({ id: M.id }).from(M).where(eq(M.userId, userId)), db.select({ id: De.id }).from(De).where(eq(De.userId, userId)),
     db.select({ n: sql<number>`count(*)::int` }).from(D).where(eq(D.creatorId, userId)),
-    db.select({ n: sql<number>`count(*)::int` }).from(T).leftJoin(O, eq(O.id, T.orderId)).leftJoin(R, eq(R.id, T.requestId)).leftJoin(M, eq(M.id, T.makerId)).leftJoin(De, eq(De.id, T.designerId))
-      .where(sql`${T.lastMessageAt} is not null and ((coalesce(${M.userId}, ${De.userId}) = ${userId} and not (${T.makerId} is not null and ${movedOn("threads")}) and ${T.lastMessageAt} > coalesce(${T.providerReadAt}, 'epoch')) or (coalesce(${O.userId}, ${R.userId}) = ${userId} and coalesce(${M.userId}, ${De.userId}) <> ${userId} and ${T.lastMessageAt} > coalesce(${T.customerReadAt}, 'epoch')))`),
+    unreadMessages(userId),
   ]);
-  return { maker: !!m, designer: !!d, listings: l.n, unreadMessages: t.n };
+  return { maker: !!m, designer: !!d, listings: l.n, unreadMessages: unread };
 }
