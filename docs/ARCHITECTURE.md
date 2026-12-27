@@ -20,7 +20,7 @@ There is no Redis, no separate queue service and no microservices. One database 
 
 Next.js 16 (App Router, React 19), TypeScript, Tailwind 4 with our own tokens, PostgreSQL 16 through Drizzle, Better Auth for accounts, Stripe, Resend, OrcaSlicer 2.5.4, three.js for the 3D view.
 
-The brief suggested Supabase "where suitable". The app needs only standard Postgres and S3-style storage, both of which Supabase provides, so it runs there or anywhere else. It does not use Supabase Auth or row-level security: every read and write goes through our server, where the rules are tested. No key of any kind reaches the browser.
+The database and the files live at Supabase. The app uses it as standard Postgres and S3-style storage, so it runs anywhere else too. It does not use Supabase Auth or its public API: every read and write goes through our server, where the rules are tested. Supabase puts that API in front of every database, and by default anybody with the project's public key can read and change each table through it. So each update of the database takes all of its rights away and locks the rows as well (`src/server/db/closed.ts`). The connection is always encrypted and checked against Supabase's own root certificates (`src/server/db/address.ts`). No key of any kind reaches the browser.
 
 ## Where things are
 
@@ -124,7 +124,8 @@ A job that fails is tried again after 5 seconds, then 20, 80 and so on. After it
 - **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`). The privacy page says exactly this, so change both together.
 - **Changing the email of an account** takes the password and a link sent to the new address (`server/auth/move.ts`). Orders and briefs under way follow, and the old address is told. A new password makes a waiting link useless, so somebody who got in once cannot finish it later.
 - **Links that confirm an address** do nothing by themselves. Whoever opens one has to be signed in to the account it belongs to (`server/auth/confirm.ts`). Otherwise somebody could make an account with your address, wait until you press the link out of habit, and find your orders in it.
-- **Closing an account** is a command for staff (`scripts/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest.
+- **Deleting an account** is a button under Settings, and a command for staff when somebody writes in (`src/server/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest. An account works before its address is confirmed, so somebody can make one with *your* address. When the owner presses the button, orders that only share that address are left alone unless it was confirmed.
+- **Downloading everything** is the button above it (`src/server/my-data.ts`). A new table with something about a person in it belongs there, in `close-account.ts` and on the privacy page.
 
 ### When an answer does not come back
 
@@ -188,7 +189,7 @@ Each of these has tests.
 | `npm run e2e` | Every journey in the brief, in a browser, against the production build, on a desktop. Those tagged `@phone` run on a phone too: the ones a small screen can break. Plus accessibility on every page | Both, and Chromium |
 | `npm run originals:check` | That each of our own designs is watertight and fits the smallest printer we support | Nothing |
 
-**With the files in a bucket.** A site that runs in several places, or on a host like Netlify, keeps its files in a bucket. The walks can do that too, with a real S3 server on this machine. Run them this way after changing anything in `src/server/storage` or the upload: it found an upload that every real bucket would have refused and our stand-in took.
+**With the files in a bucket.** A site that runs in several places keeps its files in a bucket. The walks can do that too, with a real S3 server on this machine. Run them this way after changing anything in `src/server/storage` or the upload: it found an upload that every real bucket would have refused and our stand-in took.
 
 ```bash
 go install github.com/versity/versitygw/cmd/versitygw@latest
@@ -202,6 +203,6 @@ versitygw --access walks --secret only-for-the-browser-tests --region ap-southea
 E2E_S3=http://127.0.0.1:7070 npm run e2e
 ```
 
-`E2E_POSTGRES_URL` points them at another database server on this machine, such as a pooler in front of the usual one.
+`E2E_POSTGRES_URL` points them at another database server on this machine, such as a pooler in front of the usual one. This is how they ran on Supabase's own programs: its `supabase/postgres` image behind PgBouncer, which shares connections the way Supabase's pooler does, and its `supabase/storage-api` image for the files, with a small stand-in for the gateway that answers the browser's CORS question.
 
 The integration and browser tests make databases named `fettle_test*` and `fettle_e2e*` on the local server, and never delete them. The browser tests say when old ones are piling up; `dropdb NAME` removes one.

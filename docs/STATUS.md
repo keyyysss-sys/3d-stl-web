@@ -1,6 +1,6 @@
 # Where things stand
 
-27 December 2026, for the owner.
+28 December 2026, for the owner.
 
 **The marketplace works from start to finish with pretend payments. It has never touched a real card, a real inbox or a real customer.** Two of the thirteen things the brief wanted proven, H and I, ask for Stripe's test mode. That needs your own Stripe account, so those two are only half done.
 
@@ -28,11 +28,11 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 474 tests pass, in about 35 seconds |
-| The journeys above and every page, in Chrome's engine | 49 walks pass, three times in a row. The phone walks what a small screen can break: 14 of the 49. One walk runs the site without its database, and others cut the connection while somebody is sending something |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 498 tests pass, in about 35 seconds |
+| The journeys above and every page, in Chrome's engine | 51 walks pass. The phone walks what a small screen can break: 15 of the 51. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
 | How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |
-| An earlier set of these walks with the files in an S3 server and the database behind a connection pooler, both on our own machine | 51 walks pass. The first try found that no upload would have worked with a real bucket. That is fixed |
+| The same 51 walks on Supabase's own programs, on our machine: its database behind a connection pooler, and its file storage | All 51 pass. A server that only pretends to be Supabase is refused |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in Firefox and in the engine Safari uses | No faults. This was Firefox 162 and WebKit, both on Linux and by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
 | The Docker images, on 27 December, before the last two rounds of fixes | Built, started with four copies of the site, two whole orders and a crowd of 100 through them, stopped cleanly in 0.3 seconds. On 26 December also a backup made and restored, HTTPS in front, and the worker started apart from the site |
@@ -78,12 +78,12 @@ What is still open:
 
 - **Stripe, Resend, Australia Post and a cloud provider's own bucket.** The code is written and tested against stand-ins that check what we send. [INTEGRATIONS](INTEGRATIONS.md) says how to connect each one, and has a walk-through for Stripe that proves H and I.
 - **A printed object.** Our 18 designs are watertight, and the slicer took them in all 118 pairs of design and printer that the demo needs. Nobody has printed one. Their pictures are drawn from the slicer's own toolpath and say so.
-- **The site taking an order on Netlify.** It builds there. It cannot run there by itself, because Netlify has no place for the worker, the files and the database. [RUNBOOK](RUNBOOK.md#with-the-site-on-netlify) says what that means.
+- **Your Supabase project itself.** Every walk ran on Supabase's own database and storage programs, but on our machine, because its servers could not be reached from where this was built. In your project we only tried the part that shuts the public address, through the dashboard's own door: before it a stranger could read and write, after it nobody could.
 - **Many people ordering parts of their own at once.** The crowd above ordered a listed design, whose price is known already. A new file has to go through the slicer, and one four-core machine manages about 20 runs a minute, so a rush means waiting, and more workers are the answer. [RUNBOOK](RUNBOOK.md#growing) has the numbers.
 - **Security by somebody else.** Everything under [What was attacked](#what-was-attacked) was done by the same hands that built the site. Have somebody independent try before serious money goes through it.
 - **Many people on a real server.** Every number above comes from one machine that did everything, visitors included.
 - **A real iPhone or Mac.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
-- **The law.** The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) has the questions for a lawyer.
+- **The law.** Nobody who may give legal advice has looked at this site, so nobody can say that it follows every rule. The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) lists each rule we found, what the site does about it, and the questions for a lawyer.
 
 ## Decisions that are yours
 
@@ -92,7 +92,7 @@ These have a sensible value so that everything works. None of them is a recommen
 | Decision | What it does today | Where |
 | --- | --- | --- |
 | The name | "Fettle". Nobody has searched the trade marks register | `src/config.ts` |
-| Where it runs | Nowhere yet. One server with Docker is the short way: five settings and one command, HTTPS included. Netlify can only serve the pages | [RUNBOOK](RUNBOOK.md#the-first-deploy) |
+| Where it runs | Nowhere yet. The database and the files are at Supabase. The site and the worker still need a machine with Docker: a few settings and one command, HTTPS included | [RUNBOOK](RUNBOOK.md#the-first-deploy) |
 | Your share | 10% of the print or the design, nothing on postage. Stripe's fee comes out of it, and on [small orders](#what-is-left-on-a-small-order) that fee is more than your share | `PLATFORM_FEE_BPS` |
 | When the next maker costs more | Nobody is charged more. The customer chooses: wait for somebody who can do it for that, or have all of it back. Small differences in how a price splits come out of your share | `src/server/orders/assign.ts` |
 | How long a maker has to answer | 12 hours, then the next one is asked | `MAKER_RESPONSE_HOURS` |
@@ -131,20 +131,20 @@ Overseas cards cost more, Stripe charges something for each maker's account as w
 - **Before posting, cancelling gives everything back.** Part refunds are for after.
 - **You carry a refund until the maker's share comes back.** If they were already paid, Stripe can only take it back while there is money in their Stripe balance. The site keeps trying, and **Money** shows what is still out.
 - **No tax invoices**, and designers have no place for an ABN yet. Ask the accountant whether you need them.
-- **Closing an account is a staff command**, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data).
+- **Deleting an account waits** until orders, jobs, refunds and bank disputes are over and the person has been paid.
 - **Phone numbers are never asked for.** Makers and customers write to each other on the site.
 - **Public holidays** come from a library, so one a government adds late may be missing from delivery dates.
 
 ## Where the result differs from the brief
 
 - **Escrow.** The brief said not to invent it. Money waits in your Stripe balance until an order finishes, and the site never calls that escrow.
-- **Supabase.** The app needs only standard Postgres and S3-style storage. Supabase offers both, so it runs there or anywhere else.
+- **Supabase.** It holds the database and the files. Its accounts and its public API are not used, because the rules live in our own server, where they are tested.
 - **Design skills.** Impeccable, Web Design Guidelines and a Stripe skill were not installed where this was built. `frontend-design` and `dataviz` were, and were used.
 - **Google's address lookup** was planned and dropped, for the reason above.
 
 ## What to do next, in this order
 
-1. **Put it on a server with Stripe's test keys** and do the walk-through in [INTEGRATIONS](INTEGRATIONS.md#walk-through-it-in-test-mode). That finishes H and I. Set your own Stripe payouts to manual while you are there, or Stripe sends the makers' money to your bank.
+1. **Set up Supabase and put the site on a server with Stripe's test keys** ([RUNBOOK](RUNBOOK.md#the-first-deploy)), and do the walk-through in [INTEGRATIONS](INTEGRATIONS.md#walk-through-it-in-test-mode). That finishes H and I. Set your own Stripe payouts to manual while you are there, or Stripe sends the makers' money to your bank.
 2. **Connect email.** Without it nobody can confirm their address, so no maker can go live.
 3. **Take the legal checklist to a lawyer.** Some answers may change how payments work, so do it before you spend on marketing.
 4. **Settle your share on [small orders](#what-is-left-on-a-small-order).** Most first orders will be small.

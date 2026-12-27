@@ -6,31 +6,41 @@ To look at the marketplace before putting it anywhere, start the demo in the [RE
 
 ## The first deploy
 
-You need a machine that runs Docker, and a domain. Four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once. Have at least 20 GB of disk free. On its first day the worker copies NASA's free models, with their pictures, and the first 65 of them took almost half a gigabyte in our test. A full disk stops uploads and prices, so set an alarm on it.
+You need a [Supabase](https://supabase.com) project for the database and the files, a machine that runs Docker for the site and the worker, and a domain. Supabase does not run the site itself. For the machine, four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once. Have at least 20 GB of disk free for the program and the slicer.
 
-1. Point the domain at the machine, and open ports 80 and 443.
+1. **Set up Supabase**, in Sydney (`ap-southeast-2`). In its dashboard:
+   - **Database → Settings:** reset the database password and keep it somewhere safe. Switch on "Enforce SSL".
+   - **Connect → Transaction pooler:** copy the address. It ends in `pooler.supabase.com:6543/postgres`. Put your password in it. If the password has characters such as `@` or `/`, [write them as codes](https://supabase.com/docs/guides/database/connecting-to-postgres).
+   - **API settings → Data API:** switch it off. The site does not use it. We also take every right away from it ourselves, each time the database is updated, so this is a second lock.
+   - **Storage:** make a private bucket and an S3 key, as [INTEGRATIONS.md](INTEGRATIONS.md#file-storage) says.
 
-2. Copy the settings and fill them in. `.env.example` explains each one. You need at least `APP_URL`, `AUTH_SECRET`, `POSTGRES_PASSWORD` and `SUPPORT_EMAIL`. Set `COMPOSE_PROFILES=https` as well: it gives the site HTTPS, with a certificate that renews itself.
+2. Point the domain at your machine, and open ports 80 and 443.
+
+3. Copy the settings and fill them in. `.env.example` explains each one. You need at least `APP_URL`, `AUTH_SECRET`, `DATABASE_URL`, the `S3_…` settings with `STORAGE_DRIVER=s3`, and `SUPPORT_EMAIL`. On Supabase's Free plan set `MAX_UPLOAD_MB=50`. Set `COMPOSE_PROFILES=https` as well: it gives the site HTTPS, with a certificate that renews itself.
 
    ```bash
    cp .env.example .env
    ```
 
-3. Fill in who runs the business under `LEGAL` in `src/config.ts`, and check the name in `BRAND`. Until `reviewed` is true, the legal pages say they are drafts.
+4. Fill in who runs the business under `LEGAL` in `src/config.ts`, and check the name in `BRAND`. Until `reviewed` is true, the legal pages say they are drafts.
 
-4. Build and start. The `release` step prepares the database and lists the original designs, then everything else starts.
+5. Build and start. The `release` step prepares the database, shuts Supabase's public address for it and lists the original designs. Then everything else starts.
 
    ```bash
    docker compose up --build -d
    ```
 
-5. Sign up on the site, then make yourself the first administrator. `--confirmed` is only needed while email is not connected yet. After this, use **People** on the staff pages.
+6. Sign up on the site, then make yourself the first administrator. `--confirmed` is only needed while email is not connected yet. After this, use **People** on the staff pages.
 
    ```bash
    docker compose exec worker node dist/grant-role.js you@your.domain admin --confirmed
    ```
 
-6. Open **System** on the staff pages. The slicer line should name OrcaSlicer 2.5.4 and its profiles, and the list of background tasks that gave up should be empty.
+7. Open **System** on the staff pages. The slicer line should name OrcaSlicer 2.5.4 and its profiles, and the list of background tasks that gave up should be empty.
+
+**What the Free plan does not do.** It [pauses a project that has been quiet for a week](https://supabase.com/docs/guides/platform/free-project-pausing), holds 500 MB, takes no file over 50 MB, and [makes no backups](https://supabase.com/docs/guides/platform/backups). It is fine for trying things out. Do not take real money on it.
+
+**Without Supabase**, two lines in `.env` start a database of its own beside the site: `COMPOSE_FILE=compose.yaml:compose.postgres.yaml` and a `POSTGRES_PASSWORD`. With `STORAGE_DRIVER=local` the files stay on that machine too. Then the disk fills faster: on its first day the worker copies NASA's free models, and the first 65 took almost half a gigabyte. A full disk stops uploads and prices, so set an alarm on it.
 
 **If something in front already speaks HTTPS**, such as nginx or a load balancer, leave `COMPOSE_PROFILES` empty and send its traffic to port 3000. Only the machine itself can reach that port, so for a load balancer elsewhere set `WEB_ADDRESS=0.0.0.0` and let your firewall keep everybody else out. What stands in front must **set** `X-Forwarded-For` to the visitor's address or add it at the end, and `TRUSTED_PROXIES` says how many such hops there are. If it is wrong, all visitors share one rate limit, or can fake their way around it.
 
@@ -42,32 +52,17 @@ A shop needs somebody who prints before it needs customers, and this can start w
 
 It does need **working email**: a maker can only send a printer for checking after they confirm their address. So set up [Resend](INTEGRATIONS.md) first, on your own domain. When there are makers, connect Stripe and set `PAYMENTS=stripe`. Each maker then sets up their payouts, which they cannot do before.
 
-## With the site on Netlify
+## The site and the worker on different machines
 
-Netlify can build the site and serve its pages. It cannot run the marketplace, because three parts have to live somewhere else:
+The worker prices uploads, sends email, offers orders to makers, keeps deadlines and pays people. It runs all the time, so it needs a real machine. The site itself can be somewhere else, as long as both have the same settings, `AUTH_SECRET` included, and the same database and bucket.
 
-| Part | Why not on Netlify |
-| --- | --- |
-| The worker. It prices uploads, sends email, offers orders to makers, keeps deadlines and pays people | It runs all the time, and OrcaSlicer alone is 640 MB. A function there [may be 250 MB at most and stops after 60 seconds](https://docs.netlify.com/build/functions/configuration/), or [15 minutes in the background](https://docs.netlify.com/build/functions/background-functions/) |
-| The files | Nothing that a function writes to disk is kept. They need a [bucket](INTEGRATIONS.md#file-storage) |
-| The database | Any Postgres 16 will do, as long as the site and the worker can both reach it over the internet. An address that goes through a pooler works |
+On the machine for the worker, start only that. It prepares the database first:
 
-So you need a machine for the worker either way, and that machine can run everything. **The short way is to leave Netlify out and do [the first deploy](#the-first-deploy) above.** If you want the site on Netlify all the same:
+```bash
+docker compose up --build -d worker
+```
 
-1. Make the database and the bucket.
-2. On the machine for the worker, fill in `.env` as above, with that database in `DATABASE_URL` and the `S3_…` settings. Then start the worker by itself. It prepares the database first.
-
-   ```bash
-   docker compose -f compose.worker.yaml up --build -d
-   ```
-
-3. Give the Netlify project the same settings, `AUTH_SECRET` included, and add `VISITOR_ADDRESS_HEADER=x-nf-client-connection-ip`. Without that one, all visitors share one rate limit. Give them to **production only**: Netlify also builds a copy of the site for every pull request, and with these settings that copy would work on real orders.
-4. Deploy again. Until everything the site needs is there, each page says what is missing.
-5. Choose where the functions run. [Netlify starts in Ohio](https://docs.netlify.com/build/functions/configuration/). A page asks the database several things in turn, so with the database in Sydney every page would cross the Pacific several times. What people type passes through there too. The privacy page already says that some of the companies we use handle details in the United States.
-
-When you update, do the worker's machine first, because that is what brings the database up to date. The old site works with the new database, and not the other way round. Netlify puts a new version of the site online by itself after every merge, so turn that off or be quick.
-
-What we tried: the build on Netlify, and on one machine the site with its database behind a pooler, its files in a bucket and the worker apart. We have not seen the site take an order on Netlify itself, so buy something there yourself before you open.
+When you update, do the worker's machine first. The old site works with the new database, and not the other way round. A host that puts its own address in front of visitors' needs `TRUSTED_PROXIES` or `VISITOR_ADDRESS_HEADER`, or everybody shares one rate limit. On Netlify the header is `x-nf-client-connection-ip`.
 
 ## Before real customers
 
@@ -110,16 +105,24 @@ What gives way first is the slicer, not the pages. Measured on one machine with 
 
 So a busy hour is about workers. In this order:
 
-- **More slicing:** add workers, each on a machine of its own with `compose.worker.yaml`. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time. Each four cores add about 20 runs a minute. When the queue is long people still get their price, only later, and the page keeps looking by itself.
+- **More slicing:** add workers, each on a machine of its own with `docker compose up --build -d worker`. They share the queue, so nothing needs to be told about them. `WORKER_KINDS=slice.run,model.analyse` makes one that only does the heavy work. Keep at least one with it empty, because that one also keeps time. Each four cores add about 20 runs a minute. When the queue is long people still get their price, only later, and the page keeps looking by itself.
 - **More copies of the site on one machine:** nothing to do. The site starts one copy per core, up to four, and shares visitors out between them. `WEB_COPIES` sets another number. Count half a gigabyte for each, and up to 0.9 on a busy day.
 - **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`), then put a load balancer in front and set `TRUSTED_PROXIES`. Copies on one machine tell each other about every change. Different machines do not, so there a design that was taken down can stay on a list for a few minutes and its page for up to one. Its files and its price close at once everywhere.
-- **Database connections:** each copy of the site and each worker uses up to ten, and Postgres allows 100 unless you change it. Eight copies and one worker fit. For more, raise `max_connections` or put a pooler in front.
+- **Database connections:** each copy of the site and each worker uses up to ten, and Postgres allows 100 unless you change it. Eight copies and one worker fit. For more, raise `max_connections` or put a pooler in front. Supabase already has one: its smallest size lets 200 connections in and gives the database 15 at a time.
 - **A shared cache such as Redis:** only worth it once there are several site machines. On one machine the site already keeps what everybody sees in memory. When 1,000 people opened the list of designs at the same moment, the database was asked 21 times.
 - **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
 
 ## Backups
 
 Three things, and you need all of them: the database, the files, and `AUTH_SECRET`. The database points at the files, and guest links in emails stop working without the secret.
+
+**On Supabase** the paid plans [back up the database every day](https://supabase.com/docs/guides/platform/backups) and keep a week of it. The Free plan makes none. **No plan backs up the files**, so copy the bucket yourself with any S3 program, such as `rclone sync`. This makes a backup of the database on any plan. Use the address of the "Session pooler", which ends in `:5432/postgres`:
+
+```bash
+docker run --rm -e PGSSLMODE=require postgres:17-alpine pg_dump "SESSION_POOLER_ADDRESS" -n public -n drizzle -Fc --no-owner --no-acl > fettle-$(date +%F).dump
+```
+
+**With a database of its own** beside the site:
 
 ```bash
 docker compose exec -T db pg_dump -U fettle -Fc fettle > fettle-$(date +%F).dump
@@ -129,9 +132,9 @@ docker compose exec -T db pg_dump -U fettle -Fc fettle > fettle-$(date +%F).dump
 docker compose exec -T worker tar -C /files -cf - . > fettle-files-$(date +%F).tar
 ```
 
-Do both every day, one after the other, and keep them on another machine. With a managed database and bucket, turn on point-in-time recovery and versioning instead. A backup also holds people's details, so delete old ones on a schedule.
+Do it every day, database first, and keep the copies on another machine. A backup also holds people's details, so delete old ones on a schedule.
 
-**Try a restore before you need one.** This puts a copy in a database of its own, next to the real one, and changes nothing else:
+**Try a restore before you need one.** With Supabase, restore into a second, empty project. With a database of its own, this puts a copy next to the real one and changes nothing else:
 
 ```bash
 docker compose exec -T db createdb -U fettle fettle_copy
@@ -141,7 +144,7 @@ docker compose exec -T db createdb -U fettle fettle_copy
 docker compose exec -T db pg_restore -U fettle -d fettle_copy --no-owner < fettle-2027-01-31.dump
 ```
 
-To use it, on this machine or a new one, change `fettle` at the end of `DATABASE_URL` in `compose.yaml` to `fettle_copy` and run `docker compose up -d`. Files go back with `docker compose exec -T worker tar -C /files -xf - < fettle-files-2027-01-31.tar`.
+To use it, on this machine or a new one, change `fettle` at the end of `DATABASE_URL` in `compose.postgres.yaml` to `fettle_copy` and run `docker compose up -d`. Files go back with `docker compose exec -T worker tar -C /files -xf - < fettle-files-2027-01-31.tar`.
 
 ## Is it healthy?
 
@@ -198,23 +201,59 @@ What they have already taken on they still finish. If they should not, settle ea
 
 ## When someone asks about their data
 
-The privacy page promises an answer within 30 days. Make sure the request comes from the address it is about.
+Most people never have to ask. Under **Settings** they download everything we hold and delete their account themselves. The rest write to you, and the privacy page promises to confirm within ten working days and to answer within 30. Make sure the request comes from the address it is about. If somebody asks for another person, ask that person whether they agree.
 
-**What do you hold about me?** Find them under **People**. Their page lists their orders, and each order page shows the rest.
+**What do you hold about me?** Somebody with an account can download it. For a guest, find them under **People**. Their page lists their orders, and each order page shows the rest.
 
-**Close my account.** This first shows what it would do:
+**Delete everything.** For a guest, or somebody who cannot sign in. This first shows what it would do:
 
 ```bash
 docker compose exec worker node dist/close-account.js person@example.com
 ```
 
-Add `--yes` to do it. There is no way back. It refuses while an order, refund or payment to them is open. It also works for guests. Amounts, dates and order codes stay, because tax records have to be kept for five years, and so do the business name and ABN of someone you paid. Tell the person that.
+Add `--yes` to do it. There is no way back. It refuses while an order, refund, bank dispute or payment to them is open. Amounts, dates and order codes stay, because tax records have to be kept for five years, and so do the business name and ABN of someone you paid. Tell the person that.
 
-**I never gave you an email.** Then there is nothing to find them by. Somebody who only asked for a price or sent a brief is known by a cookie in their browser. They can take back a brief on its own page, and clear the list under **Your things**. What is left is deleted once it has been quiet for 60 days.
+**I never gave you an email.** Then there is nothing to find them by. Somebody who only asked for a price or sent a brief is known by a cookie in their browser. Under **Your things** they can delete a price with its file, take back a brief, and clear the list. What is left is deleted once it has been quiet for 60 days.
+
+**It is about a child.** The site is for adults, so delete it with the command above. Do not wait for an order to finish: refund it first.
 
 If they paid for something in the last few months, think before you wipe their address: a bank can still ask you to prove it was delivered.
 
-A backup taken before still has their details until it is deleted.
+A backup taken before still has their details until it is deleted. Stripe and Resend keep records of their own.
+
+## When a print hurts somebody
+
+A customer who picks "It hurt somebody, or could have" sets off an email to `SUPPORT_EMAIL`. The same goes for anything you hear another way: a message, a review, a phone call, a maker.
+
+**You have two days.** Whoever supplies a product has to [tell the ACCC](https://www.productsafety.gov.au/business/make-a-mandatory-report/when-you-must-report-an-incident) within two days of anybody in the business learning that it may have caused a death, a serious injury or a serious illness. It does not matter whether you agree that the print caused it. Whether that duty is yours, the maker's or both is a question for your lawyer. Until you know, report.
+
+1. Make the report on the ACCC's site.
+2. Ask the customer to stop using the print and to keep it. Ask for photos.
+3. If the design is listed here, take it down under **Designs**, and find the other orders of it under **Orders**.
+4. Tell the maker, and tell your insurer before you admit anything.
+
+## When personal details get out
+
+For example: a password to the database on a public page, a stolen laptop, a letter with somebody else's address.
+
+1. **Close the hole.** Change what was exposed: the database password and the S3 key in Supabase, `AUTH_SECRET` (this signs everybody out and stops old email links), the keys at Stripe and Resend.
+2. **Write down** what happened, when, whose details and which ones. Look at Supabase's logs before they run out.
+3. **Decide whether it could seriously harm anybody.** If the Privacy Act covers you, you have [30 days at most](https://www.oaic.gov.au/privacy/notifiable-data-breaches/preventing-preparing-for-and-responding-to-data-breaches/data-breach-preparation-and-response/part-4-notifiable-data-breach-ndb-scheme) to find out. If it could, tell the Office of the Australian Information Commissioner and the people it is about as soon as you can. The privacy page promises this whether or not the law makes you.
+4. Tell people what got out, what they should do, and what you did. Leave out guesses.
+
+## When a file or a message is against the law
+
+Take it down first. **Do not download it, copy it or send it to anybody**, because having it can be a crime in itself.
+
+- **Sexual material with a child, or that looks like one:** report it to the [Australian Centre to Counter Child Exploitation](https://www.accce.gov.au/report) and to [eSafety](https://www.esafety.gov.au/report). If a child is in danger now, call 000.
+- **A gun, a part of one, or a file for one:** tell the police where the person is, or the [Australian Federal Police](https://www.afp.gov.au). New South Wales, Tasmania and South Australia punish having such a file. Ask your lawyer what to do with the copy on the server before you touch it.
+- **Hate symbols, threats, terrorism:** the police.
+
+Suspend the person under **People**. Write down what you saw, when, and whom you told.
+
+## Twice a year: the tax office
+
+Under **Money**, at the bottom, an administrator downloads what each maker and designer was paid per quarter. Reports for July to December are due by 31 January, and those for January to June by 31 July. Work done for somebody, such as drawing a design, looks like it has to be reported. Selling goods does not, so prints may be left out. **Let your accountant decide that**, once, and do the same each time. Date of birth and bank details are at Stripe, not here.
 
 ## When somebody cannot get into their account
 
