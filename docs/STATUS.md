@@ -28,14 +28,14 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 415 tests pass |
-| The journeys above and every page, in Chrome's engine, on two screen sizes | 68 walks pass. One of them runs the site without its database, and others cut the connection while somebody is sending something |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 434 tests pass, in about 27 seconds. Eight runs in a row, four of them in a random order, without a failure |
+| The journeys above and every page, in Chrome's engine | 49 walks pass, three times in a row. The phone walks what a small screen can break: 14 of the 49. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
 | How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |
 | An earlier set of these walks with the files in an S3 server and the database behind a connection pooler, both on our own machine | 51 walks pass. The first try found that no upload would have worked with a real bucket. That is fixed |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in Firefox and in the engine Safari uses | No faults. This was Firefox 162 and WebKit, both on Linux and by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
-| The Docker images, on 26 December | Built, started, one whole order through them, a backup made and restored. Tried with HTTPS in front, and with the worker started apart from the site |
+| The Docker images, on 27 December | Built, started with four copies of the site, two whole orders and a crowd of 100 through them, stopped cleanly in 0.3 seconds. On 26 December also a backup made and restored, HTTPS in front, and the worker started apart from the site |
 | Many people looking around at once, four copies of the site on one four-core machine that also ran the visitors | 10, 100 and 1,000 people, each opening the same four pages: 68,000 requests at the most, and none failed. With 1,000, half of the answers came within 0.02 seconds and the slowest twentieth took 0.6 or more. The version before was still not done after 280 seconds |
 | A mixed crowd of 10, 100 and 1,000: six in ten look around, three have done something here before, one uploads a 3D file | 4,000 requests with 1,000 people, and none failed. What slows down first is a page made for one person: half of them within 0.9 seconds, the slowest twentieth 2.6 to 3.4 |
 | What one visit costs the server | 51 to 96 ms for four pages, from 521 to 571. Somebody who has already saved or asked for something costs 105 to 129 |
@@ -47,7 +47,6 @@
 
 - **Stripe, Resend, Australia Post and a cloud provider's own bucket.** The code is written and tested against stand-ins that check what we send. [INTEGRATIONS](INTEGRATIONS.md) says how to connect each one, and has a walk-through for Stripe that proves H and I.
 - **A printed object.** Our 18 designs are watertight, and the slicer took them in all 118 pairs of design and printer that the demo needs. Nobody has printed one. Their pictures are drawn from the slicer's own toolpath and say so.
-- **The Docker images since 26 December.** The site now starts in another way inside them, with a copy for each core, and nobody has built the images with that. Build them and place one order before you open.
 - **The site taking an order on Netlify.** It builds there. It cannot run there by itself, because Netlify has no place for the worker, the files and the database. [RUNBOOK](RUNBOOK.md#with-the-site-on-netlify) says what that means.
 - **Many people ordering at once.** Looking around was measured with 1,000 people, ordering was not. Prices are the narrow place: one four-core machine manages about 20 slicer runs a minute, so a rush means waiting, and more workers are the answer. [RUNBOOK](RUNBOOK.md#growing) has the numbers.
 - **Many people on a real server.** Every number above comes from one machine that did everything, visitors included.
