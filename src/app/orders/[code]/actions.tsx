@@ -30,7 +30,7 @@ export function CancelButton({ code, total, stays, look = "quiet" }: { code: str
     </Form>
   );
 }
-const PRINT = ["It has not arrived", "It arrived broken", "It is the wrong size or shape", "The quality is not good enough", "It is the wrong material or colour", "Something else"];
+const PRINT = ["It has not arrived", "It arrived broken", "It is the wrong size or shape", "The quality is not good enough", "It is the wrong material or colour", "It hurt somebody, or could have", "Something else"];
 const DESIGN = ["I have not heard from the designer", "The files do not match what we agreed", "The files do not open or print", "Something else"];
 
 export function ProblemForm({ code, design }: { code: string; design?: boolean }) {
