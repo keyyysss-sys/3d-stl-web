@@ -37,7 +37,7 @@ function kindOf(req) {
     return { key: `${req.url} ${zip} ${formats}`, page: false, fresh: HOUR, old: HOUR };
   }
   const who = whose(req);
-  if (!who || !zip || !PAGES.test(req.url) || !["document", "empty"].includes(req.headers["sec-fetch-dest"]) || ROBOT.test(req.headers["user-agent"] ?? "")) return null;
+  if (!who || !zip || !PAGES.test(req.url) || ![undefined, "document", "empty"].includes(req.headers["sec-fetch-dest"]) || ROBOT.test(req.headers["user-agent"] ?? "")) return null;
   const key = JSON.stringify([who, req.url, ...DIFFERS.map((h) => req.headers[h] ?? 0)]);
   return key.length < 8000 ? { key, page: true, fresh: FRESH, old: OLD } : null;
 }

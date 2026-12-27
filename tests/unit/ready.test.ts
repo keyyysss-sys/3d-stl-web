@@ -90,6 +90,12 @@ describe("pages", () => {
     expect(next).toHaveBeenCalledTimes(shapes.length);
   });
 
+  it("is as quick for an iPhone from before iOS 16.4, which does not say what it wants a page for", async () => {
+    const { next, ask } = site(page());
+    for (let i = 0; i < 3; i++) await ask("/designs", { "accept-encoding": "gzip" });
+    expect(next).toHaveBeenCalledOnce();
+  });
+
   it("asks every time for pages that are somebody's, and for robots", async () => {
     const { next, ask } = site(page()), asked: [string, object?][] = [["/account"], ["/orders/abc"], ["/bag"], ["/admin"], ["/signin"], ["/p/abc"], ["/designs", { "user-agent": "Googlebot/2.1" }], ["/designs", { "accept-encoding": "br" }], ["/designs/hook/edit"]];
     for (const [path, h] of [...asked, ...asked]) await ask(path, { ...browser, ...h });

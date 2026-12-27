@@ -37,8 +37,9 @@
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
 | The Docker images, on 26 December | Built, started, one whole order through them, a backup made and restored. Tried with HTTPS in front, and with the worker started apart from the site |
 | Many people looking around at once, four copies of the site on one four-core machine that also ran the visitors | 10, 100 and 1,000 people, each opening the same four pages: 68,000 requests at the most, and none failed. With 1,000, half of the answers came within 0.02 seconds and the slowest twentieth took 0.6 or more. The version before was still not done after 280 seconds |
+| A mixed crowd of 10, 100 and 1,000: six in ten look around, three have done something here before, one uploads a 3D file | 4,000 requests with 1,000 people, and none failed. What slows down first is a page made for one person: half of them within 0.9 seconds, the slowest twentieth 2.6 to 3.4 |
 | What one visit costs the server | 51 to 96 ms for four pages, from 521 to 571. Somebody who has already saved or asked for something costs 105 to 129 |
-| A database as it would be after 100,000 people: that many accounts, uploads and prices, 40,000 orders | Every page answers within 0.2 seconds. The number of unread messages, which is on every page of an account, read every conversation on the site. It now takes 2.5 ms instead of 270 |
+| A database as it would be after 100,000 people: that many accounts, uploads and prices, 40,000 orders | Every page answers within 0.35 seconds, and all but three of them, the first one opened and two for staff, within 0.13. The number of unread messages, which is on every page of an account, read every conversation on the site. It now takes 2.5 ms instead of 270 |
 | Twenty people sending a 100 MB file at once | The site used 411 MB at the most. Six used 1,619 MB before |
 | The first day, with nobody signed up yet | The site says so on every page, and lets customers wait for the first maker |
 

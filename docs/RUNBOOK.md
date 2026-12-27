@@ -98,7 +98,7 @@ What gives way first is the slicer, not the pages. Measured on one machine with 
 | | What it takes | Before it is too much |
 | --- | --- | --- |
 | Looking around | 13 to 24 ms of server time a page | 1,000 people clicking at the same moment all had their pages. Half of the answers took under 0.02 seconds, the slowest twentieth 0.6 |
-| Doing something, such as saving a design or opening a price | About 30 ms a page | Not measured with 1,000 people. It needs the database every time |
+| Pages for somebody who has saved, asked for or bought something | 30 to 45 ms a page, because each is made for one person | About 100 pages a second. With 1,000 people at once, of whom 300 were like this and 100 uploaded a file, nothing failed. Half of these pages came within 0.9 seconds and the slowest twentieth took 2.6 to 3.4 |
 | A price for an uploaded part | About 9 seconds of slicing, three at a time | **About 20 slicer runs a minute.** One price needs one run, and the other makers' prices beside it up to five more. First prices go first |
 
 So a busy hour is about workers. In this order:
@@ -107,7 +107,7 @@ So a busy hour is about workers. In this order:
 - **More copies of the site on one machine:** nothing to do. The site starts one copy per core, up to four, and shares visitors out between them. `WEB_COPIES` sets another number. Count half a gigabyte for each, and up to 0.9 on a busy day.
 - **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`), then put a load balancer in front and set `TRUSTED_PROXIES`. Copies on one machine tell each other about every change. Different machines do not, so there a design that was taken down can stay on a list for a few minutes and its page for up to one. Its files and its price close at once everywhere.
 - **Database connections:** each copy of the site and each worker uses up to ten, and Postgres allows 100 unless you change it. Eight copies and one worker fit. For more, raise `max_connections` or put a pooler in front.
-- **A shared cache such as Redis:** only worth it once there are several site machines. On one machine the site already keeps what everybody sees in memory, which is quicker than asking Redis for it.
+- **A shared cache such as Redis:** only worth it once there are several site machines. On one machine the site already keeps what everybody sees in memory. When 1,000 people opened the list of designs at the same moment, the database was asked 21 times.
 - **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
 
 ## Backups
