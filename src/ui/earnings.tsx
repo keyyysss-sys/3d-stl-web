@@ -15,7 +15,7 @@ const isReady = (a: Data["account"]) => !!a?.transfersActive && a.provider === p
 export function PayoutSetup({ e, page, back, again }: { e: Data; page: "maker" | "designer" | "sell" | "offer"; back: boolean; again: boolean }) {
   const mode = paymentMode(), a = e.account;
   const due = [...new Set((a?.requirementsDue ?? []).map((r) => Object.entries(NEEDS).find(([k]) => r.includes(k))?.[1] ?? "a few more details"))];
-  return (mode === "off" ? <Notice title="Payouts are not connected yet">This site has no Stripe keys, so nobody can be paid. You can finish the rest of your set-up and come back.</Notice> : isReady(a) ? (
+  return (mode === "off" ? <Notice title="You cannot set this up yet">Customers cannot order or pay yet, so there is nothing to send you. Finish the rest of your set-up, and come back here when orders open.</Notice> : isReady(a) ? (
             <div className="border-[3px] border-ink p-5"><h2 className="text-lg">Payouts are set up</h2><p className="mt-2 text-sm">{a.payoutsActive ? "Money goes to your balance when a job finishes, then to your bank." : "Money goes to your balance when a job finishes. Your bank transfers are still being switched on."}</p>{mode === "simulated" ? <p className="mt-2 text-sm">This is a test site, so these payouts are simulated and no money moves.</p> : <div className="mt-3"><PayoutButton page={page} look="quiet">Change your details with Stripe</PayoutButton></div>}</div>
           ) : (
             <div className="sheet sheet-flush p-6">

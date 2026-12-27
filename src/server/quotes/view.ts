@@ -28,7 +28,7 @@ export type QuoteView = {
   part: { size: [number, number, number]; volumeCm3: number; /** Null when they may not open the file, as with a design whose creator does not share it. */ meshId: string | null; issues: { code: string; severity: string; message: string }[]; pieces: number; /** How we read a file that does not state its unit. Null when it does, or when the size is already settled. */ unit: Unit | null } | null;
   origin: { kind: "upload" } | { kind: "design"; /** Null once the listing is gone. */ slug: string | null; imagePath: string | null; imageFileId: string | null; shownColour: string | null; creator: string; licence: string } | { kind: "project"; code: string };
   printer: PrinterCard | null; others: PrinterCard[]; deliveries: DeliveryChoice[];
-  materials: { id: string; name: string; goodFor: string; watchOut: string; makers: number; why: string | null }[];
+  materials: { id: string; name: string; goodFor: string; watchOut: string; makers: number; /** One of them can take it now. Only looked up when there is no price. */ free: boolean; why: string | null }[];
   colours: { name: string; hex: string }[];
   slicer: { version: string; machine: string; process: string; filament: string; layers: number } | null;
   /** Prices makers worked out themselves, for parts the slicer could not price. Only those that can still be had. */
@@ -76,13 +76,13 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   const prices = current.filter((h) => h.answeredAt && heldUntil(h.answeredAt) > new Date());
   const wrongWay = open && asking && q.problem !== null && [PROBLEMS.noShipping, PROBLEMS.noCollection].some((p) => p === q.problem);
 
-  let mine: PrinterCard | null = null, rest: PrinterCard[] = [], colours: QuoteView["colours"] = [], deliveries: DeliveryChoice[] = [], stock = new Map<string, { count: number; why: string | null }>();
+  let mine: PrinterCard | null = null, rest: PrinterCard[] = [], colours: QuoteView["colours"] = [], deliveries: DeliveryChoice[] = [], stock: Awaited<ReturnType<typeof materialAvailability>> = new Map();
   if (open) {
-    const base = { need, from: dest, excludeUserId: q.userId };
+    const base = { need, from: dest, excludeUserId: q.userId, quoteIds: [q.id] };
     const [near, same, made] = await Promise.all([
       manual || asking ? [] : findPrinters({ ...base, method: q.delivery, limit: others + 1 }),
       manual ? able.filter((c) => c.printerId === q.printerId) : q.printerId && !asking ? findPrinters({ ...base, printerId: q.printerId, ignoreCapacity: true, limit: 1 }) : [],
-      materialAvailability({ size, autoOrient: q.autoOrient }, q.delivery, q.userId),
+      materialAvailability({ size, autoOrient: q.autoOrient }, q.delivery, q.userId, asking),
     ]);
     stock = made;
     const list = [...same, ...near.filter((c) => c.printerId !== q.printerId)].slice(0, others + 1);
@@ -103,7 +103,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
   const other = q.delivery === "ship" ? "collect" : "ship";
   // Also when the file itself could not be read, because a person may still manage.
   const could = !gone && q.status === "needs_manual" ? await couldPrice(q, hand.filter((h) => h.declinedAt).map((h) => h.makerId)) : [];
-  const [alt] = wrongWay ? await findPrinters({ need: need!, from: dest, excludeUserId: q.userId, method: other, limit: 1 }) : [];
+  const [alt] = wrongWay ? await findPrinters({ need: need!, from: dest, excludeUserId: q.userId, quoteIds: [q.id], method: other, limit: 1 }) : [];
   return {
     id: q.id, status: q.status, basis: q.basis, title: q.title, problem: q.problem, over: gone ? "gone" : q.expiresAt < new Date() ? "expired" : null, expiresAt: q.expiresAt.toISOString(), inBag: !!q.baggedAt, orderCode: order[0]?.code ?? null,
     quantity: q.quantity, materialId: q.materialId, colour: q.colour, quality: q.quality, strength: q.strength, supports: q.supports, delivery: q.delivery, shippingId: q.shippingRateId, pinned: q.printerPinned,
@@ -112,7 +112,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     part: ready ? { size: size!, volumeCm3: (a.volumeMm3 ?? 0) / 1000, meshId: q.designId && !(a.meshFileId && (await openToAll(a.meshFileId))) ? null : a.meshFileId, issues: a.issues.map(({ code, severity, message }) => ({ code, severity, message })), pieces: a.shells ?? 1, unit: q.designId || q.projectId || !hasNoUnits(a.format) || /\.(3mf|step|stp)$/i.test(file.source ?? "") ? null : ((Object.keys(UNITS) as Unit[]).find((u) => Math.abs(UNITS[u] - (file.scale ?? 1)) < 1e-6) ?? null) } : null,
     origin: design[0] ? { kind: "design", ...design[0] } : project[0] ? { kind: "project", code: project[0].code } : { kind: "upload" },
     printer: mine, others: rest, deliveries, colours,
-    materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: stock.get(m.id)?.count ?? 0, why: stock.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
+    materials: materials.map((m) => ({ id: m.id, name: m.name, goodFor: m.goodFor, watchOut: m.watchOut, makers: stock.get(m.id)?.count ?? 0, free: stock.get(m.id)?.free ?? false, why: stock.get(m.id)?.why ?? "Nobody taking orders has this in stock." })),
     slicer, couldAsk: Math.min(POLICY.asksAtOnce, could.length), asking: q.status === "manual_requested" ? { looking: current.filter((h) => !h.answeredAt).length, asked: hand.length } : null,
     hand: prices.map((h) => ({ id: h.id, maker: h.maker, slug: h.slug, into: h.into, mat: h.mat, isDemo: h.isDemo, chosen: manual && h.printerId === q.printerId, suburb: h.suburb, state: h.state, itemsCents: h.itemsCents!, shippingCents: h.shippingCents!, productionDays: h.productionDays!, note: h.note, until: heldUntil(h.answeredAt!).toISOString() })).sort((x, y) => x.itemsCents + x.shippingCents - y.itemsCents - y.shippingCents),
     lost: manual && open && !mine ? (hand.find((h) => h.printerId === q.printerId)?.maker ?? "This maker") : null,

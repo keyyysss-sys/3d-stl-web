@@ -28,7 +28,7 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 434 tests pass, in about 27 seconds. Eight runs in a row, four of them in a random order, without a failure |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 444 tests pass, in about 30 seconds. Eight runs in a row, four of them in a random order, without a failure |
 | The journeys above and every page, in Chrome's engine | 49 walks pass, three times in a row. The phone walks what a small screen can break: 14 of the 49. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
 | How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |
@@ -38,6 +38,7 @@
 | The Docker images, on 27 December | Built, started with four copies of the site, two whole orders and a crowd of 100 through them, stopped cleanly in 0.3 seconds. On 26 December also a backup made and restored, HTTPS in front, and the worker started apart from the site |
 | Many people looking around at once, four copies of the site on one four-core machine that also ran the visitors | 10, 100 and 1,000 people, each opening the same four pages: 68,000 requests at the most, and none failed. With 1,000, half of the answers came within 0.02 seconds and the slowest twentieth took 0.6 or more. The version before was still not done after 280 seconds |
 | A mixed crowd of 10, 100 and 1,000: six in ten look around, three have done something here before, one uploads a 3D file | 4,000 requests with 1,000 people, and none failed. What slows down first is a page made for one person: half of them within 0.9 seconds, the slowest twentieth 2.6 to 3.4 |
+| A crowd ordering the same print, on the same machine: open it, get a price, give an address, pay with test payments | 100 people for the 39 jobs our demo makers have room for: 39 orders, every maker exactly full, and nobody else paid. Before, 25 of 48 people who paid were left without a maker. Five new buyers every second for 40 seconds: each step within 0.3 seconds for all but the slowest twentieth. 1,000 buyers within 20 seconds: nothing failed and no maker got too much, but half of the presses on **Pay** took over 14 seconds |
 | What one visit costs the server | 51 to 96 ms for four pages, from 521 to 571. Somebody who has already saved or asked for something costs 105 to 129 |
 | A database as it would be after 100,000 people: that many accounts, uploads and prices, 40,000 orders | Every page answers within 0.35 seconds, and all but three of them, the first one opened and two for staff, within 0.13. The number of unread messages, which is on every page of an account, read every conversation on the site. It now takes 2.5 ms instead of 270 |
 | Twenty people sending a 100 MB file at once | The site used 411 MB at the most. Six used 1,619 MB before |
@@ -48,7 +49,7 @@
 - **Stripe, Resend, Australia Post and a cloud provider's own bucket.** The code is written and tested against stand-ins that check what we send. [INTEGRATIONS](INTEGRATIONS.md) says how to connect each one, and has a walk-through for Stripe that proves H and I.
 - **A printed object.** Our 18 designs are watertight, and the slicer took them in all 118 pairs of design and printer that the demo needs. Nobody has printed one. Their pictures are drawn from the slicer's own toolpath and say so.
 - **The site taking an order on Netlify.** It builds there. It cannot run there by itself, because Netlify has no place for the worker, the files and the database. [RUNBOOK](RUNBOOK.md#with-the-site-on-netlify) says what that means.
-- **Many people ordering at once.** Looking around was measured with 1,000 people, ordering was not. Prices are the narrow place: one four-core machine manages about 20 slicer runs a minute, so a rush means waiting, and more workers are the answer. [RUNBOOK](RUNBOOK.md#growing) has the numbers.
+- **Many people ordering parts of their own at once.** The crowd above ordered a listed design, whose price is known already. A new file has to go through the slicer, and one four-core machine manages about 20 runs a minute, so a rush means waiting, and more workers are the answer. [RUNBOOK](RUNBOOK.md#growing) has the numbers.
 - **Many people on a real server.** Every number above comes from one machine that did everything, visitors included.
 - **A real iPhone or Mac.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
 - **The law.** The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) has the questions for a lawyer.

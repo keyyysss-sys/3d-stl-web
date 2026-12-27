@@ -327,7 +327,7 @@ function Pay({ view, busy, who, mode, emails, look }: { view: QuoteView; busy: b
   const [open, setOpen] = useState(false);
   const [typing, setTyping] = useState(!known);
   const total = view.price!.totalCents;
-  if (mode === "off") return <Notice className="mt-6" title="Payments are not connected yet">This site cannot take orders until its card payments are set up. Your price is saved on this page.</Notice>;
+  if (mode === "off") return <Notice className="mt-6" title="You cannot order yet">We are not taking orders and payments yet. Your price stays on this page.</Notice>;
   return (
     <div className="mt-6">
       {!open && !known ? <button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => setOpen(true)}>Order this print</button> : (
@@ -429,7 +429,8 @@ function ByHand({ view, link, emails, busy, change, look }: { view: QuoteView; l
       {a.asked > 0 && <Repair>{elsewhere ? "Or make" : "You can also make"} the part itself easier to print.</Repair>}
     </div>
   );
-  const n = view.couldAsk, nobody = !n;
+  const n = view.couldAsk, nobody = !n, instead = nobody && !alt && !speck ? view.materials.filter((m) => m.free && m.id !== view.materialId).map((m) => m.name) : [];
+  const mine = view.materials.find((m) => m.id === view.materialId), full = nobody && !alt && !speck && !!mine?.makers && !mine.free;
   const ask = (
     <Form action={askMakers} onDone={look} className="mt-5 grid gap-4">
       <input type="hidden" name="quoteId" value={view.id} />
@@ -441,8 +442,9 @@ function ByHand({ view, link, emails, busy, change, look }: { view: QuoteView; l
     : `The ${n === 1 ? "nearest maker who could do it looks at the part and gives" : `${["", "", "two ", "three "][n] ?? ""}nearest makers who could do it look at the part and give`} you a price by hand. It costs nothing to ask.`}</p>;
   return (
     <div>
-      <h2 className="mt-5 border-t-2 border-ink pt-5 text-xl">{alt ? (alt.method === "collect" ? "This one has to be collected" : "This one has to be posted") : speck ? "Check the size first" : nobody ? "Nobody can print this yet" : "This one needs a person"}</h2>
-      <p className="mt-2">{speck ? `We read this file as ${speck} mm long, which is too small to price. If it was drawn in another unit, pick the right one under the picture and the price follows.` : view.problem}{alt?.method === "collect" && alt.distanceKm !== null && ` The nearest is ${km(alt.distanceKm).toLowerCase()} away.`}</p>
+      <h2 className="mt-5 border-t-2 border-ink pt-5 text-xl">{alt ? (alt.method === "collect" ? "This one has to be collected" : "This one has to be posted") : speck ? "Check the size first" : full ? "Everybody who prints this is busy" : instead.length ? `Nobody can print this in ${mine?.name} yet` : nobody ? "Nobody can print this yet" : "This one needs a person"}</h2>
+      <p className="mt-2">{speck ? `We read this file as ${speck} mm long, which is too small to price. If it was drawn in another unit, pick the right one under the picture and the price follows.` : full ? `The makers who do this in ${mine!.name} have as many jobs as they can take. A place comes free when one of those is finished.` : view.problem}{alt?.method === "collect" && alt.distanceKm !== null && ` The nearest is ${km(alt.distanceKm).toLowerCase()} away.`}</p>
+      {instead.length > 0 && <p className="mt-3 font-bold">Somebody can print it in {new Intl.ListFormat("en-AU", { type: "disjunction" }).format(instead)}. Choose that under Material and the price follows.</p>}
       {speck ? (
         <details className="mt-5 text-sm"><summary className="link w-fit cursor-pointer">It really is that small</summary>{terms}{ask}</details>
       ) : alt ? (

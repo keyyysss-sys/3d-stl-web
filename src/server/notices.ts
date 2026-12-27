@@ -10,7 +10,8 @@ import type { anybody } from "./public";
 export function notices(there: Awaited<ReturnType<typeof anybody>>) {
   const e = env(), says = [e.SHOW_DEMO === "true" && "the makers and designers marked Demo are made up", e.PAYMENTS === "simulated" && "no payment is real", e.PAYMENTS === "off" && "nothing can be ordered yet", !emailLive() && "no email is sent"].filter((x) => x !== false);
   return {
-    test: says.length ? `Test site: ${new Intl.ListFormat("en-AU").format(says)}.` : null,
+    // A real site may let makers and designers in before it can take money. That is no test.
+    test: !says.length ? null : e.SHOW_DEMO !== "true" && e.PAYMENTS === "off" && emailLive() ? "You cannot order here yet. Makers and designers can already join." : `Test site: ${new Intl.ListFormat("en-AU").format(says)}.`,
     there: there === "open" ? null : { say: `${there === "empty" ? "We are just getting started, and nobody is taking print orders yet." : "Nobody is taking print orders right now."} Got a printer?`, join: there === "empty" ? "Be the first" : "Join in" },
   };
 }

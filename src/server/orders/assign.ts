@@ -36,18 +36,18 @@ const printsOf = (job: Order[]): Promise<Print[]> => Promise.all(job.map(async (
 /** For each print, the printers one maker could use. A maker has to be able to take the whole job. */
 type Team = Candidate[][];
 
-const searchFor = ({ o, q, a }: Print) => ({ need: { size: sizeOf(a!), materialId: q.materialId, autoOrient: q.autoOrient }, method: o.delivery, from: pointOf(o), excludeUserId: o.userId });
+const searchFor = ({ o, q, a }: Print, job: Print[]) => ({ need: { size: sizeOf(a!), materialId: q.materialId, autoOrient: q.autoOrient }, method: o.delivery, from: pointOf(o), excludeUserId: o.userId, quoteIds: job.map((p) => p.q.id) });
 
 async function teamsFor(prints: Print[], excludeMakers: string[]): Promise<Team[]> {
   if (prints.some((p) => p.a?.status !== "ready")) return [];
-  const able = await Promise.all(prints.map((p) => findPrinters({ ...searchFor(p), excludeMakers, limit: prints.length > 1 ? 40 : 8 })));
+  const able = await Promise.all(prints.map((p) => findPrinters({ ...searchFor(p, prints), excludeMakers, limit: prints.length > 1 ? 40 : 8 })));
   if (prints.length === 1) return able[0].map((c) => [[c]]);
   return [...new Set(able[0].map((c) => c.makerId))].map((id) => able.map((list) => list.filter((c) => c.makerId === id))).filter((t) => t.every((printers) => printers.length)).slice(0, 8);
 }
 
 /** The printers the customer chose, if every one of them can still take its print. */
 async function chosenTeam(prints: Print[], excludeMakers: string[]): Promise<Team | null> {
-  const found = await Promise.all(prints.map((p) => (p.q.printerId ? findPrinters({ ...searchFor(p), excludeMakers, printerId: p.q.printerId, limit: 1 }) : [])));
+  const found = await Promise.all(prints.map((p) => (p.q.printerId ? findPrinters({ ...searchFor(p, prints), excludeMakers, printerId: p.q.printerId, limit: 1 }) : [])));
   return found.every((f) => f.length) && new Set(found.map(([c]) => c.makerId)).size === 1 ? found : null;
 }
 
@@ -110,7 +110,7 @@ export async function offerOrder(orderId: string): Promise<"offered" | "waiting"
     }
     const earnings = team === chosen ? job.map((o) => o.price.earningsCents) : shareOut(job, add(offer.prices, (p) => p.earningsCents));
     const said = await makeOffer(job, parts.map((p, n) => ({ c: p.candidate, sliceId: p.slice.id, earningsCents: earnings[n], quantity: p.quantity })), attempt,
-      async (tx) => (await findPrintersEach(prints.map((p, n) => ({ ...searchFor(p), printerId: parts[n].candidate.printerId, limit: 1 })), tx)).every((c) => c.length));
+      async (tx) => (await findPrintersEach(prints.map((p, n) => ({ ...searchFor(p, prints), printerId: parts[n].candidate.printerId, limit: 1 })), tx)).every((c) => c.length));
     if (said !== "taken") return said;
     beaten = true;
   }

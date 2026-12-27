@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { statSync } from "node:fs";
+import { existsSync, openSync, statSync } from "node:fs";
 import { createServer, request, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Page, Route } from "@playwright/test";
@@ -238,9 +238,10 @@ test("a new page fades in, and only then, and never for people who want less mov
   }
 });
 
-test("without its database the site keeps its menu, and every page that can do without", async ({ browser }) => {
-  const port = PORT + 2, at = `http://localhost:${port}`;
-  const site = spawn("node", [".next/standalone/serve.mjs"], { env: { ...process.env, ...RUN_ENV, WEB_COPIES: "1", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", APP_URL: at, PORT: String(port), HOSTNAME: "localhost" } as NodeJS.ProcessEnv, stdio: "ignore" });
+test("without its database, and with nowhere to write its log, the site keeps its menu and every page that can do without", async ({ browser }) => {
+  // Linux has a file that is always full. Elsewhere the log is thrown away.
+  const port = PORT + 2, at = `http://localhost:${port}`, nowhere = existsSync("/dev/full") ? openSync("/dev/full", "w") : "ignore";
+  const site = spawn("node", [".next/standalone/serve.mjs"], { env: { ...process.env, ...RUN_ENV, WEB_COPIES: "1", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", APP_URL: at, PORT: String(port), HOSTNAME: "localhost" } as NodeJS.ProcessEnv, stdio: ["ignore", nowhere, nowhere] });
   try {
     await expect.poll(() => fetch(`${at}/api/health`).then((r) => r.status, () => 0)).toBe(503);
     const page = await browser.newPage(), h1 = page.getByRole("heading", { level: 1 }).filter({ visible: true });

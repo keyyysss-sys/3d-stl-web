@@ -99,7 +99,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { p
               {fixable.length ? <Link className="btn btn-go w-full" href={`/quote/${fixable[0].id}`}>Open {fixable[0].title}</Link> : <Link className="btn btn-go w-full" href="/designs">Explore designs</Link>}
             </>}
           {spread && <Notice className="mt-4">Your prints were priced for different suburbs. Paying posts them all to the address below, so check it first.</Notice>}
-          {!ready.length ? null : mode === "off" ? <Notice className="mt-5" title="Payments are not connected yet">This site cannot take orders until its card payments are set up. Your bag is saved.</Notice> : !waiting && (!paying ? <button type="button" className="btn btn-go mt-6 w-full" disabled={busy} onClick={() => setPaying(true)}>Check out</button> : (
+          {!ready.length ? null : mode === "off" ? <Notice className="mt-5" title="You cannot order yet">We are not taking orders and payments yet. Your bag is saved.</Notice> : !waiting && (!paying ? <button type="button" className="btn btn-go mt-6 w-full" disabled={busy} onClick={() => setPaying(true)}>Check out</button> : (
             <Form action={pay} quiet onError={(s) => { if (!s.lost) router.refresh(); }} className="mt-6 grid gap-4">
               {payFor.map((id) => <input key={id} type="hidden" name="quoteIds" value={id} />)}
               <input type="hidden" name="agreed" value={items + post} /><input type="hidden" name="ships" value={posted.length ? "1" : "0"} />

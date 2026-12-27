@@ -1,4 +1,4 @@
-import { and, arrayContains, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, arrayContains, eq, getTableName, inArray, isNull, ne, sql } from "drizzle-orm";
 import { km } from "../../lib/format";
 import { uuidv7 } from "../../lib/ids";
 import { db, schema, type Conn } from "../db";
@@ -13,9 +13,11 @@ export type Maker = typeof M.$inferSelect;
 
 export const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-").slice(0, 60) || "maker";
 
-export async function freeSlug(table: typeof M | typeof schema.designers | typeof schema.designs, name: string, conn: Conn = db): Promise<string> {
+/** A page address nobody has. Two people with one name can join at the same moment, so the second waits until `tx` has saved the first. */
+export async function freeSlug(table: typeof M | typeof schema.designers | typeof schema.designs, name: string, tx: Conn): Promise<string> {
   const base = slugify(name);
-  const taken = new Set((await conn.select({ slug: table.slug }).from(table).where(sql`${table.slug} = ${base} or ${table.slug} like ${`${base}-%`}`)).map((r) => r.slug));
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`slug:${getTableName(table)}:${base.replace(/(-\d+)+$/, "")}`}))`);
+  const taken = new Set((await tx.select({ slug: table.slug }).from(table).where(sql`${table.slug} = ${base} or ${table.slug} like ${`${base}-%`}`)).map((r) => r.slug));
   if (!taken.has(base)) return base;
   for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
@@ -53,7 +55,7 @@ export async function saveMakerProfile(userId: string, i: MakerProfile, spot?: P
   const values = { ...i, lat: point.lat, lng: point.lng, precision: exact ? ("device" as const) : ("locality" as const), publicLat: pub.lat, publicLng: pub.lng };
   if (existing) return (await db.update(M).set(values).where(eq(M.id, id)).returning())[0];
   // The button may have been pressed twice.
-  return (await db.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName) }).onConflictDoUpdate({ target: M.userId, set: i }).returning())[0];
+  return db.transaction(async (tx) => (await tx.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName, tx) }).onConflictDoUpdate({ target: M.userId, set: i }).returning())[0]);
 }
 
 export type PrinterInput = Pick<typeof P.$inferInsert, "modelId" | "nickname" | "nozzleHardened" | "hasEnclosure" | "hasFiltration" | "limitations" | "hourlyRateCents" | "setupFeeCents" | "minimumJobCents"> & { materials: { materialId: string; pricePerKgCents: number; colours: { name: string; hex: string }[]; inStock: boolean }[] };

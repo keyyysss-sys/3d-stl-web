@@ -39,7 +39,7 @@ export async function logEvent(tx: Conn, orderId: string, e: { actor: Actor; use
   await tx.insert(schema.orderEvents).values({ orderId, actor: e.actor, actorUserId: e.userId ?? null, fromStatus: e.from, toStatus: e.to, message: e.message, customerVisible: e.customerVisible ?? true });
 }
 
-/** While it is here it takes up one of the jobs a maker can have at once. */
+/** While it is here it takes up one of the jobs a maker can have at once. So does an open payment page. */
 const WITH_MAKER: OrderStatus[] = ["accepted", "printing"];
 
 /** Somebody may be able to take one of the orders on the waiting list, because they came back or have room again. */
@@ -56,7 +56,7 @@ export async function move(tx: Conn, o: Order, to: OrderStatus, by: { actor: Act
   const [next] = await tx.update(O).set({ ...set, status: to }).where(and(eq(O.id, o.id), eq(O.status, o.status))).returning();
   if (!next) throw new Refused("This order just changed. Refresh and try again.", 409);
   await logEvent(tx, o.id, { actor: by.actor, userId: by.userId, from: o.status, to, message: by.message });
-  if (WITH_MAKER.includes(o.status) && !WITH_MAKER.includes(to)) await lookAtWaiting(tx);
+  if ((WITH_MAKER.includes(o.status) && !WITH_MAKER.includes(to)) || (o.kind === "print" && o.status === "awaiting_payment" && to === "cancelled")) await lookAtWaiting(tx);
   return next;
 }
 

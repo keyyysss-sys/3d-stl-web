@@ -24,6 +24,8 @@ export const POLICY = {
   asksAtOnce: 3,
   maxAsks: 9,
   askHours: 24,
+  /** Somebody at the payment page keeps their place with the maker this long. After that it goes to whoever pays first. */
+  placeKeptMinutes: 10,
   /** Basket payments left open this long are closed. */
   checkoutMinutes: 60,
   /** Uploads, prices and unfinished payments nobody came back to are deleted after this. */

@@ -299,7 +299,7 @@ export async function evaluate(q: Quote): Promise<Outcome> {
 
   const size = sizeOf(a);
   const dest = destOf(q);
-  const search = { need: { size, materialId: q.materialId, autoOrient: q.autoOrient }, method: q.delivery, from: dest, excludeUserId: q.userId };
+  const search = { need: { size, materialId: q.materialId, autoOrient: q.autoOrient }, method: q.delivery, from: dest, excludeUserId: q.userId, quoteIds: [q.id] };
   const chosen = q.printerPinned && q.printerId ? (await findPrinters({ ...search, printerId: q.printerId, limit: 1 }))[0] : undefined;
   const nearest = chosen ? [chosen] : await findPrinters({ ...search, limit: 5 });
   if (!nearest.length) {

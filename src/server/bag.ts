@@ -50,7 +50,7 @@ export async function bagView(v: Viewer): Promise<{ parcels: BagParcel[]; stuck:
   const chosen = await chosenPrinters(picked.map((r) => ({ need: r.manual ? anySize(r.q.materialId) : need(r), method: r.manual ? r.q.delivery : null, excludeUserId: r.q.userId, printerId: r.q.printerId! })));
   const makers = new Map(picked.flatMap((r, n) => (chosen[n] ? [[r.q.id, chosen[n]]] : [])));
   // Where the maker is out, the slicer starts on the next nearest one's printer now, so that paying does not have to wait for it.
-  const without = sliced.filter((r) => !makers.has(r.q.id)), next = await findPrintersEach(without.map((r) => ({ need: need(r), from: destOf(r.q), excludeUserId: r.q.userId, method: r.q.delivery, limit: 1 })));
+  const without = sliced.filter((r) => !makers.has(r.q.id)), next = await findPrintersEach(without.map((r) => ({ need: need(r), from: destOf(r.q), excludeUserId: r.q.userId, quoteIds: rows.map((x) => x.q.id), method: r.q.delivery, limit: 1 })));
   const parts = sliced.flatMap((r) => { const c = makers.get(r.q.id) ?? next[without.indexOf(r)]?.[0]; return c ? [{ ...r, c }] : []; });
   const [slices, rates] = await Promise.all([slicesFor(parts), ratesFor([...makers.values()].map((c) => c.makerId))]);
   await Promise.all(parts.map(async ({ q, size, c }, n) => {

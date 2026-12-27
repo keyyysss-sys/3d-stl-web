@@ -144,6 +144,8 @@ export async function pay(_: State, form: FormData): Promise<State> {
     }) as { quoteIds: string[]; name: string; email: string; remind: boolean; agreed: number; line1?: string; line2?: string | null; place?: string };
     const v = await getViewer();
     await limit(`pay:${v.visitorId ?? v.userId}`, 40, 3600);
+    // A payment page keeps a place with a maker for a while, so nobody may open so many that the makers look full.
+    await limit(`pay:${await clientIp()}`, 100, 3600);
     let shipTo = null;
     if (ships) {
       const p = await placeFrom(i.place!);

@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { reviewDesign } from "@/server/admin/service";
 import { submitDesign } from "@/server/catalogue/service";
@@ -8,6 +8,7 @@ import { db, schema } from "@/server/db";
 import { deliverEmail, sendEmail } from "@/server/email/outbox";
 import { claim, enqueue, markFailed } from "@/server/jobs/queue";
 import { offerOrder } from "@/server/orders/assign";
+import { checkoutQuotes, PriceChanged } from "@/server/orders/checkout";
 import { cancelOrder } from "@/server/orders/customer";
 import { acceptOrder, declineOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { findPrinters } from "@/server/matching/query";
@@ -17,14 +18,15 @@ import { saveMakerProfile, savePrinter } from "@/server/people/makers";
 import { askStudentsAgain } from "@/server/people/students";
 import { PUT } from "@/app/api/files/[id]/content/route";
 import { storage } from "@/server/storage";
-import { createQuote } from "@/server/quotes/service";
+import { createQuote, evaluate, getQuote } from "@/server/quotes/service";
 import { quoteView } from "@/server/quotes/view";
 import { binaryStl, boxTris } from "../shapes";
 import { env, resetEnvForTests } from "@/server/env";
 import { completeUpload, startUpload } from "@/server/files/service";
+import { POLICY } from "@/config";
 import { uuidv7 } from "@/lib/ids";
-import { bought, openShop } from "./shop";
-import { designer, drain, maker, place, profileOf, upload, user, visitor } from "./world";
+import { bought, contact, home, openShop, priced } from "./shop";
+import { designer, drain, maker, pay, place, profileOf, upload, user, visitor } from "./world";
 
 /** What goes wrong only when many people are here at once, or when somebody presses a button twice. */
 const stripe = openShop();
@@ -55,6 +57,73 @@ it("never offers a maker more jobs than they said they can have, however many ar
   // The near one is full first, the far one takes the next two, and the rest wait instead of being forgotten.
   expect([await has(near.id), await has(far.id)]).toEqual([2, 2]);
   expect(await db.$count(O, eq(O.status, "waitlisted"))).toBe(4);
+});
+
+it("takes no more payments for a maker than they have places, however many people press Pay together", async () => {
+  await maker("Coburg Prints", "coburg vic", { profile: { maxOpenJobs: 2 } });
+  await maker("Geelong Prints", "geelong vic", { profile: { maxOpenJobs: 2 }, hourly: 900 });
+  const O = schema.orders, first = await priced(visitor()), buyers: { v: ReturnType<typeof visitor>; q: typeof first }[] = [];
+  for (let i = 0; i < 6; i++) {
+    const v = visitor(), [q] = await db.insert(schema.quotes).values({ ...first, id: uuidv7(), visitorId: v.visitorId! }).returning();
+    buyers.push({ v, q });
+  }
+  const press = ({ v, q }: (typeof buyers)[number], agreedTotalCents = q.price!.totalCents) => checkoutQuotes(v, { quoteIds: [q.id], contact, shipTo: home, agreedTotalCents });
+  const said = await Promise.allSettled(buyers.map((b) => press(b)));
+  expect(said.filter((x) => x.status === "fulfilled")).toHaveLength(2);
+  // Everybody else hears the next maker's price before they pay anything, and can take that one.
+  const late = buyers.filter((_, i) => said[i].status === "rejected"), dearer = said.flatMap((x) => (x.status === "rejected" ? [x.reason] : []));
+  expect(dearer.every((e) => e instanceof PriceChanged)).toBe(true);
+  expect(dearer[0].message).toBe("Coburg Prints cannot take this any more. This is now the price from Geelong Prints in Geelong. Please check it and confirm again.");
+  await press(late[0], (await getQuote(late[0].v, late[0].q.id)).price!.totalCents);
+
+  for (const o of await db.select().from(O).where(eq(O.status, "awaiting_payment"))) await pay(stripe, o.checkoutId);
+  await drain();
+  expect(await db.$count(schema.assignments, eq(schema.assignments.status, "offered"))).toBe(3);
+  expect(await db.$count(O, inArray(O.status, ["needs_customer", "waitlisted"]))).toBe(0);
+
+  // A page that was opened and left lets go of its place after a while.
+  await db.update(O).set({ status: "awaiting_payment", createdAt: new Date(Date.now() - (POLICY.placeKeptMinutes + 1) * 60_000) });
+  await db.update(schema.assignments).set({ status: "withdrawn" });
+  expect((await evaluate((await db.select().from(schema.quotes).where(eq(schema.quotes.id, late[1].q.id)))[0])).printerId).toBe(first.printerId);
+});
+
+it("asks again when the print moves to another maker, even for the same price, and says so when everybody is busy", async () => {
+  const near = await maker("Coburg Prints", "coburg vic"), far = await maker("Geelong Prints", "geelong vic");
+  const v = visitor(), q = await priced(v), press = () => checkoutQuotes(v, { quoteIds: [q.id], contact, shipTo: home, agreedTotalCents: q.price!.totalCents });
+  const busy = (id: string) => db.update(schema.makers).set({ pausedAt: null, maxOpenJobs: 1 }).where(eq(schema.makers.id, id));
+  const other = async () => { const w = visitor(), x = await priced(w); await checkoutQuotes(w, { quoteIds: [x.id], contact, shipTo: home, agreedTotalCents: x.price!.totalCents }); };
+  await busy(near.id);
+  await other();
+  await expect(press()).rejects.toThrow("Geelong Prints in Geelong");
+  expect((await getQuote(v, q.id)).price!.totalCents).toBe(q.price!.totalCents);
+  // Now there is nobody left, in this plastic or any other.
+  await busy(far.id);
+  await other();
+  await expect(press()).rejects.toThrow("No available printer");
+  const now = await quoteView(v, q.id), mat = now.materials.filter((m) => m.makers > 0);
+  expect(mat.map((m) => m.id)).toContain(q.materialId);
+  expect(mat.filter((m) => m.free)).toEqual([]);
+});
+
+it("does not let somebody's own open payment page stand in their way", async () => {
+  await maker("Coburg Prints", "coburg vic", { profile: { maxOpenJobs: 1 } });
+  await maker("Geelong Prints", "geelong vic", { profile: { maxOpenJobs: 1 }, hourly: 900 });
+  const v = visitor(), one = await priced(v), two = await priced(v), O = schema.orders;
+  const both = () => checkoutQuotes(v, { quoteIds: [one.id, two.id], contact, shipTo: home, agreedTotalCents: 0 }).catch((e) => e);
+  // Two prints from one maker go in one parcel, which is one job. So they fit in the last place.
+  const total = ((await both()) as PriceChanged).totalCents, pay2 = () => checkoutQuotes(v, { quoteIds: [one.id, two.id], contact, shipTo: home, agreedTotalCents: total });
+  await pay2();
+  // They come back to look at something, and press Pay once more.
+  expect((await quoteView(v, one.id)).printer?.printerId).toBe(one.printerId);
+  expect((await evaluate(await getQuote(v, one.id))).printerId).toBe(one.printerId);
+  await pay2();
+  const [open] = await db.select().from(O).where(eq(O.status, "awaiting_payment"));
+  expect(await db.$count(O, eq(O.status, "awaiting_payment"))).toBe(2);
+  // Paid, and the search for a maker does not trip over the place this very order keeps.
+  await pay(stripe, open.checkoutId);
+  await drain();
+  const asked = await db.select().from(schema.assignments);
+  expect(asked.map((x) => x.printerId)).toEqual([one.printerId, one.printerId]);
 });
 
 it("gives a waiting order to a maker as soon as they have room again, whichever way their last job ended", async () => {
@@ -111,10 +180,16 @@ it("waits when Resend says we are too fast, and does not give an email up for th
 
 it("saves a first profile once when the button is pressed twice", async () => {
   const [a, b] = [await user("Ana"), await user("Ben")], p = await place("brunswick vic");
-  const first = () => saveMakerProfile(a.id, { displayName: "Ana", bio: "", addressLine1: "1 Road", suburb: p.suburb, state: p.state, postcode: p.postcode, dailyPrintHours: 12, maxOpenJobs: 4, handlingDays: 1, cutoffHour: 12, workdays: [1], offersShipping: true, offersCollection: false, collectionNotes: "", abn: null, gstRegistered: false });
-  await Promise.all([first(), first(), first()]);
+  const ana = (displayName = "Ana") => ({ displayName, bio: "", addressLine1: "1 Road", suburb: p.suburb, state: p.state, postcode: p.postcode, dailyPrintHours: 12, maxOpenJobs: 4, handlingDays: 1, cutoffHour: 12, workdays: [1], offersShipping: true, offersCollection: false, collectionNotes: "", abn: null, gstRegistered: false });
+  await Promise.all([1, 2, 3].map(() => saveMakerProfile(a.id, ana())));
   await Promise.all([1, 2, 3].map(() => saveDesignerProfile(b.id, profileOf("Ben"))));
   expect([await db.$count(schema.makers), await db.$count(schema.designers)]).toEqual([1, 1]);
+
+  // Eight people with the same name join at the same moment. Each has a page of their own.
+  const same = await Promise.all(Array.from({ length: 8 }, () => user("Sam")));
+  await Promise.all(same.flatMap((u) => [saveDesignerProfile(u.id, profileOf("Sam")), saveMakerProfile(u.id, ana("Sam"))]));
+  const own = [...(await db.select({ slug: schema.designers.slug }).from(schema.designers)), ...(await db.select({ slug: schema.makers.slug }).from(schema.makers))].map((r) => r.slug).filter((s) => s.startsWith("sam"));
+  expect(own.sort()).toEqual(["sam", "sam-2", "sam-3", "sam-4", "sam-5", "sam-6", "sam-7", "sam-8"].flatMap((s) => [s, s]));
 });
 
 it("checks a printer again when it becomes another model", async () => {

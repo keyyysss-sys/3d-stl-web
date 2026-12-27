@@ -6,7 +6,7 @@ To look at the marketplace before putting it anywhere, start the demo in the [RE
 
 ## The first deploy
 
-You need a machine that runs Docker, and a domain. Four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once.
+You need a machine that runs Docker, and a domain. Four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once. Have at least 20 GB of disk free. On its first day the worker copies NASA's free models, with their pictures, and the first 65 of them took almost half a gigabyte in our test. A full disk stops uploads and prices, so set an alarm on it.
 
 1. Point the domain at the machine, and open ports 80 and 443.
 
@@ -35,6 +35,12 @@ You need a machine that runs Docker, and a domain. Four processor cores and 8 GB
 **If something in front already speaks HTTPS**, such as nginx or a load balancer, leave `COMPOSE_PROFILES` empty and send its traffic to port 3000. Only the machine itself can reach that port, so for a load balancer elsewhere set `WEB_ADDRESS=0.0.0.0` and let your firewall keep everybody else out. What stands in front must **set** `X-Forwarded-For` to the visitor's address or add it at the end, and `TRUSTED_PROXIES` says how many such hops there are. If it is wrong, all visitors share one rate limit, or can fake their way around it.
 
 Without Docker, the same steps are `npm ci`, `npm run setup`, `npm run build` and `npm start`, with `npm run build:worker` and `npm run start:worker` for the worker. They read their settings from the environment, or from `.env.local`.
+
+### Opening to makers first
+
+A shop needs somebody who prints before it needs customers, and this can start without card payments. Leave `PAYMENTS=off` and `SHOW_DEMO=false`. Makers and designers can then join, add their printers and be checked by you, and visitors can look around and see prices. The strip on top says that nobody can order yet, and so does every place where they would pay.
+
+It does need **working email**: a maker can only send a printer for checking after they confirm their address. So set up [Resend](INTEGRATIONS.md) first, on your own domain. When there are makers, connect Stripe and set `PAYMENTS=stripe`. Each maker then sets up their payouts, which they cannot do before.
 
 ## With the site on Netlify
 
@@ -99,6 +105,7 @@ What gives way first is the slicer, not the pages. Measured on one machine with 
 | --- | --- | --- |
 | Looking around | 13 to 24 ms of server time a page | 1,000 people clicking at the same moment all had their pages. Half of the answers took under 0.02 seconds, the slowest twentieth 0.6 |
 | Pages for somebody who has saved, asked for or bought something | 30 to 45 ms a page, because each is made for one person | About 100 pages a second. With 1,000 people at once, of whom 300 were like this and 100 uploaded a file, nothing failed. Half of these pages came within 0.9 seconds and the slowest twentieth took 2.6 to 3.4 |
+| Ordering a listed design, from opening it to the order page | About 180 ms of server time | Five new buyers a second is comfortable: each step took under 0.3 seconds, the slowest twentieth aside. Above eight a second a queue builds up. When 1,000 came within 20 seconds, nothing failed, and half of them waited over 14 seconds after pressing **Pay** |
 | A price for an uploaded part | About 9 seconds of slicing, three at a time | **About 20 slicer runs a minute.** One price needs one run, and the other makers' prices beside it up to five more. First prices go first |
 
 So a busy hour is about workers. In this order:

@@ -9,6 +9,7 @@ import { Refused } from "../errors";
 import { listedOf } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { suburbPoint } from "../geo";
+import { oversold } from "../matching/query";
 import { payments, type Line } from "../payments/driver";
 import { intoParcels } from "../quotes/parcels";
 import { mustBeAble } from "../quotes/manual";
@@ -20,10 +21,18 @@ import { add } from "./parcel";
 
 export type Contact = { name: string; email: string; /** They asked for one email if they do not finish. */ remind?: boolean };
 
-/** The total moved between the page the customer saw and the moment they pressed pay. */
+/** The total, or who prints it, changed between the page the customer saw and the moment they pressed pay. */
 export class PriceChanged extends Refused {
-  constructor(public totalCents: number) {
-    super("The total has changed since you opened this page. Please check it and confirm again.", 409);
+  constructor(public totalCents: number, moved: { from: string; to: string; suburb: string }[] = []) {
+    const [m] = moved;
+    super(`${moved.length > 1 ? "Some of these prints have moved to another maker, because theirs cannot take them any more." : m ? `${m.from} cannot take this any more. This is now the price from ${m.to} in ${m.suburb}.` : "The total has changed since you opened this page."} Please check it and confirm again.`, 409);
+  }
+}
+
+/** The maker's last place went to somebody else between working out the price and opening the payment page. */
+class Taken extends Refused {
+  constructor() {
+    super("Many people are ordering at this moment, and somebody was quicker. You have not been charged. Please try again.", 409);
   }
 }
 
@@ -57,6 +66,8 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
     await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, remind: contact.remind, totalCents, expiresAt });
     await tx.insert(O).values(drafts.map(({ line: _line, ...d }, n) => ({ ...d, id: ids[n], code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(ids[n])) })));
     await tx.insert(schema.payments).values({ id: paymentId, checkoutId, provider: driver.name, amountCents: totalCents });
+    // A price a maker gave by hand is theirs whatever else they have.
+    if (await oversold(tx, quotes.flatMap((q) => (q.basis === "sliced" && q.printerId ? [q.printerId] : [])))) throw new Taken();
   });
   try {
     const s = await driver.createSession({ checkoutId, email: contact.email, lines: drafts.map((d) => d.line), successUrl: site(`/checkout/done?c=${checkoutId}`), cancelUrl: site(back), expiresAt, attempt: paymentId });
@@ -69,8 +80,30 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
   }
 }
 
-/** Turns the bag into one payment. Prices are worked out again on the server first. */
-export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; contact: Contact; shipTo: ShipTo | null; agreedTotalCents: number }): Promise<{ url: string }> {
+/** Prints whose maker had no room left, or stopped, since the customer saw the price. They chose somebody nearby and not just a sum, so they get to see who it is now. */
+async function movedOn(before: Quote[], after: Quote[]): Promise<{ from: string; to: string; suburb: string }[]> {
+  const pairs = after.flatMap((q, n) => (before[n].printerId && q.printerId && before[n].printerId !== q.printerId ? [[before[n].printerId, q.printerId] as const] : []));
+  if (!pairs.length) return [];
+  const P = schema.printers, M = schema.makers;
+  const who = new Map((await db.select({ id: P.id, makerId: M.id, name: M.displayName, suburb: M.suburb }).from(P).innerJoin(M, eq(M.id, P.makerId)).where(inArray(P.id, pairs.flat()))).map((p) => [p.id, p]));
+  return pairs.flatMap(([a, b]) => { const from = who.get(a)!, to = who.get(b)!; return from.makerId === to.makerId ? [] : [{ from: from.name, to: to.name, suburb: to.suburb ?? to.name }]; });
+}
+
+type Buy = { quoteIds: string[]; contact: Contact; shipTo: ShipTo | null; agreedTotalCents: number };
+
+/** Turns the bag into one payment. When somebody else has just taken the maker's last place, the next maker's price is worked out, and that one has to be agreed to as well. */
+export async function checkoutQuotes(viewer: Viewer, i: Buy): Promise<{ url: string }> {
+  for (let left = 4; ; left--) {
+    try {
+      return await buy(viewer, i);
+    } catch (e) {
+      if (!(e instanceof Taken) || !left) throw e;
+    }
+  }
+}
+
+/** Prices are worked out again on the server first. */
+async function buy(viewer: Viewer, i: Buy): Promise<{ url: string }> {
   if (!i.quoteIds.length) throw new Refused("Your bag is empty.");
   if (!payments()) throw new Refused(PAYMENTS_OFF, 503);
   // Theirs, before anything happens to it.
@@ -102,7 +135,8 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
   if (stuck) throw new Refused(`${stuck.title}: ${stuck.problem ?? "we are still working out the price."}`, 409);
   const parcels = await intoParcels(quotes);
   const total = add(parcels, (p) => add(p.prints, (x) => x.price.totalCents));
-  if (total !== i.agreedTotalCents) throw new PriceChanged(total);
+  const moved = await movedOn(before, quotes);
+  if (moved.length || total !== i.agreedTotalCents) throw new PriceChanged(total, moved);
 
   const materials = new Map((await db.select().from(schema.materials)).map((m) => [m.id, m.name]));
   return openCheckout(viewer, i.contact, parcels.flatMap(({ prints, timing }) => {

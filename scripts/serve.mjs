@@ -10,6 +10,8 @@ import { ready } from "./ready.mjs";
 
 const copies = Math.max(1, Math.floor(Number(process.env.WEB_COPIES)) || Math.min(4, availableParallelism()));
 const log = (level, msg, more) => console.log(JSON.stringify({ level, msg, ...more }));
+// A log that cannot be written, for example because the disk is full, must not stop the site.
+for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
 // A proxy keeps connections open to use again, Caddy for two minutes. If we closed one first, a payment sent down it just then would fail.
 process.env.KEEP_ALIVE_TIMEOUT ??= "130000";
 
