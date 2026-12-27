@@ -1,8 +1,11 @@
+import { textOf } from "@/server/body";
 import { recordEmailEvent, verifyResend } from "@/server/email/outbox";
+import { endpointOutside } from "@/server/http";
 
-export async function POST(req: Request) {
-  const body = await req.text();
-  if (!verifyResend(req.headers, body)) return Response.json({ received: false }, { status: 400 });
+/** Resend reports what became of each email here. */
+export const POST = (req: Request) => endpointOutside(async () => {
+  const body = await textOf(req, 2 * 1024 * 1024);
+  if (!verifyResend(req.headers, body)) return false;
   await recordEmailEvent(JSON.parse(body));
-  return Response.json({ received: true });
-}
+  return true;
+});

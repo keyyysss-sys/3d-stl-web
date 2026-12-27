@@ -29,7 +29,9 @@ export async function invite(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { code: f.text("brief", 20), designerIds: f.ids() });
     if (!i.designerIds.length) throw new Refused("Tick at least one designer.");
-    await inviteDesigners(await getViewer(), i.code, i.designerIds);
+    const v = await getViewer();
+    await limit(`invite:${v.visitorId ?? v.userId}`, 60, 86_400);
+    await inviteDesigners(v, i.code, i.designerIds);
     redirect(`/requests/${i.code}`);
   });
 }
@@ -49,6 +51,8 @@ export async function hire(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { code: f.text("brief", 20), proposalId: f.id(), ...(form.has("email") && { email: f.email() }) }) as { code: string; proposalId: string; email?: string };
     const v = await getViewer();
+    await limit(`pay:${v.visitorId ?? v.userId}`, 40, 3600);
+    await limit(`pay:${await clientIp()}`, 100, 3600);
     const { url } = await acceptProposal(v, i.code, i.proposalId, i.email);
     await track(v.visitorId, "proposal_accepted", "brief");
     redirect(url);
@@ -75,7 +79,10 @@ export async function approve(_: State, form: FormData): Promise<State> {
 /** The last project ended without a design. Same brief, new choice of designers. */
 export async function askSomeoneElse(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const r = await copyRequest(await getViewer(), read(form, { code: f.text("brief", 20) }).code);
+    const v = await getViewer();
+    await limit(`brief:${v.visitorId ?? v.userId}`, 12, 86_400);
+    await limit(`brief:${await clientIp()}`, 200, 86_400);
+    const r = await copyRequest(v, read(form, { code: f.text("brief", 20) }).code);
     redirect(`/requests/${r.code}?choose=1`);
   });
 }

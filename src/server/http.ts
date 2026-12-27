@@ -4,6 +4,17 @@ import { z } from "zod";
 import { describeError } from "../lib/describe-error";
 import { Refused } from "./errors";
 
+/** Runs an endpoint that another company sends messages to. `take` says whether the message really came from them. Anything but a 200 makes them send it again. */
+export async function endpointOutside(take: () => Promise<boolean>): Promise<Response> {
+  try {
+    const received = await take();
+    return Response.json({ received }, { status: received ? 200 : 400 });
+  } catch (e) {
+    if (e instanceof Refused) return Response.json({ received: false }, { status: e.status });
+    throw e;
+  }
+}
+
 /** Runs a JSON endpoint. Problems we can explain keep their message; the rest are logged and stay vague. */
 export async function endpoint<T>(req: Request, fn: () => Promise<T>): Promise<NextResponse> {
   // Browsers say where a request came from. Another site has no business posting here.

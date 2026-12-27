@@ -10,9 +10,12 @@ export type Point = { lat: number; lng: number };
 export type Precision = "address" | "device" | "locality";
 export type Place = Point & { suburb: string; state: State; postcode: string };
 
+/** Longer than any suburb with its state and postcode. The words may come from a cookie, and the pattern below takes far too long over 15 KB of commas. */
+const LONGEST = 80;
+
 /** Suburbs by name or postcode, best match first. */
 export async function searchPlaces(q: string, limit = 8): Promise<Place[]> {
-  const text = noNul(q).trim().toLowerCase().replace(/[%_\\]/g, "");
+  const text = noNul(q.slice(0, LONGEST)).trim().toLowerCase().replace(/[%_\\]/g, "");
   if (text.length < 2) return [];
   const [, name, state, code] = /^(.*?)(?:[\s,]+(nsw|vic|qld|sa|wa|tas|nt|act))?(?:[\s,]+(\d{4}))?$/.exec(text) ?? [];
   const l = schema.localities;

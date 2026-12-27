@@ -6,10 +6,11 @@ import { z } from "zod";
 import { attempt, explain, f, read, type State } from "@/server/action";
 import { clientIp, getViewer } from "@/server/auth/viewer";
 import { setInBag } from "@/server/bag";
+import type { Viewer } from "@/server/files/service";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
 import { limit } from "@/server/limits";
-import { checkoutQuotes } from "@/server/orders/checkout";
+import { askForPlaces, checkoutQuotes } from "@/server/orders/checkout";
 import { getPlace, setPlace } from "@/server/place";
 import { chooseManualQuote, requestManualQuote, writeAboutPrice } from "@/server/quotes/manual";
 import { createQuote, getQuote, setUnits, updateQuote, type QuotePatch } from "@/server/quotes/service";
@@ -31,13 +32,18 @@ export async function choosePlace(_: State, form: FormData): Promise<State> {
   });
 }
 
+/** Working out a price takes the slicer a while, so nobody gets to ask for thousands. */
+async function mayAskPrice(v: Viewer) {
+    await limit(`quote:${v.visitorId ?? v.userId}`, 120, 3600);
+    await limit(`quote:${await clientIp()}`, 1000, 3600);
+}
+
 /** Journey A. One press from a listing to a priced page. */
 export async function printDesign(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { designId } = read(form, { designId: f.id() });
     const v = await getViewer();
-    await limit(`quote:${v.visitorId ?? v.userId}`, 120, 3600);
-    await limit(`quote:${await clientIp()}`, 1000, 3600);
+    await mayAskPrice(v);
     const id = await createQuote(v, { designId }, await getPlace());
     await track(v.visitorId, "print_design", "design", id);
     redirect(`/quote/${id}`);
@@ -48,8 +54,7 @@ export async function printDesign(_: State, form: FormData): Promise<State> {
 export async function quoteUpload(fileId: string, wanted?: { printerId: string; slug: string }): Promise<{ url: string } | { error: string }> {
   try {
     const v = await getViewer();
-    await limit(`quote:${v.visitorId ?? v.userId}`, 120, 3600);
-    await limit(`quote:${await clientIp()}`, 1000, 3600);
+    await mayAskPrice(v);
     const id = await createQuote(v, { fileId: z.uuid().parse(fileId) }, await getPlace(), wanted && z.uuid().parse(wanted.printerId));
     return { url: `/quote/${id}${wanted ? `?with=${encodeURIComponent(z.string().max(80).parse(wanted.slug))}` : ""}` };
   } catch (e) {
@@ -60,8 +65,9 @@ export async function quoteUpload(fileId: string, wanted?: { printerId: string; 
 /** Journey C. A finished design goes to a printer with nothing re-uploaded. */
 export async function printProject(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const { projectId } = read(form, { projectId: f.id() });
-    redirect(`/quote/${await createQuote(await getViewer(), { projectId }, await getPlace())}`);
+    const { projectId } = read(form, { projectId: f.id() }), v = await getViewer();
+    await mayAskPrice(v);
+    redirect(`/quote/${await createQuote(v, { projectId }, await getPlace())}`);
   });
 }
 
@@ -85,6 +91,7 @@ export async function changeQuote(id: string, change: Change): Promise<{ view: Q
     }
     const v = await getViewer();
     await limit(`change:${v.visitorId ?? v.userId}`, 400, 3600);
+    await limit(`change:${await clientIp()}`, 4000, 3600);
     if (units) {
       await limit(`units:${v.visitorId ?? v.userId}`, 30, 3600);
       await setUnits(v, z.uuid().parse(id), units);
@@ -98,6 +105,7 @@ export async function changeQuote(id: string, change: Change): Promise<{ view: Q
 export async function toggleBag(id: string, inBag: boolean): Promise<State> {
   return attempt(async () => {
     const v = await getViewer();
+    await limit(`bag:${v.visitorId ?? v.userId}`, 300, 3600);
     await setInBag(v, z.uuid().parse(id), inBag);
     if (inBag) await track(v.visitorId, "bag_add", journeyOf(await getQuote(v, id)), id);
     refresh();
@@ -144,8 +152,9 @@ export async function pay(_: State, form: FormData): Promise<State> {
     }) as { quoteIds: string[]; name: string; email: string; remind: boolean; agreed: number; line1?: string; line2?: string | null; place?: string };
     const v = await getViewer();
     await limit(`pay:${v.visitorId ?? v.userId}`, 40, 3600);
-    // A payment page keeps a place with a maker for a while, so nobody may open so many that the makers look full.
-    await limit(`pay:${await clientIp()}`, 100, 3600);
+    const from = await clientIp();
+    await limit(`pay:${from}`, 100, 3600);
+    await askForPlaces(from, i.quoteIds);
     let shipTo = null;
     if (ships) {
       const p = await placeFrom(i.place!);
@@ -164,6 +173,7 @@ export async function toggleSave(_: State, form: FormData): Promise<State> {
     const i = read(form, { kind: f.pick(["design", "designer", "printer"]), id: f.id(), on: f.tick() });
     const v = await getViewer();
     await limit(`save:${v.userId ?? v.visitorId}`, 300, 3600);
+    await limit(`save:${await clientIp()}`, 3000, 3600);
     await setSaved(v, { kind: i.kind, id: i.id }, i.on);
     refresh();
     return i.on ? "Saved" : "Removed";

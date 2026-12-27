@@ -65,6 +65,8 @@ export async function reportThis(_: State, form: FormData): Promise<State> {
     const i = read(form, { kind: f.pick(["review", "design"]), id: f.id(), reason: f.text("a reason", 1000, 5) });
     const v = await getViewer();
     await limit(`report:${v.visitorId ?? v.userId}`, 10, 86_400);
+    // Each one waits for a person here to read it, and a browser can throw its number away.
+    await limit(`report:${await clientIp()}`, 100, 86_400);
     await reportContent(v, i.kind === "review" ? { reviewId: i.id } : { designId: i.id }, i.reason);
     return "Thank you. A person will look at this.";
   });
@@ -76,6 +78,8 @@ export async function orderAgain(_: State, form: FormData): Promise<State> {
     const { v, order } = await mine(form);
     const [q] = order.quoteId ? await db.select().from(schema.quotes).where(eq(schema.quotes.id, order.quoteId)) : [];
     if (!q) throw new Refused("This order cannot be repeated.");
+    await limit(`quote:${v.visitorId ?? v.userId}`, 120, 3600);
+    await limit(`quote:${await clientIp()}`, 1000, 3600);
     const id = await repeatQuote(v, q, await getPlace());
     await track(v.visitorId, "print_design", "none", id);
     redirect(`/quote/${id}`);

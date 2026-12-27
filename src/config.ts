@@ -26,8 +26,14 @@ export const POLICY = {
   askHours: 24,
   /** Somebody at the payment page keeps their place with the maker this long. After that it goes to whoever pays first. */
   placeKeptMinutes: 10,
+  /** For how many prints one internet address can hold a place like that at once. Two full bags, and then some for a whole school. */
+  placesAtOnce: 60,
   /** Basket payments left open this long are closed. */
   checkoutMinutes: 60,
+  /** How long the worker spends reading 3D files from one internet address in an hour before the rest of them wait. An ordinary file takes a second or two. */
+  readingSecondsAnHour: 1200,
+  /** How many emails a day go to one address that somebody typed and nobody has shown to be theirs. */
+  mailsToTyped: 40,
   /** Uploads, prices and unfinished payments nobody came back to are deleted after this. */
   keepUnusedDays: 60,
   /** What an email said is deleted after this. That it was sent stays on record. */

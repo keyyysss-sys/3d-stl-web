@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -20,7 +20,7 @@ export interface Storage {
   get(key: string, most?: number): Promise<Buffer>;
   size(key: string): Promise<number | null>;
   /** Only where files are on our own disk: takes a file in, or hands one out, bit by bit, so that a big one is never in memory as a whole. */
-  disk?: { take(key: string, from: AsyncIterable<Uint8Array>, most: number): Promise<number>; give(key: string): ReadableStream<Uint8Array> };
+  disk?: { take(key: string, from: AsyncIterable<Uint8Array>, most: number): Promise<number>; give(key: string): ReadableStream<Uint8Array>; /** How many bytes still fit. */ room(): Promise<number> };
   remove(key: string): Promise<void>;
   uploadTarget(fileId: string, key: string, contentType: string): Promise<UploadTarget>;
   /** An address that hands this one file over for a minute, or null where files are on our own disk. */
@@ -75,6 +75,11 @@ function local(): Storage {
           throw e;
         }
         return size;
+      },
+      async room() {
+        await mkdir(root, { recursive: true });
+        const { bavail, bsize } = await statfs(root);
+        return bavail * bsize;
       },
       give: (key) => Readable.toWeb(createReadStream(path(key))) as ReadableStream<Uint8Array>,
     },

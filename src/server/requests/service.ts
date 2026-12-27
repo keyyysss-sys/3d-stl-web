@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { date, money } from "../../lib/format";
 import { humanCode, uuidv7 } from "../../lib/ids";
@@ -10,7 +10,7 @@ import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
 import { formatFromName } from "../mesh/types";
 import { closeEarlierAttempts } from "../orders/attempts";
-import { openCheckout } from "../orders/checkout";
+import { CHANGED, openCheckout } from "../orders/checkout";
 import { hashToken, lockOrder, move, O, orderToken, requestLink, site, tokenMatches, userEmail } from "../orders/core";
 import { scheduleFinish } from "../orders/finish";
 import { finishOrder, openRefund } from "../payments/service";
@@ -116,7 +116,7 @@ async function invite(tx: Tx, r: DesignRequest, designerIds: string[]): Promise<
 export const URGENCY: Record<DesignRequest["urgency"], string> = { flexible: "No rush", month: "Within a month", week: "Within a week", urgent: "As soon as possible" };
 
 export async function inviteDesigners(viewer: ReqViewer, code: string, designerIds: string[]): Promise<void> {
-  const r = await getRequestFor(viewer, code);
+  const r = await getRequestFor({ ...viewer, staff: false }, code);
   if (r.status !== "open") throw new Refused(r.status === "closed" ? CLOSED : "You have already hired a designer for this.", 409);
   await db.transaction(async (tx) => {
     const now = await tx.select({ id: Inv.designerId, standing }).from(Inv).innerJoin(D, eq(D.id, Inv.designerId)).where(eq(Inv.requestId, r.id)).for("update", { of: Inv });
@@ -185,7 +185,7 @@ export async function declineInvite(userId: string, code: string, undo = false):
 
 /** Hiring: agree the scope, then pay. The project starts only once payment is confirmed. This is the first time we need an email. */
 export async function acceptProposal(viewer: ReqViewer, code: string, proposalId: string, typed?: string | null): Promise<{ url: string }> {
-  const r = await getRequestFor(viewer, code), email = typed || r.email;
+  const r = await getRequestFor({ ...viewer, staff: false }, code), email = typed || r.email;
   if (r.status === "closed") throw new Refused(CLOSED, 409);
   if (!email) throw new Refused("Enter your email, so we can send your receipt and tell you when the files are ready.");
   const [p] = await db.select().from(Prop).where(and(eq(Prop.id, proposalId), eq(Prop.requestId, r.id)));
@@ -196,11 +196,15 @@ export async function acceptProposal(viewer: ReqViewer, code: string, proposalId
   if (d.status !== "active") throw new Refused(`${d.displayName} is no longer taking work here, so this quote cannot be used. Choose another one, or ask somebody else.`, 409);
   if (existing) await closeEarlierAttempts({ projectId: existing.id });
   const project = await db.transaction(async (tx) => {
+    // Two quotes can be chosen in the same moment, in two tabs. They go one after the other.
+    await tx.select({ id: Req.id }).from(Req).where(eq(Req.id, r.id)).for("no key update");
     // Choosing a different quote before paying replaces the first choice.
     await tx.update(Prop).set({ status: "submitted" }).where(and(eq(Prop.requestId, r.id), eq(Prop.status, "accepted")));
     await tx.update(Prop).set({ status: "accepted" }).where(eq(Prop.id, p.id));
     const values = { requestId: r.id, proposalId: p.id, designerId: p.designerId };
     const [row] = await tx.insert(Proj).values(values).onConflictDoUpdate({ target: Proj.requestId, set: values }).returning();
+    // The other one has a payment page already. What is paid for has to be what gets made.
+    if (await tx.$count(O, and(eq(O.projectId, row.id), ne(O.status, "cancelled")))) throw new Refused(CHANGED, 409);
     if (email !== r.email) await tx.update(Req).set({ email }).where(eq(Req.id, r.id));
     return row;
   });
@@ -209,7 +213,10 @@ export async function acceptProposal(viewer: ReqViewer, code: string, proposalId
     kind: "design", title: r.title, projectId: project.id, designerId: p.designerId, totalCents: p.priceCents, platformFeeCents: fee,
     price: { materialCents: 0, machineCents: 0, setupCents: 0, minimumTopUpCents: 0, itemsCents: p.priceCents, shippingCents: 0, shippingLabel: "", shippingSource: "manual", totalCents: p.priceCents, platformFeeCents: fee, earningsCents: p.priceCents - fee, gstIncludedCents: 0, grams: 0, printSeconds: 0 },
     line: { name: `Design work: ${r.title}`, detail: `By ${d.displayName}, ready in ${p.deliveryDays} days, ${p.revisions} rounds of changes`, amountCents: p.priceCents },
-  }], `/requests/${r.code}`);
+  }], `/requests/${r.code}`, [], async (tx) => {
+    const [now] = await tx.select().from(Proj).where(eq(Proj.id, project.id)).for("update");
+    if (now.proposalId !== p.id || now.stage !== "awaiting_payment" || (await tx.$count(O, and(eq(O.projectId, project.id), ne(O.status, "cancelled"))))) throw new Refused(CHANGED, 409);
+  });
 }
 
 /** The customer no longer needs it. Everyone still thinking about a price is told, so nobody works for nothing. */

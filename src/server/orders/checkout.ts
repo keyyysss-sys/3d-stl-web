@@ -9,6 +9,7 @@ import { Refused } from "../errors";
 import { listedOf } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { suburbPoint } from "../geo";
+import { spend } from "../limits";
 import { oversold } from "../matching/query";
 import { payments, type Line } from "../payments/driver";
 import { intoParcels } from "../quotes/parcels";
@@ -40,6 +41,8 @@ export const PAYMENTS_OFF = "Card payments are not connected on this site yet, s
 
 type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCents" | "platformFeeCents" | "quoteId" | "projectId" | "designerId" | "delivery" | "parcelId" | "shipTo" | "destLat" | "destLng" | "dispatchBy" | "arriveFrom" | "arriveTo"> & { line: Line };
 
+export const CHANGED = "This changed while we were opening the payment page. You have not been charged. Please check it and try again.";
+
 /**
  * Somebody can have the same print open twice: a second press of the button, or its price page in another tab. What they pay for has to be
  * what the price was for, so these must still be as they were read, and not on their way to being paid already.
@@ -47,11 +50,11 @@ type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCent
 async function mustBeStill(tx: Conn, quotes: Quote[]): Promise<void> {
   const Q = schema.quotes, ids = quotes.map((q) => q.id);
   const now = new Map((await tx.select({ id: Q.id, updatedAt: Q.updatedAt }).from(Q).where(inArray(Q.id, ids)).orderBy(Q.id).for("update")).map((q) => [q.id, q.updatedAt.getTime()]));
-  if (quotes.some((q) => now.get(q.id) !== q.updatedAt.getTime()) || (await tx.$count(O, and(inArray(O.quoteId, ids), ne(O.status, "cancelled"))))) throw new Refused("This changed while we were opening the payment page. You have not been charged. Please check it and try again.", 409);
+  if (quotes.some((q) => now.get(q.id) !== q.updatedAt.getTime()) || (await tx.$count(O, and(inArray(O.quoteId, ids), ne(O.status, "cancelled"))))) throw new Refused(CHANGED, 409);
 }
 
-/** Saves the unpaid order, then opens a payment page for exactly that amount. */
-export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Draft[], back: string, quotes: Quote[] = []): Promise<{ url: string }> {
+/** Saves the unpaid order, then opens a payment page for exactly that amount. `still` throws when what it is for has changed since it was read. */
+export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Draft[], back: string, quotes: Quote[], still: (tx: Conn) => Promise<void>): Promise<{ url: string }> {
   const driver = payments();
   if (!driver) throw new Refused(PAYMENTS_OFF, 503);
   if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your order.");
@@ -62,7 +65,7 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
   const checkoutId = uuidv7();
   const paymentId = uuidv7();
   await db.transaction(async (tx) => {
-    if (quotes.length) await mustBeStill(tx, quotes);
+    await still(tx);
     await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, remind: contact.remind, totalCents, expiresAt });
     await tx.insert(O).values(drafts.map(({ line: _line, ...d }, n) => ({ ...d, id: ids[n], code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(ids[n])) })));
     await tx.insert(schema.payments).values({ id: paymentId, checkoutId, provider: driver.name, amountCents: totalCents });
@@ -87,6 +90,15 @@ async function movedOn(before: Quote[], after: Quote[]): Promise<{ from: string;
   const P = schema.printers, M = schema.makers;
   const who = new Map((await db.select({ id: P.id, makerId: M.id, name: M.displayName, suburb: M.suburb }).from(P).innerJoin(M, eq(M.id, P.makerId)).where(inArray(P.id, pairs.flat()))).map((p) => [p.id, p]));
   return pairs.flatMap(([a, b]) => { const from = who.get(a)!, to = who.get(b)!; return from.makerId === to.makerId ? [] : [{ from: from.name, to: to.name, suburb: to.suburb ?? to.name }]; });
+}
+
+/**
+ * A payment page keeps a place with a maker for every print on it. So this counts prints and not pages: otherwise one browser could make
+ * every maker here look full without paying for anything.
+ */
+export async function askForPlaces(from: string, quoteIds: string[]): Promise<void> {
+  const taken = await spend(`places:${from}`, new Set(quoteIds).size, POLICY.placeKeptMinutes * 60);
+  if (taken > POLICY.placesAtOnce) throw new Refused(`A lot of prints went to the payment page from your internet connection just now. You have not been charged. Please try again in ${POLICY.placeKeptMinutes} minutes.`, 429);
 }
 
 type Buy = { quoteIds: string[]; contact: Contact; shipTo: ShipTo | null; agreedTotalCents: number };
@@ -149,7 +161,7 @@ async function buy(viewer: Viewer, i: Buy): Promise<{ url: string }> {
         detail: `${materials.get(q.materialId)}${q.colour ? `, ${q.colour}` : ""}. ${price.shippingLabel}${price.shippingCents ? " included" : ""}.${timing?.arriveTo && q.delivery === "ship" ? ` Expected by ${day(timing.arriveTo)}.` : ""}`,
       },
     }));
-  }), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag", quotes);
+  }), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag", quotes, (tx) => mustBeStill(tx, quotes));
 }
 
 export type { Draft, Order };

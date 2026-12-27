@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import sharp from "sharp";
 import { db, schema, type Conn } from "../db";
+import { tellStaff } from "../email/outbox";
 import { env } from "../env";
 import { enqueue } from "../jobs/queue";
 import { formatFromName } from "../mesh/types";
@@ -9,6 +9,7 @@ import { storage, UPLOAD_MINUTES, type UploadTarget } from "../storage";
 import { cleanName, disposition } from "../../lib/filename";
 import { uuidv7 } from "../../lib/ids";
 import { Refused } from "../errors";
+import { cleanPhoto } from "./pictures";
 
 export type FileRow = typeof schema.files.$inferSelect;
 export type Purpose = FileRow["purpose"];
@@ -20,6 +21,8 @@ const IMAGE_LIMIT_MB = 25;
 /** The only kinds that open in the browser. Anything else, including SVG, is a download. */
 export const PICTURES = ["image/jpeg", "image/png", "image/webp"];
 const mb = (n: number) => n * 1024 * 1024;
+/** On our own disk the last bit stays free. The database may be on the same one, and it stops working when there is nothing left. */
+const KEEP_FREE = mb(1024);
 
 /** Checks a proposed upload before any bytes move, with messages a customer can act on. */
 export function checkUpload(i: { filename: string; bytes: number; purpose: Purpose }): void {
@@ -50,7 +53,20 @@ export async function startUpload(viewer: Viewer, i: { filename: string; bytes: 
   const id = uuidv7();
   const contentType = typeFor(filename);
   const storageKey = `incoming/${id}`;
-  await db.insert(schema.files).values({ id, ownerId: viewer.userId, visitorId: viewer.visitorId, purpose: i.purpose, filename, contentType, bytes: i.bytes, storageKey });
+  const room = await storage().disk?.room();
+  if (room !== undefined && room < i.bytes + KEEP_FREE) {
+    console.error(JSON.stringify({ level: "error", msg: "the disk is nearly full, so uploads are refused" }));
+    await tellStaff(db, {
+      kind: "staff-disk", dedupeKey: `staff-disk:${new Date().toISOString().slice(0, 10)}`, subject: "The disk is nearly full, so nobody can upload",
+      body: ["The site stops taking files when less than 1 GB is free, because the database needs the rest.", "Free some space on the server, or give it a bigger disk. Uploads work again by themselves after that."],
+    });
+    throw new Refused("We cannot take any more files right now. Please try again later.", 503);
+  }
+  await db.transaction(async (tx) => {
+    await tx.insert(schema.files).values({ id, ownerId: viewer.userId, visitorId: viewer.visitorId, purpose: i.purpose, filename, contentType, bytes: i.bytes, storageKey });
+    // Cleared once the address has run out, whether they finished or walked away half way.
+    await enqueue(tx, "storage.remove", { key: storageKey }, { runAt: new Date(Date.now() + (UPLOAD_MINUTES + 5) * 60_000), maxAttempts: 10, background: true });
+  });
   return { id, upload: await storage().uploadTarget(id, storageKey, contentType) };
 }
 
@@ -79,8 +95,8 @@ function inTurn<T>(bytes: number, look: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-/** Step two: check what actually arrived, clean photos, and start analysing models. */
-export async function completeUpload(viewer: Viewer, id: string): Promise<FileRow> {
+/** Step two: check what actually arrived, clean photos, and start analysing models. `from` stands for the address it was sent from. */
+export async function completeUpload(viewer: Viewer, id: string, from?: string): Promise<FileRow> {
   const file = await getFile(id);
   if (!file || !ownsFile(file, viewer)) throw new Refused("We could not find that upload.", 404);
   if (file.status === "stored") return file;
@@ -102,10 +118,7 @@ export async function completeUpload(viewer: Viewer, id: string): Promise<FileRo
   const { storageKey, ...checked } = await inTurn(sent, async () => {
     let data = await storage().get(file.storageKey, sent), { contentType, filename } = file;
     if (IMAGE_TYPES.includes(contentType)) {
-      // Re-encoding drops the GPS position phones put in photos, and anything hidden in the file.
-      const clean = await sharp(data, { limitInputPixels: 80_000_000 }).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer().catch(() => null);
-      if (!clean) return refuse(new Refused("We could not open that photo. Try saving it as a JPEG first."));
-      data = clean;
+      data = await cleanPhoto(data).catch(refuse);
       contentType = "image/jpeg";
       filename = filename.replace(/\.\w+$/, ".jpg");
     }
@@ -118,25 +131,23 @@ export async function completeUpload(viewer: Viewer, id: string): Promise<FileRo
   const stored = await db.transaction(async (tx) => {
     const [row] = await tx.update(schema.files).set({ status: "stored", storageKey, ...checked }).where(pending).returning();
     if (!row) return null;
-    if (formatFromName(row.filename)) await startAnalysis(tx, row);
-    // Cleared once the address has run out, along with anything sent to it in the meantime.
-    await enqueue(tx, "storage.remove", { key: file.storageKey }, { runAt: new Date(file.createdAt.getTime() + (UPLOAD_MINUTES + 5) * 60_000), maxAttempts: 10, background: true });
+    if (formatFromName(row.filename)) await startAnalysis(tx, row, { from });
     return row;
   });
   if (stored) return stored;
   // Two "finished" messages can arrive together. The first one decides, and the other leaves nothing behind.
   if ((await getFile(id))?.storageKey !== storageKey) await storage().remove(storageKey);
-  return completeUpload(viewer, id);
+  return completeUpload(viewer, id, from);
 }
 
 /** Queues geometry analysis once per file. */
-export async function startAnalysis(conn: Conn, file: FileRow, o: { background?: boolean } = {}): Promise<void> {
+export async function startAnalysis(conn: Conn, file: FileRow, o: { background?: boolean; from?: string } = {}): Promise<void> {
   const format = formatFromName(file.filename);
   if (!format) return;
   const [known] = await conn.select({ status: schema.modelAnalyses.status }).from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, file.id));
   if (known?.status === "ready") return;
   await conn.insert(schema.modelAnalyses).values({ fileId: file.id, format }).onConflictDoNothing();
-  await enqueue(conn, "model.analyse", { fileId: file.id }, { dedupeKey: `analyse:${file.id}`, maxAttempts: 2, background: o.background });
+  await enqueue(conn, "model.analyse", { fileId: file.id, from: o.from }, { dedupeKey: `analyse:${file.id}`, maxAttempts: 2, background: o.background });
 }
 
 /** Saves bytes the server produced itself, such as a normalised mesh or a slicer project. */
