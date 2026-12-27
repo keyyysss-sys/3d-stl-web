@@ -9,7 +9,7 @@ import { getFile } from "../files/service";
 import { enqueue } from "../jobs/queue";
 import { originalOf, resizedCopy } from "../mesh/resize";
 import { lookAtWaiting, moveJobOn, onHold, withdrawOffers } from "../orders/assign";
-import { closeAttemptsToHire } from "../orders/checkout";
+import { closeAttemptsToHire } from "../orders/attempts";
 import { hasOpenProblem, lockOrder, logEvent, move, refundsOf, site, userEmail } from "../orders/core";
 import { decideRefund, stopWork } from "../orders/customer";
 import { resume } from "../orders/finish";

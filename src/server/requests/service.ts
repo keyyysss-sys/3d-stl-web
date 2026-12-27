@@ -9,7 +9,8 @@ import { env } from "../env";
 import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
 import { formatFromName } from "../mesh/types";
-import { closeAttemptsForProject, openCheckout } from "../orders/checkout";
+import { closeEarlierAttempts } from "../orders/attempts";
+import { openCheckout } from "../orders/checkout";
 import { hashToken, lockOrder, move, O, orderToken, requestLink, site, tokenMatches, userEmail } from "../orders/core";
 import { scheduleFinish } from "../orders/finish";
 import { finishOrder, openRefund } from "../payments/service";
@@ -193,7 +194,7 @@ export async function acceptProposal(viewer: ReqViewer, code: string, proposalId
   if (existing && existing.stage !== "awaiting_payment") throw new Refused("You have already hired a designer for this.", 409);
   const [d] = await db.select().from(D).where(eq(D.id, p.designerId));
   if (d.status !== "active") throw new Refused(`${d.displayName} is no longer taking work here, so this quote cannot be used. Choose another one, or ask somebody else.`, 409);
-  if (existing) await closeAttemptsForProject(existing.id);
+  if (existing) await closeEarlierAttempts({ projectId: existing.id });
   const project = await db.transaction(async (tx) => {
     // Choosing a different quote before paying replaces the first choice.
     await tx.update(Prop).set({ status: "submitted" }).where(and(eq(Prop.requestId, r.id), eq(Prop.status, "accepted")));
@@ -215,7 +216,7 @@ export async function acceptProposal(viewer: ReqViewer, code: string, proposalId
 export async function closeRequest(viewer: ReqViewer, code: string): Promise<void> {
   const r = await getRequestFor({ ...viewer, staff: false }, code);
   const [p] = await db.select().from(Proj).where(eq(Proj.requestId, r.id));
-  if (p?.stage === "awaiting_payment") await closeAttemptsForProject(p.id);
+  if (p?.stage === "awaiting_payment") await closeEarlierAttempts({ projectId: p.id });
   await db.transaction(async (tx) => {
     const [closed] = await tx.update(Req).set({ status: "closed" }).where(and(eq(Req.id, r.id), eq(Req.status, "open"))).returning({ id: Req.id });
     if (!closed) throw new Refused("You have already hired a designer for this, so message them instead.", 409);

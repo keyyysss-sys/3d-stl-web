@@ -7,7 +7,7 @@ import { describeError } from "../../lib/describe-error";
 import { env } from "../env";
 import { Refused } from "../errors";
 import { formatFromName } from "../mesh/types";
-import { shutCheckout } from "../orders/checkout";
+import { shutCheckout } from "../orders/attempts";
 import { hasOpenProblem, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "../orders/core";
 import { resume, speakUpBy } from "../orders/finish";
 import { askAround, titles } from "../orders/parcel";
@@ -230,12 +230,14 @@ async function refundArrived(tx: Conn, r: Refund, order: Order, byHand?: { staff
   const [p] = await tx.update(P).set({ refundedCents: sql`${P.refundedCents} + ${r.amountCents}`, status: sql`case when ${P.refundedCents} + ${r.amountCents} >= ${P.amountCents} then 'refunded' else 'partially_refunded' end::payment_status` }).where(eq(P.id, r.paymentId)).returning();
   const full = (await refundedSoFar(tx, o.id)) >= o.totalCents, closed = o.status === "refunded";
   const said = byHand ? { actor: "staff" as const, userId: byHand.staffId, message: `${money(r.amountCents)} returned to you. ${byHand.how}` } : { actor: "system" as const, message: `${money(r.amountCents)} refunded to your card.` };
-  if (full && !closed) o = await move(tx, o, "refunded", said);
+  // One that was paid too late never became an order. It stays closed, because by now there may be a real one for the same thing.
+  const bought = !!o.placedAt;
+  if (full && !closed && bought) o = await move(tx, o, "refunded", said);
   else {
     await logEvent(tx, o.id, said);
     await resume(tx, o);
   }
-  if (full && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
+  if (full && bought && o.kind === "design") await tx.update(schema.projects).set({ stage: "cancelled" }).where(and(eq(schema.projects.id, o.projectId!), inArray(schema.projects.stage, ["in_progress", "delivered", "changes_requested"])));
   await clawBack(tx, o, `refund:${r.id}`);
   if (!closed) await tellProvider(tx, o, full, `refund:${r.id}`);
   await notify(tx, o.userId, { title: `${money(r.amountCents)} refunded for ${o.title}`, href: `/orders/${o.code}` });

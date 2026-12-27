@@ -1,17 +1,19 @@
 import { and, eq, gt, inArray, isNotNull, lt } from "drizzle-orm";
+import { describeError } from "../../lib/describe-error";
 import { db, schema } from "../db";
 import { sliceAhead } from "../catalogue/prices";
 import { findForgotten, lookAtWaiting } from "../orders/assign";
-import { closeCheckout } from "../orders/checkout";
+import { closeCheckout } from "../orders/attempts";
 import { remindUnfinished } from "../orders/unfinished";
 import { paymentMode } from "../payments/driver";
 import { askStudentsAgain } from "../people/students";
 import { tellNobody } from "../requests/asked";
-import { enqueue, releaseStale } from "./queue";
+import { buryJob } from "./handlers";
+import { enqueue, NEVER_ENDED, releaseStale } from "./queue";
 
 /** Housekeeping that runs every minute. Each step is safe to run twice or on several workers. */
 export async function tick(now = new Date()): Promise<void> {
-  await releaseStale();
+  for (const job of await releaseStale()) await buryJob(job, NEVER_ENDED).catch((e) => console.error(JSON.stringify({ level: "error", msg: "clean-up failed", job: job.id, error: describeError(e) })));
 
   const { checkouts: C, designSources: S, designSyncRuns: Run } = schema;
   // Payment pages nobody finished. Stripe also expires its own; this covers the case where its message never arrives.

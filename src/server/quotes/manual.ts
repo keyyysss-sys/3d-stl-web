@@ -13,7 +13,7 @@ import type { Candidate } from "../matching/query";
 import { site, userEmail } from "../orders/core";
 import { journeyOf, track } from "../track";
 import { priceManual } from "./pricing";
-import { ableNow, askSoon, couldPrice, destOf, evaluate, getQuote, heldUntil, mustBeListed, quoteLink, type Quote } from "./service";
+import { ableNow, askSoon, change, couldPrice, destOf, evaluate, getQuote, heldUntil, mustBeListed, quoteLink, type Quote } from "./service";
 
 const { quotes: Q, manualQuotes: MQ, printers: P, makers: M } = schema;
 const hoursAgo = (n: number) => new Date(Date.now() - n * 3600_000);
@@ -147,7 +147,9 @@ export async function answerManualQuote(userId: string, id: string, i: { itemsCe
   if (!(await ableNow(q, [printer.id])).length) throw new Refused(`${printer.nickname} is not set up for this job any more. Check that it is taking work and that you have the material in stock.`, 409);
   const until = heldUntil(), shippingCents = q.delivery === "collect" ? 0 : i.shippingCents, subject = `${maker.displayName} can print ${q.title}`;
   await db.transaction(async (tx) => {
-    await tx.update(MQ).set({ ...i, shippingCents, answeredAt: new Date() }).where(eq(MQ.id, id));
+    // If the customer changed the job meanwhile, this price was for something else.
+    const { rowCount } = await tx.update(MQ).set({ ...i, shippingCents, answeredAt: new Date() }).where(and(eq(MQ.id, id), isNull(MQ.answeredAt), isNull(MQ.declinedAt)));
+    if (!rowCount) throw new Refused("This request has already been answered or withdrawn.", 409);
     // However late it comes, there is time to think it over.
     await tx.update(Q).set({ expiresAt: until }).where(eq(Q.id, q.id));
     await notify(tx, q.userId, { title: subject, body: `${money(i.itemsCents + shippingCents)}${q.delivery === "collect" ? ", and you collect it" : " including delivery"}.`, href: `/quote/${q.id}` });
@@ -171,11 +173,11 @@ export async function chooseManualQuote(viewer: Viewer, quoteId: string, manualI
   const [rate] = await db.select().from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, maker.id), eq(schema.makerShippingRates.active, true))).orderBy(sql`${schema.makerShippingRates.transitDaysMax} desc`).limit(1);
   const arrive = q.delivery === "ship" && rate && q.destState ? arrivalWindow(plan.day, { min: rate.transitDaysMin, max: rate.transitDaysMax }, q.destState) : null;
   const [shelf] = await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, mq.printerId), eq(schema.printerMaterials.materialId, q.materialId)));
-  await db.update(Q).set({
+  await change(q.id, {
     status: "priced", basis: "manual", printerId: mq.printerId, printerPinned: true, expiresAt: heldUntil(mq.answeredAt!), colour: (shelf?.colours.find((c) => c.name === q.colour) ?? shelf?.colours[0])?.name ?? q.colour,
     price: priceManual({ itemsCents: mq.itemsCents!, feeBps: env().PLATFORM_FEE_BPS, gstRegistered: maker.gstRegistered, shipping: { priceCents: mq.shippingCents!, label: q.delivery === "collect" ? `Collect in ${maker.suburb}` : "Postage quoted by the maker", source: q.delivery === "collect" ? "collect" : "manual" } }),
     timing: { dispatchBy: plan.day, arriveFrom: arrive?.from ?? (q.delivery === "collect" ? plan.day : null), arriveTo: arrive?.to ?? (q.delivery === "collect" ? plan.day : null), transitSource: q.delivery === "collect" ? "collect" : arrive ? "maker" : null, productionDays: mq.productionDays!, queueHours: 0 },
-  }).where(eq(Q.id, q.id));
+  });
 }
 
 /** What both sides said about the part when it was priced by hand. It is part of what was paid for, so it stays with the order. */

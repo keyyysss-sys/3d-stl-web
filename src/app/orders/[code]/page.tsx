@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
+import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 import { POLICY } from "@/config";
@@ -160,7 +160,9 @@ function Now({ v }: { v: OrderView }) {
     case "dispatched": return say("On its way", <><p>{who} posted it{o.carrier && ` with ${o.carrier}`}.{o.arriveFrom && o.arriveTo && <> It should arrive <b>{dayRange(o.arriveFrom, o.arriveTo)}</b>.</>}</p>{o.trackingNumber && <p className="mt-2">Tracking number <b className="figures">{o.trackingNumber}</b>{o.trackingUrl && <>. <a className="link" href={o.trackingUrl} rel="noreferrer">Track the parcel</a></>}</p>}</>, v.can.confirm && <ReceivedButton code={o.code} label="It arrived and it is fine" />);
     case "delivered": return say("Check it over", <>If everything is right, say so and {who} is paid. If something is wrong, report it{v.checkBy && <> before <b>{when(v.checkBy)}</b></>} and they are not paid until it is sorted out.</>, v.can.confirm && <ReceivedButton code={o.code} label="Everything is fine" />);
     case "completed": return say("Finished", <>Thank you.{!v.held && ` The money goes to ${who} now.`}{v.can.review && " A short review helps the next person choose."}</>);
-    case "cancelled": return !o.placedAt ? say("You did not finish ordering this", "Nothing was charged, and nobody is making it. Your settings are saved.", <AgainButton code={o.code} label="Carry on ordering" look="go" />) : say("Cancelled", <>This order will not be made. {owed ? `We still owe you ${money(owed.amountCents)}, because the refund did not go through. Our team has been told and will sort it out with you.` : back ? "Your money has been refunded." : v.refunds.length ? "Your refund is on its way." : "Nothing was charged."}</>);
+    case "cancelled": return !o.placedAt && v.refunds.length
+      ? say("Your payment came too late", owed ? `The payment page had closed, so nothing was ordered. We still owe you ${money(owed.amountCents)}, because the refund did not go through. Our team has been told and will sort it out with you.` : `The payment page had closed, so nothing was ordered. ${back ? "Your money has been sent back to the card you paid with. Banks usually take 5 to 10 days to show it." : "We are sending all of your money back."}`)
+      : !o.placedAt ? say("You did not finish ordering this", "Nothing was charged, and nobody is making it. Your settings are saved.", <AgainButton code={o.code} label="Carry on ordering" look="go" />) : say("Cancelled", <>This order will not be made. {owed ? `We still owe you ${money(owed.amountCents)}, because the refund did not go through. Our team has been told and will sort it out with you.` : back ? "Your money has been refunded." : v.refunds.length ? "Your refund is on its way." : "Nothing was charged."}</>);
     case "refunded": return owed
       ? say("We still owe you a refund", `We sent ${money(owed.amountCents)} back to your card, but your bank returned it to us. Our team has been told and will sort it out with you.`)
       : say("Refunded", !back ? "Your bank returned this payment to you, so this order is closed." : back.byHand ? "Your money has been returned to you." : "Your money has been sent back to the card you paid with. Banks usually take 5 to 10 days to show it.");

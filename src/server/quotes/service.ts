@@ -13,6 +13,8 @@ import { listedOf } from "../files/listed";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
 import { enqueue, hurry } from "../jobs/queue";
 import { keyFits, keyFor } from "../keys";
+import { closeEarlierAttempts } from "../orders/attempts";
+import { O } from "../orders/core";
 import { fits } from "../matching/eligibility";
 import { anySize, findPrinters, type Candidate } from "../matching/query";
 import { originalOf, resizedCopy, UNITS, type Unit } from "../mesh/resize";
@@ -109,10 +111,25 @@ export async function repeatQuote(viewer: Viewer, q: Quote, here: Destination | 
 
 export type QuotePatch = Partial<Pick<Quote, "quantity" | "materialId" | "colour" | "quality" | "strength" | "supports" | "printerId" | "delivery" | "shippingRateId">> & { destination?: Destination };
 
+/**
+ * The only way a customer's change reaches a price. A payment page that is open for it closes first, or they would pay for what it was and
+ * get what they have made of it since.
+ */
+export async function change(id: string, set: Partial<typeof Q.$inferInsert>, also?: (tx: Conn) => Promise<unknown>): Promise<Quote> {
+  await closeEarlierAttempts({ quoteIds: [id] });
+  return db.transaction(async (tx) => {
+    const [q] = await tx.select({ status: Q.status }).from(Q).where(eq(Q.id, id)).for("update");
+    if (q?.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
+    if (!q || (await tx.$count(O, and(eq(O.quoteId, id), eq(O.status, "awaiting_payment"))))) throw new Refused("You are paying for this in another tab. Close that page first, then change it here.", 409);
+    await also?.(tx);
+    return (await tx.update(Q).set(set).where(eq(Q.id, id)).returning())[0];
+  });
+}
+
 const JOB = ["quantity", "materialId", "colour", "quality", "strength", "supports", "delivery"] as const;
 
 /** Applies one change and reprices. Choosing a printer pins it until it can no longer do the job. */
-export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch): Promise<Quote> {
+export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch, /** The same part in another size. */ modelFileId?: string): Promise<Quote> {
   const q = await getQuote(viewer, id);
   if (q.status === "ordered") throw new Refused("This quote has already been ordered.", 409);
   await mustBeListed(q);
@@ -121,24 +138,22 @@ export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch)
   if (q.basis === "manual" && rest.colour && Object.keys(patch).length === 1) {
     const [c] = await findPrinters({ need: anySize(q.materialId), printerId: q.printerId!, ignoreCapacity: true, limit: 1 });
     if (!c?.colours.some((x) => x.name === rest.colour)) throw new Refused("This maker does not have that colour.", 409);
-    return (await db.update(Q).set({ colour: rest.colour }).where(and(eq(Q.id, id), ne(Q.status, "ordered"))).returning())[0] ?? q;
+    return change(id, { colour: rest.colour });
   }
   // Back to the other prices. The job is the same, so whoever has not answered yet still can.
   if (q.basis === "manual" && rest.printerId === null && Object.keys(patch).length === 1) {
-    const [back] = await db.update(Q).set({ status: "manual_requested", basis: null, price: null, timing: null, printerId: null, printerPinned: false, expiresAt: heldUntil() }).where(and(eq(Q.id, id), ne(Q.status, "ordered"))).returning();
-    if (back) await askSoon(db, id);
-    return back ?? q;
+    return change(id, { status: "manual_requested", basis: null, price: null, timing: null, printerId: null, printerPinned: false, expiresAt: heldUntil() }, (tx) => askSoon(tx, id));
   }
   // A price a maker worked out by hand was for the job as it stood. Change the job and they have to be asked again.
-  if (d || JOB.some((k) => rest[k] !== undefined && rest[k] !== q[k])) await db.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id));
-  await db.update(Q).set({
-    ...rest,
+  const another = d || modelFileId || JOB.some((k) => rest[k] !== undefined && rest[k] !== q[k]);
+  await change(id, {
+    ...rest, ...(modelFileId && { modelFileId }),
     ...(rest.printerId !== undefined && { printerPinned: rest.printerId !== null }),
     ...(rest.delivery && rest.shippingRateId === undefined && { shippingRateId: null }),
     // A new address means the nearest printer may have changed.
     ...(d && { destSuburb: d.suburb, destState: d.state, destPostcode: d.postcode, destLat: d.lat, destLng: d.lng, destPrecision: d.precision, shippingRateId: null }),
     basis: null, price: null, timing: null, sliceId: null, status: "slicing", problem: null, expiresAt: heldUntil(),
-  }).where(eq(Q.id, id));
+  }, async (tx) => { if (another) await tx.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id)); });
   return refreshQuote(id);
 }
 
@@ -149,10 +164,7 @@ export async function setUnits(viewer: Viewer, id: string, unit: Unit): Promise<
   if (q.designId || q.projectId) throw new Refused("This part already has a size.", 409);
   const original = await originalOf(db, (await getFile(q.modelFileId))!);
   const file = await resizedCopy(db, original, UNITS[unit], `${{ mm: "millimetres", cm: "centimetres", in: "inches", m: "metres" }[unit]}`);
-  // The hand quotes were for the old size.
-  await db.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id));
-  await db.update(Q).set({ modelFileId: file.id }).where(eq(Q.id, id));
-  return updateQuote(viewer, id, {});
+  return updateQuote(viewer, id, {}, file.id);
 }
 
 export type Analysis = typeof schema.modelAnalyses.$inferSelect;

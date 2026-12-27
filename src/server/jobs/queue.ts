@@ -79,9 +79,14 @@ export async function markFailed(job: Job, error: unknown): Promise<boolean> {
   return dead;
 }
 
-/** A worker that died mid-job leaves it "running". After this long it goes back in the queue. */
-export async function releaseStale(minutes = 15): Promise<number> {
-  const r = await db.update(schema.jobs).set({ status: "queued", lockedAt: null })
-    .where(and(eq(schema.jobs.status, "running"), lt(schema.jobs.lockedAt, new Date(Date.now() - minutes * 60_000)))).returning({ id: schema.jobs.id });
-  return r.length;
+export const NEVER_ENDED = "The worker stopped every time it tried this";
+/**
+ * A worker that died mid-job leaves it "running". After this long it goes back in the queue, unless that was its last try: a file that
+ * brings the worker down would otherwise do so for ever. Returns the ones that are given up.
+ */
+export async function releaseStale(minutes = 15): Promise<Job[]> {
+  const J = schema.jobs, last = sql`${J.attempts} >= ${J.maxAttempts}`;
+  const rows = await db.update(J).set({ status: sql`case when ${last} then 'dead' else 'queued' end::job_status`, lastError: sql`case when ${last} then ${NEVER_ENDED} else ${J.lastError} end`, finishedAt: sql`case when ${last} then now() end`, lockedAt: null })
+    .where(and(eq(J.status, "running"), lt(J.lockedAt, new Date(Date.now() - minutes * 60_000)))).returning();
+  return rows.filter((j) => j.status === "dead");
 }

@@ -1,5 +1,5 @@
 import { describeError } from "../../lib/describe-error";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { humanCode, uuidv7 } from "../../lib/ids";
 import { db, schema, type Conn } from "../db";
@@ -14,7 +14,8 @@ import { intoParcels } from "../quotes/parcels";
 import { mustBeAble } from "../quotes/manual";
 import { getQuotes, mustBeListed, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
-import { hashToken, move, O, orderToken, site, type Order } from "./core";
+import { closeCheckout, closeEarlierAttempts } from "./attempts";
+import { hashToken, O, orderToken, site, type Order } from "./core";
 import { add } from "./parcel";
 
 export type Contact = { name: string; email: string; /** They asked for one email if they do not finish. */ remind?: boolean };
@@ -28,32 +29,20 @@ export class PriceChanged extends Refused {
 
 export const PAYMENTS_OFF = "Card payments are not connected on this site yet, so nothing can be ordered or charged.";
 
-/** Closes earlier unpaid attempts for the same thing, so nobody can pay twice. */
-async function closeEarlierAttempts(where: { quoteIds: string[] } | { projectId: string }): Promise<void> {
-  const rows = await db.selectDistinct({ checkoutId: O.checkoutId }).from(O).where(and(eq(O.status, "awaiting_payment"), "quoteIds" in where ? inArray(O.quoteId, where.quoteIds) : eq(O.projectId, where.projectId)));
-  for (const r of rows) await closeCheckout(r.checkoutId, "The payment page was closed before paying.");
-}
-
-/** Expires the payment page first. If the customer had in fact just paid, that wins. */
-export async function closeCheckout(checkoutId: string, message: string): Promise<void> {
-  const [pay] = await db.select().from(schema.payments).where(and(eq(schema.payments.checkoutId, checkoutId), eq(schema.payments.status, "pending")));
-  if (pay?.sessionId && (await payments()?.expireSession(pay.sessionId)) === "complete") throw new Refused("This has just been paid. Your order page will update in a moment.", 409);
-  await db.transaction((tx) => shutCheckout(tx, checkoutId, message));
-}
-
-/** The part of closing a payment page that happens in our own books. */
-export async function shutCheckout(tx: Conn, checkoutId: string, message: string): Promise<void> {
-  const [c] = await tx.select().from(schema.checkouts).where(eq(schema.checkouts.id, checkoutId)).for("update");
-  if (c?.status !== "open") return;
-  await tx.update(schema.checkouts).set({ status: "expired" }).where(eq(schema.checkouts.id, checkoutId));
-  await tx.update(schema.payments).set({ status: "expired" }).where(and(eq(schema.payments.checkoutId, checkoutId), eq(schema.payments.status, "pending")));
-  for (const o of await tx.select().from(O).where(and(eq(O.checkoutId, checkoutId), eq(O.status, "awaiting_payment")))) await move(tx, o, "cancelled", { actor: "system", message });
-}
-
 type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCents" | "platformFeeCents" | "quoteId" | "projectId" | "designerId" | "delivery" | "parcelId" | "shipTo" | "destLat" | "destLng" | "dispatchBy" | "arriveFrom" | "arriveTo"> & { line: Line };
 
+/**
+ * Somebody can have the same print open twice: a second press of the button, or its price page in another tab. What they pay for has to be
+ * what the price was for, so these must still be as they were read, and not on their way to being paid already.
+ */
+async function mustBeStill(tx: Conn, quotes: Quote[]): Promise<void> {
+  const Q = schema.quotes, ids = quotes.map((q) => q.id);
+  const now = new Map((await tx.select({ id: Q.id, updatedAt: Q.updatedAt }).from(Q).where(inArray(Q.id, ids)).orderBy(Q.id).for("update")).map((q) => [q.id, q.updatedAt.getTime()]));
+  if (quotes.some((q) => now.get(q.id) !== q.updatedAt.getTime()) || (await tx.$count(O, and(inArray(O.quoteId, ids), ne(O.status, "cancelled"))))) throw new Refused("This changed while we were opening the payment page. You have not been charged. Please check it and try again.", 409);
+}
+
 /** Saves the unpaid order, then opens a payment page for exactly that amount. */
-export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Draft[], back: string): Promise<{ url: string }> {
+export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Draft[], back: string, quotes: Quote[] = []): Promise<{ url: string }> {
   const driver = payments();
   if (!driver) throw new Refused(PAYMENTS_OFF, 503);
   if (!viewer.visitorId) throw new Refused("Please allow cookies so we can keep your order.");
@@ -64,6 +53,7 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
   const checkoutId = uuidv7();
   const paymentId = uuidv7();
   await db.transaction(async (tx) => {
+    if (quotes.length) await mustBeStill(tx, quotes);
     await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, remind: contact.remind, totalCents, expiresAt });
     await tx.insert(O).values(drafts.map(({ line: _line, ...d }, n) => ({ ...d, id: ids[n], code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(ids[n])) })));
     await tx.insert(schema.payments).values({ id: paymentId, checkoutId, provider: driver.name, amountCents: totalCents });
@@ -83,8 +73,10 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
 export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; contact: Contact; shipTo: ShipTo | null; agreedTotalCents: number }): Promise<{ url: string }> {
   if (!i.quoteIds.length) throw new Refused("Your bag is empty.");
   if (!payments()) throw new Refused(PAYMENTS_OFF, 503);
-  await closeEarlierAttempts({ quoteIds: i.quoteIds });
-  const before = await getQuotes(viewer, i.quoteIds), listed = await listedOf(before.flatMap((q) => q.designId ?? []));
+  // Theirs, before anything happens to it.
+  const before = await getQuotes(viewer, [...new Set(i.quoteIds)]);
+  await closeEarlierAttempts({ quoteIds: before.map((q) => q.id) });
+  const listed = await listedOf(before.flatMap((q) => q.designId ?? []));
   const ships = before.some((q) => q.delivery === "ship");
   if (ships && !i.shipTo) throw new Refused("Please add a delivery address.");
   const point = i.shipTo ? await suburbPoint(i.shipTo) : null;
@@ -123,20 +115,8 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
         detail: `${materials.get(q.materialId)}${q.colour ? `, ${q.colour}` : ""}. ${price.shippingLabel}${price.shippingCents ? " included" : ""}.${timing?.arriveTo && q.delivery === "ship" ? ` Expected by ${day(timing.arriveTo)}.` : ""}`,
       },
     }));
-  }), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag");
+  }), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag", quotes);
 }
 
 export type { Draft, Order };
-export async function closeAttemptsForProject(projectId: string) {
-  await closeEarlierAttempts({ projectId });
-}
-
-/** Closes every payment page for hiring this designer. One that cannot be closed in time is caught when the money arrives. */
-export async function closeAttemptsToHire(designerId: string): Promise<void> {
-  for (const o of await db.selectDistinct({ checkoutId: O.checkoutId }).from(O).where(and(eq(O.designerId, designerId), eq(O.status, "awaiting_payment")))) {
-    await closeCheckout(o.checkoutId, "The designer can no longer take work here.").catch((e) => {
-      if (!(e instanceof Refused)) console.error(JSON.stringify({ level: "error", msg: "payment page not closed", checkoutId: o.checkoutId, error: describeError(e) }));
-    });
-  }
-}
 export const ordersInCheckout = (conn: Conn, checkoutId: string) => conn.select().from(O).where(eq(O.checkoutId, checkoutId));

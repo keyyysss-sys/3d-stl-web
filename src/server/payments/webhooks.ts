@@ -6,7 +6,7 @@ import { db, schema } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { enqueue } from "../jobs/queue";
-import { closeCheckout } from "../orders/checkout";
+import { closeCheckout } from "../orders/attempts";
 import { O, site, userEmail } from "../orders/core";
 import { adoptRefund } from "../orders/customer";
 import { resume } from "../orders/finish";
