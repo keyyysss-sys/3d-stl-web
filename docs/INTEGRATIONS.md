@@ -87,28 +87,37 @@ Emails written while Resend was off are kept as "held". Staff can send them one 
 
 `STORAGE_DRIVER=local` keeps files in a folder. It is fine for one machine, as long as the site and the worker share the folder and you back it up.
 
-`STORAGE_DRIVER=s3` works with anything that speaks S3: AWS, Cloudflare R2, Supabase Storage. People's browsers send files straight to the bucket with an address that is good for one file for an hour. They arrive under `incoming/`, and the site moves each one as soon as it has checked it. Files over 4 MB come straight from the bucket too: the site checks that the person may have the file, then sends them to an address that is good for a minute.
+`STORAGE_DRIVER=s3` works with anything that speaks S3: AWS, Cloudflare R2, Supabase Storage. People's browsers send files straight to the bucket with an address that is good for one file for an hour. They arrive under `incoming/`, and the site moves each one as soon as it has checked it. What somebody leaves there halfway is deleted after about an hour. Files over 4 MB come straight from the bucket too: the site checks that the person may have the file, then sends them to an address that is good for a minute.
+
+**With Supabase:**
+
+1. **Storage → New bucket.** Leave "Public bucket" off. Set its limit to what `MAX_UPLOAD_MB` says. On the Free plan that is 50 MB at most.
+2. **Storage → S3:** switch the S3 connection on, and make an access key. The secret is shown once. This key opens every bucket in the project, so keep nothing else in it.
+3. Fill in the settings. The page in step 2 shows the endpoint and the region.
+
+   ```bash
+   STORAGE_DRIVER=s3
+   S3_ENDPOINT=https://PROJECT.storage.supabase.co/storage/v1/s3
+   S3_REGION=ap-southeast-2
+   S3_BUCKET=files
+   ```
+
+4. Upload a file on the site, and open it in 3D.
+
+**With AWS or Cloudflare:**
 
 1. Make a **private** bucket, in Sydney if you can (`ap-southeast-2`).
-2. Make a key that can read, write and delete in that bucket only. Fill in the `S3_…` settings. The endpoint looks like one of these:
-
-   | | `S3_ENDPOINT` | `S3_REGION` |
-   | --- | --- | --- |
-   | AWS | `https://s3.ap-southeast-2.amazonaws.com` | `ap-southeast-2` |
-   | Cloudflare R2 | `https://ACCOUNT.r2.cloudflarestorage.com` | `auto` |
-   | Supabase | `https://PROJECT.supabase.co/storage/v1/s3` | your project's region |
-
-3. Allow browsers to send and fetch files from your site. This is the CORS rule, in the form AWS and R2 use:
+2. Make a key that can read, write and delete in that bucket only. Fill in the `S3_…` settings. The endpoint is `https://s3.ap-southeast-2.amazonaws.com` for AWS, and `https://ACCOUNT.r2.cloudflarestorage.com` with the region `auto` for Cloudflare.
+3. Allow browsers to send and fetch files from your site. This is the CORS rule:
 
    ```json
    [{ "AllowedOrigins": ["https://YOUR.DOMAIN"], "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["content-type"], "MaxAgeSeconds": 3600 }]
    ```
 
-4. Add a lifecycle rule that deletes everything under `incoming/` after one day. The site clears up after itself, but not after somebody who closes the page halfway: those stay for 60 days otherwise.
-5. Upload a file on the site. If it stops at "The upload was interrupted", the CORS rule is the usual reason.
+4. Upload a file on the site. If it stops at "The upload was interrupted", the CORS rule is the usual reason.
 
-- **Tested so far:** every journey, with the files in a real S3 server on our own machine. It checks each signature and refuses what the big ones refuse.
-- **Not tested:** AWS, Cloudflare or Supabase themselves. Upload one small and one big file, and look at both in 3D.
+- **Tested so far:** every journey, with the files in Supabase's own storage program running on our machine, and before that in another S3 server. Both check each signature.
+- **Not tested:** the storage of your Supabase project itself, AWS or Cloudflare. They could not be reached from where this was built. Upload one small and one big file, and look at both in 3D.
 
 ## Australia Post
 

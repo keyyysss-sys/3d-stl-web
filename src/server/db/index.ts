@@ -2,6 +2,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import pg from "pg";
 import { env } from "../env";
+import { connectTo } from "./address";
 import * as schema from "./schema";
 
 export type Db = NodePgDatabase;
@@ -14,7 +15,7 @@ const store = globalThis as unknown as { __pool?: pg.Pool; __db?: Db };
 function pool(): pg.Pool {
   if (store.__pool) return store.__pool;
   store.__pool = new pg.Pool({
-    connectionString: env().DATABASE_URL,
+    ...connectTo(env().DATABASE_URL),
     max: 10,
     // A database that does not answer, or a stuck query, should fail the request, not hang it.
     connectionTimeoutMillis: 10_000,

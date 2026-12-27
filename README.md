@@ -43,7 +43,7 @@ You need Node 22, PostgreSQL 16 and OrcaSlicer 2.5.4.
 1. Make a database. The tests make their own beside it, so the role has to be allowed to.
 
    ```bash
-   sudo -u postgres psql -c "create role fettle login createdb password 'fettle'" -c "create database fettle_dev owner fettle"
+   sudo -u postgres psql -c "create role fettle login createdb createrole password 'fettle'" -c "create database fettle_dev owner fettle"
    ```
 
 2. Get the slicer from the image this project is pinned to, and the libraries it loads. This is for Ubuntu 24.04. If you keep it somewhere else, set `ORCA_BIN` and `ORCA_LIB_DIR`.

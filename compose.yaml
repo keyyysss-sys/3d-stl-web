@@ -1,35 +1,20 @@
-# The whole marketplace on one machine: database, site and worker.
+# The site and the worker on one machine. The database is the one in DATABASE_URL, at Supabase or anywhere else.
 #
 #   cp .env.example .env        then fill it in
 #   docker compose up --build -d
 #
+# compose.postgres.yaml adds a database of its own, for whoever does not want one from outside.
 # On a public server, COMPOSE_PROFILES=https in .env adds HTTPS. docs/RUNBOOK.md has the whole list.
 name: fettle
 
 x-app: &app
   env_file: .env
-  environment:
-    DATABASE_URL: postgres://fettle:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/fettle
+  # Only used with STORAGE_DRIVER=local.
   volumes:
     - files:/files
   init: true
 
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: fettle
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: fettle
-    volumes:
-      - db:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fettle"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-    restart: unless-stopped
-
   # Brings the database up to date, then stops. The site and the worker wait for it.
   release:
     <<: *app
@@ -37,8 +22,6 @@ services:
     image: fettle-worker
     command: ["sh", "release.sh"]
     healthcheck: { disable: true }
-    depends_on:
-      db: { condition: service_healthy }
 
   worker:
     <<: *app
@@ -77,6 +60,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  db:
   files:
   certificates:
