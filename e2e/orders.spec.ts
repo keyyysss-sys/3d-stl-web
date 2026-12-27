@@ -43,6 +43,8 @@ test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it
   // Another maker can be chosen, and the price is theirs. Then back to the nearest.
   await expect(rows.nth(1).getByText(/^\$\d/)).toBeVisible();
   const other = cents(await rows.nth(1).getByText(/^\$\d/).innerText());
+  // How long it takes there, when it is posted and how much of the price is postage, before anybody picks them.
+  await expect(rows.nth(1)).toContainText(/\d+ (min|h).* to print, posted by .+\d.*(\$\d+\.\d\d of the price is delivery|Delivery is included)\./);
   await rows.nth(1).getByRole("button", { name: /^Choose/ }).click();
   await expect.poll(() => line(c, "Total")).toBe(other);
   await c.button("Go back to the nearest").click();
@@ -149,6 +151,10 @@ test("K: a paused printer gets no work, and its unanswered job moves on", async 
 
   await m.button("Take work again").click();
   await expect(m.button("Pause", true)).toBeVisible();
+
+  // That price still stands, but the page must not go on calling somebody far away the nearest.
+  await d.page.reload();
+  await expect(d.text(new RegExp(`${pauses.maker} is nearer and can do it now\\.`))).toBeVisible();
 });
 
 test("two prints from one maker share one payment, one parcel and one postage", { tag: "@phone" }, async ({ open }, info) => {

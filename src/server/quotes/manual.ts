@@ -159,6 +159,7 @@ export async function answerManualQuote(userId: string, id: string, i: { itemsCe
       action: { label: "See the price", url: quoteLink(q.id) },
     });
   });
+  await track(q.visitorId, "quote_priced", journeyOf(q), q.id);
 }
 
 /** The customer picks one maker's price. From here it behaves like any other priced quote. */

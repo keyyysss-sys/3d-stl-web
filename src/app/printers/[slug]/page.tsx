@@ -135,7 +135,7 @@ async function Profile({ params }: PageProps<"/printers/[slug]">) {
             <BuildSpace fit dims size={[p.model.usableX, p.model.usableY, p.model.usableZ]} className="mx-auto max-w-md" />
             <div>
               <h2 className="text-2xl">{p.model.manufacturer} {p.model.model}</h2>
-              <p className="mt-1 text-ash">{p.hasEnclosure ? "Closed in, which helps with heat-loving materials" : "Open frame"}{p.hasFiltration && ", with filtered air"}. {p.nozzleMm} mm nozzle{p.nozzleHardened && ", hardened for carbon-filled materials"}.</p>
+              <p className="mt-1 text-ash">{p.model.technology === "FDM" ? "Filament printer (FDM)" : p.model.technology}. {p.hasEnclosure ? "Closed in, which helps with heat-loving materials" : "Open frame"}{p.hasFiltration && ", with filtered air"}. {p.nozzleMm} mm nozzle{p.nozzleHardened && ", hardened for carbon-filled materials"}.</p>
               {p.limitations && <p className="mt-2 text-sm"><b>Good to know.</b> {p.limitations}</p>}
               <h3 className="mt-7 text-base">Materials on the shelf</h3>
               <ul className="mt-2 border-t border-line">

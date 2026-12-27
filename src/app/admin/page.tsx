@@ -6,6 +6,7 @@ import { count, money } from "@/lib/format";
 import { matStyle } from "@/lib/mats";
 import { connections, funnel, takings, workload, type WorkKind } from "@/server/admin/queries";
 import { requireStaff } from "@/server/auth/viewer";
+import { auspostTrouble } from "@/server/delivery/auspost";
 import { Status } from "@/ui/bits";
 import { one } from "@/ui/searched";
 import { viewOf, Views } from "./parts";
@@ -126,6 +127,12 @@ async function Funnel({ days }: { days: number }) {
   );
 }
 
+/** Customers are not told when it is silent, because they still get the makers' own prices. So somebody has to be told here. */
+async function PostAnswers() {
+  const wrong = await auspostTrouble();
+  return wrong ? <span className="block font-bold text-stop">It did not answer just now, so only makers’ own prices are offered. {wrong}</span> : <span className="block text-ash">It answered just now.</span>;
+}
+
 function Connections() {
   return (
     <section aria-labelledby="links" className="mt-14">
@@ -134,11 +141,11 @@ function Connections() {
         {connections().map((c) => (
           <li key={c.name} className="grid gap-x-8 gap-y-1 border-b border-line py-3 md:grid-cols-[13rem_8rem_1fr]">
             <b>{c.name}</b><span><Status tone={c.on ? "on" : "off"}>{c.on ? "Set up" : "Not set up"}</Status></span>
-            <span>{c.mode}{!c.on && <span className="block text-ash">Needs {c.needs}</span>}</span>
+            <span>{c.mode}{!c.on && <span className="block text-ash">Needs {c.needs}</span>}{c.on && c.name === "Australia Post" && <Suspense fallback={<span className="block text-ash">Asking it now</span>}><PostAnswers /></Suspense>}</span>
           </li>
         ))}
       </ul>
-      <p className="mt-3 max-w-prose text-sm text-ash">This reads the settings only. It does not mean a service answered.</p>
+      <p className="mt-3 max-w-prose text-sm text-ash">“Set up” reads the settings only. Whether each one works shows here: Stripe under <Link className="link" href="/admin/money">Money</Link>, emails and Stripe’s messages under <Link className="link" href="/admin/system">System</Link>. Australia Post is asked each time you open this page.</p>
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/webhooks/resend/route";
+import { auspostTrouble } from "@/server/delivery/auspost";
 import { readEmail } from "@/server/admin/desk";
 import { sendHeldEmail } from "@/server/admin/service";
 import { db, schema } from "@/server/db";
@@ -203,5 +204,14 @@ describe("live prices from Australia Post", () => {
     expect(now.price!.shippingLabel).not.toMatch(/Australia Post/);
     expect((await options(v, q.id)).flat().join()).not.toMatch(/Australia Post/);
     vi.restoreAllMocks();
+  });
+
+  it("are missed by nobody but staff when they stop, so staff are told why", async () => {
+    expect(await auspostTrouble()).toBeNull();
+    postDown = true;
+    expect(await auspostTrouble()).toBe("Australia Post returned 503");
+    postDown = false;
+    configure({ ...KEYS, AUSPOST_API_KEY: "a wrong key" });
+    expect(await auspostTrouble()).toBe("Australia Post returned 403");
   });
 });

@@ -105,6 +105,8 @@ describe("a customer who has not told us their email", () => {
     expect(await waitingHere(v)).toEqual({ any: true, answers: 0 });
     const [mq] = await db.select().from(schema.manualQuotes);
     await answerManualQuote(m.user.id, mq.id, { itemsCents: 2400, shippingCents: 900, productionDays: 2, note: "" });
+    // A price from a person is a price. Without this, staff see people pay who never saw one.
+    expect((await db.select().from(schema.funnelEvents)).map((e) => [e.event, e.journey])).toContainEqual(["quote_priced", "upload"]);
     expect(await post()).toEqual(new Set([m.user.email]));
     expect(await waitingHere(v)).toEqual({ any: true, answers: 1 });
     expect(await unusedPrices(v)).toMatchObject([{ id, offers: 1 }]);

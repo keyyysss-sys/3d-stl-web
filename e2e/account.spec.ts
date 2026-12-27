@@ -32,7 +32,14 @@ test("a guest order moves into an account only once its email address is confirm
   await d.button("Create account").click();
   await d.page.waitForURL(/\/account/);
   await expect(d.page.getByRole("link", { name: "Star knob for an M8 bolt" })).toHaveCount(0);
-  await d.goto(await emailedLink(email, /Confirm your email/));
+  // The link on its own does nothing. Whoever opens it has to be signed in to the account it belongs to.
+  const link = await emailedLink(email, /Confirm your email/);
+  await phone.goto(link);
+  await phone.page.waitForURL(/\/sign-in/);
+  await expect(phone.page.getByRole("main")).toContainText("Sign in to finish, so we know the account is yours.");
+  await d.goto("/account");
+  await expect(d.link("Star knob for an M8 bolt")).toHaveCount(0);
+  await d.goto(link);
   await d.page.waitForURL(/\/account/);
   await d.goto("/account");
   await expect(d.link("Star knob for an M8 bolt")).toBeVisible();
@@ -81,22 +88,28 @@ test("an account moves to another email only when somebody opens the link sent t
   await expect(c.text(from)).toBeVisible();
   await wellMade(c.page, "settings while an email change is waiting");
 
-  // They read the message on another device, where nobody is signed in.
+  // They read the message on another device, where nobody is signed in. Until the link is used, the old email is the one that works.
   const phone = await open("their phone"), link = await emailedLink(to, /Confirm your new email/);
   await phone.goto(link);
-  await expect(phone.text(to)).toBeVisible();
-  await wellMade(phone.page, "the page behind the link");
-  await phone.button("Use this email").click();
-  await phone.page.waitForURL(/\/sign-in\?moved/);
-  await expect(phone.text("Your email has changed")).toBeVisible();
+  await phone.page.waitForURL(/\/sign-in/);
   await phone.field("Email").fill(from);
   await phone.field("Password").fill(password);
   await phone.button("Sign in", true).click();
-  await expect(phone.text("do not match an account")).toBeVisible();
-  await phone.field("Email").fill(to);
-  await phone.field("Password").fill(password);
-  await phone.button("Sign in", true).click();
-  await phone.page.waitForURL(/\/account/);
+  await phone.page.waitForURL(/\/verify\/new-email/);
+  await expect(phone.text(to)).toBeVisible();
+  await wellMade(phone.page, "the page behind the link");
+  await phone.button("Use this email").click();
+  await phone.page.waitForURL(/\/account\/settings\?moved/);
+  const tablet = await open("their tablet");
+  await tablet.goto("/sign-in");
+  await tablet.field("Email").fill(from);
+  await tablet.field("Password").fill(password);
+  await tablet.button("Sign in", true).click();
+  await expect(tablet.text("do not match an account")).toBeVisible();
+  await tablet.field("Email").fill(to);
+  await tablet.field("Password").fill(password);
+  await tablet.button("Sign in", true).click();
+  await tablet.page.waitForURL(/\/account/);
   await c.goto("/account/settings");
   await expect(c.text(to)).toBeVisible();
   await phone.goto(link);

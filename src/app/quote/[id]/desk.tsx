@@ -7,7 +7,7 @@ import { askMakers, changeQuote, pay, takeHandQuote, tellMePrice, toggleBag, typ
 import { ALIKE, apart } from "@/lib/colour";
 import { cx } from "@/lib/cx";
 import { matStyle } from "@/lib/mats";
-import { count, dayLong, dayMonth, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
+import { count, day, dayLong, dayMonth, dayRange, duration, grams, km, mm, money, size } from "@/lib/format";
 import { POLICY } from "@/config";
 import type { PrinterCard, QuoteView } from "@/server/quotes/view";
 import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine } from "@/ui/bits";
@@ -203,8 +203,10 @@ function Printers({ view, change, busy }: { view: QuoteView; change: (c: Change)
   const rows = [...(view.printer ? [view.printer] : []), ...view.others];
   if (!rows.length) return null;
   const shown = all ? rows : rows.slice(0, 4);
+  // A price stands for days. Meanwhile somebody nearer may be taking work again.
+  const from = view.printer?.distanceKm, nearer = from == null ? undefined : view.others.find((p) => p.distanceKm != null && p.distanceKm < from && p.makerSlug !== view.printer!.makerSlug);
   return (
-    <Group title="Who prints it" lead={<>We chose the nearest maker who can do this job. Every price here includes delivery and comes from its own slicer run on that printer.{view.pinned && <> <button type="button" className="link" onClick={() => change({ printerId: null })}>Go back to the nearest</button></>}</>}>
+    <Group title="Who prints it" lead={<>{view.pinned ? "" : nearer ? `When we worked out this price, ${view.printer!.makerName} was the nearest maker who could do it. ${nearer.makerName} is nearer and can do it now. ` : "We chose the nearest maker who can do this job. "}Every price here includes delivery and comes from its own slicer run on that printer.{view.pinned && <> <button type="button" className="link" onClick={() => change({ printerId: null })}>Go back to the nearest</button></>}</>}>
       <ul className="border-t-[3px] border-ink">
         {shown.map((p, i) => {
           const on = p.printerId === view.printer?.printerId, again = shown.slice(0, i).some((x) => x.makerSlug === p.makerSlug);
@@ -214,6 +216,7 @@ function Printers({ view, change, busy }: { view: QuoteView; change: (c: Change)
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1"><NameStrip name={p.makerName} mat={p.mat} href={`/printers/${p.makerSlug}`} />{" "}<b className="figures">{where(p)}</b></p>
                 <p className="mt-1.5 text-sm">{again ? "On another of their printers" : <Into ids={p.into} />} {p.isDemo && <DemoTag />}</p>
                 <p className="mt-0.5 text-sm text-ash">{p.model}. <Rating sum={p.ratingSum} count={p.ratingCount} />{p.offer?.arriveTo && `. ${view.delivery === "collect" ? "Ready" : "Arrives"} by ${dayLong(p.offer.arriveTo)}`}</p>
+                {p.offer && <p className="figures mt-0.5 text-sm text-ash">{duration(p.offer.printSeconds)} to print{view.delivery === "ship" && <>, posted by {day(p.offer.dispatchBy)}. {p.offer.shippingCents ? `${money(p.offer.shippingCents)} of the price is delivery` : "Delivery is included"}</>}.</p>}
                 {p.limitations && <p className="mt-0.5 text-sm text-ash">{p.limitations}</p>}
               </div>
               <div className="text-right">

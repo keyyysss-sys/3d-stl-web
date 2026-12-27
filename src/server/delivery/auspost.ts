@@ -19,6 +19,22 @@ export function parseTransit(text: string | undefined): { min: number; max: numb
   return single ? { min: Number(single[1]), max: Number(single[1]) } : null;
 }
 
+async function ask(key: string, path: string, params: Record<string, string>) {
+  const r = await fetch(`${BASE}/${path}.json?${new URLSearchParams(params)}`, { headers: { "AUTH-KEY": key }, signal: AbortSignal.timeout(4000) });
+  if (!r.ok) throw new Error(`Australia Post returned ${r.status}`);
+  return r.json();
+}
+
+/** Asks what it can do with an ordinary parcel from Sydney to Melbourne. Null when it answers, or else what went wrong. For staff, because customers are simply offered the makers' own prices then. */
+export async function auspostTrouble(): Promise<string | null> {
+  try {
+    const { services } = (await ask(env().AUSPOST_API_KEY ?? "", "service", { from_postcode: "2000", to_postcode: "3000", length: "20", width: "15", height: "10", weight: "0.5" })) as { services?: { service?: Listed | Listed[] } };
+    return [services?.service].flat().some((s) => s && WANTED.includes(s.code)) ? null : "Its answer had none of the services we offer.";
+  } catch (e) {
+    return describeError(e);
+  }
+}
+
 /** Live Australia Post prices. Returns nothing without a key or when the service is down, never a made-up figure. */
 export async function auspostRates(from: string, to: string, p: Parcel): Promise<AusPostService[]> {
   const key = env().AUSPOST_API_KEY;
@@ -28,11 +44,7 @@ export async function auspostRates(from: string, to: string, p: Parcel): Promise
   const cacheKey = Object.values(params).join("|");
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.value;
-  const get = async (path: string, extra: Record<string, string> = {}) => {
-    const r = await fetch(`${BASE}/${path}.json?${new URLSearchParams({ ...params, ...extra })}`, { headers: { "AUTH-KEY": key }, signal: AbortSignal.timeout(4000) });
-    if (!r.ok) throw new Error(`Australia Post returned ${r.status}`);
-    return r.json();
-  };
+  const get = (path: string, extra: Record<string, string> = {}) => ask(key, path, { ...params, ...extra });
   try {
     const list = (await get("service")) as { services: { service: Listed | Listed[] } };
     // Their answers are made from XML, where a list of one is not a list.
