@@ -241,7 +241,7 @@ function Workings({ view }: { view: QuoteView }) {
 type PanelProps = { view: QuoteView; wish: Change; busy: boolean; unsure: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; link: string | null; change: (c: Change) => void; look: () => void };
 
 function Panel({ view, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }: PanelProps) {
-  const p = view.price, t = view.timing, speck = speckOf(view.part);
+  const p = view.price, t = view.timing, speck = speckOf(view.part), byHand = ["needs_manual", "manual_requested"].includes(view.status);
   const [sure, setSure] = useState(false);
   const lines: PriceLine[] = p ? [
     ...(view.basis === "manual" ? [{ label: "Printing, priced by the maker", cents: p.itemsCents }] : [
@@ -262,11 +262,12 @@ function Panel({ view, wish, busy, unsure, error, ready, waiting, who, mode, ema
           : <div><h2 className="text-xl">This price has run out</h2><p className="mt-2 mb-5 text-sm text-ash">Prices are held for {POLICY.quoteDays} days. Material costs and queues change after that.</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({})}>Get today’s price</button></div>
       ) : view.lost ? (
         <div><h2 className="text-xl">{view.lost} cannot take this now</h2><p className="mt-2 mb-5 text-sm text-ash">They gave you this price, but they are not taking orders at the moment. {view.hand.length ? "You can choose somebody else." : "We can ask other makers. It costs nothing."}</p><button type="button" className="btn btn-go w-full" disabled={busy} onClick={() => change({ printerId: null })}>{view.hand.length ? (view.hand.length === 1 ? "See the other price" : "See the other prices") : "Ask other makers"}</button></div>
-      ) : ["needs_manual", "manual_requested"].includes(view.status) ? <ByHand {...{ view, link, emails, place, busy, change, look }} /> : (
+      ) : (
         <>
-          {view.basis === "manual" ? <Chosen {...{ view, busy, change }} /> : view.printer && <By p={view.printer} />}
-          <Where {...{ view, wish, place, change }} />
-          {waiting && !p ? (
+          {!byHand && (view.basis === "manual" ? <Chosen {...{ view, busy, change }} /> : view.printer && <By p={view.printer} />)}
+          {/* In one place whatever the slicer finds, so a suburb they are typing outlives its answer. */}
+          {!(byHand && (view.hand.length || view.asking)) && <Where {...{ view, wish, place, change }} />}
+          {byHand ? <ByHand {...{ view, link, emails, busy, change, look }} /> : waiting && !p ? (
             <div className="mt-6"><Working>{view.status === "analysing" ? "Reading the file and measuring the part." : <>Slicing it for {view.printer ? <>a {view.printer.model} in {view.printer.suburb}</> : "the nearest printer"}. This usually takes under a minute.</>}</Working></div>
           ) : p && (
             <div className={cx("mt-5 transition-opacity", busy && "opacity-50")} aria-busy={busy}>
@@ -274,7 +275,7 @@ function Panel({ view, wish, busy, unsure, error, ready, waiting, who, mode, ema
               {t && <p className="mt-4 text-sm"><b>{view.delivery === "collect" ? "Ready to collect" : "Posted"} by {dayLong(t.dispatchBy)}.</b>{t.arriveFrom && t.arriveTo && view.delivery === "ship" && <> Should arrive {dayRange(t.arriveFrom, t.arriveTo)}.</>} <span className="text-ash">Estimates, counted from today. They skip public holidays and the days this maker is closed.</span></p>}
             </div>
           )}
-          {ready && p && (speck && !sure ? (
+          {!byHand && ready && p && (speck && !sure ? (
             <div className="mt-6 border-t-2 border-ink pt-5">
               <h2 className="text-xl">Check the size first</h2>
               <p className="mt-2 text-sm">We read this file as {speck} mm long. If it was drawn in another unit, pick the right one under the picture and the price follows.</p>
@@ -384,7 +385,7 @@ function Chosen({ view, busy, change }: { view: QuoteView; busy: boolean; change
 const Repair = ({ children }: { children: ReactNode }) => <p className="mt-4 text-sm">{children} <Link className="link" href="/brief?for=print-prep">Have a designer change it</Link>.</p>;
 
 /** When the slicer cannot price a part, people can. */
-function ByHand({ view, link, emails, place, busy, change, look }: { view: QuoteView; link: string | null; emails: boolean; place: Suburb | null; busy: boolean; change: (c: Change) => void; look: () => void }) {
+function ByHand({ view, link, emails, busy, change, look }: { view: QuoteView; link: string | null; emails: boolean; busy: boolean; change: (c: Change) => void; look: () => void }) {
   const mails = !link && emails && !!view.askedWith.email, back = link && <WayBack className="mt-5" what="price" action={tellMePrice} send={{ quoteId: view.id }} onDone={look} link={link} email={view.askedWith.email} live={emails} />;
   const a = view.asking, until = dayMonth(view.expiresAt), alt = view.otherWay, speck = speckOf(view.part), elsewhere = view.materials.some((m) => m.makers > 0 && m.id !== view.materialId);
   const other = alt && <button type="button" className="btn btn-go mt-5 w-full" disabled={busy} onClick={() => change({ delivery: alt.method, shippingRateId: null })}>{alt.method === "collect" ? `Collect it in ${alt.suburb}` : "Have it posted instead"}</button>;
@@ -434,7 +435,6 @@ function ByHand({ view, link, emails, place, busy, change, look }: { view: Quote
     : `The ${n === 1 ? "nearest maker who could do it looks at the part and gives" : `${["", "", "two ", "three "][n] ?? ""}nearest makers who could do it look at the part and give`} you a price by hand. It costs nothing to ask.`}</p>;
   return (
     <div>
-      <Where {...{ view, place, change }} />
       <h2 className="mt-5 border-t-2 border-ink pt-5 text-xl">{alt ? (alt.method === "collect" ? "This one has to be collected" : "This one has to be posted") : speck ? "Check the size first" : nobody ? "Nobody can print this yet" : "This one needs a person"}</h2>
       <p className="mt-2">{speck ? `We read this file as ${speck} mm long, which is too small to price. If it was drawn in another unit, pick the right one under the picture and the price follows.` : view.problem}{alt?.method === "collect" && alt.distanceKm !== null && ` The nearest is ${km(alt.distanceKm).toLowerCase()} away.`}</p>
       {speck ? (

@@ -58,8 +58,12 @@ test("B: a file the slicer cannot price goes to people, and one of their prices 
   // A box with half its sides missing has no inside, so no slicer can say what it weighs.
   await c.page.locator('input[type="file"]').first().setInputFiles(box("open cover.stl", 40 + Math.random(), 30, 12, 3));
   await c.page.waitForURL(/\/quote\//);
-  await c.suburb(/Where is it going/, near.suburb);
+  // What the slicer found lands while they are typing where it goes, and must not wipe it.
+  const going = c.page.getByRole("combobox", { name: /Where is it going/ }).filter({ visible: true });
+  await going.fill(near.suburb);
   await expect(c.heading("This one needs a person")).toBeVisible({ timeout: 60_000 });
+  await expect(going).toHaveValue(near.suburb);
+  await c.page.getByRole("option").filter({ visible: true }).first().click();
   await expect(c.page.getByRole("main").getByLabel(/email/i)).toHaveCount(0);
   await c.button("Ask makers for a price").click();
   await c.sees("Waiting for makers to answer");
