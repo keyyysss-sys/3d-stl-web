@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { BRAND, LEGAL } from "../../config";
 import { db, schema, type Conn } from "../db";
 import { env } from "../env";
-import { enqueue } from "../jobs/queue";
+import { enqueue, TooFast } from "../jobs/queue";
 
 export type EmailKind =
   | "verify-email" | "welcome" | "reset-password" | "move-email" | "email-moved"
@@ -86,6 +86,8 @@ export async function deliverEmail(emailId: string, fetcher: typeof fetch = fetc
   const lastError = `${r.status}: ${reply.slice(0, 500)}`;
   const retry = r.status === 429 || r.status >= 500 || r.status === 409;
   await db.update(schema.emails).set({ lastError, ...(!retry && { status: "failed" as const }) }).where(eq(schema.emails.id, emailId));
+  // On a busy day there are more emails than Resend takes in a second. Those behind this one wait as well.
+  if (r.status === 429) throw new TooFast(`Resend ${lastError}`, Math.min(3600, Math.max(1, Number(r.headers.get("retry-after")) || 2)));
   if (retry) throw new Error(`Resend ${lastError}`);
 }
 

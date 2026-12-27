@@ -82,7 +82,7 @@ function Design({ d, view, price }: { d: DesignRow; view: DesignViewName; price?
           <Fact k="Licence">{d.licence}{!d.sold && <b className="text-stop">, which does not allow paid printing</b>}</Fact>
           <Fact k="Category">{d.category}</Fact>
           <Fact k="File">{ready ? <a className="link" href={`/api/files/${d.fileId}`}>{size(d.x!, d.y!, d.z!)}</a> : d.reading === "failed" ? <b className="text-stop">Could not be read. {d.readError}</b> : "Still being read"}{d.resized && ", resized by us"}</Fact>
-          {d.sourceUrl && <Fact k="Link"><a className="link break-all" href={d.sourceUrl} target="_blank" rel="noreferrer noopener nofollow">{new URL(d.sourceUrl).hostname}</a></Fact>}
+          {d.sourceUrl && <Fact k="Link"><a className="link break-all" href={d.sourceUrl} target="_blank" rel="noreferrer noopener nofollow">{URL.parse(d.sourceUrl)?.hostname ?? d.sourceUrl}</a></Fact>}
           {d.status === "published" && <Fact k="Price">{price ? `from ${money(price.cents)}, ${count(price.makers, "maker")}` : <b>None to show. Nobody taking orders can print it as listed, or it is still being worked out.</b>}</Fact>}
           {d.printed > 0 && <Fact k="Printed">{count(d.printed, "time")}</Fact>}
         </dl>

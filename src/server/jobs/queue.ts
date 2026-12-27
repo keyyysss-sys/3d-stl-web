@@ -1,6 +1,13 @@
 import { describeError } from "../../lib/describe-error";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
+
+/** Somebody we asked says that we ask too often. That is no fault of the job, so it does not count as a try. */
+export class TooFast extends Error {
+  constructor(message: string, readonly seconds: number) { super(message); }
+}
+/** Work of a kind that has to wait, and until when. Each worker keeps its own. */
+const resting = new Map<JobKind, number>();
 
 /** Every background job and what it needs. */
 export type JobPayloads = {
@@ -23,14 +30,16 @@ export type JobPayloads = {
 export type JobKind = keyof JobPayloads;
 export type Job = typeof schema.jobs.$inferSelect;
 
-type Options = { runAt?: Date; dedupeKey?: string; maxAttempts?: number; /** Nobody is waiting for it, so everything else goes first. */ background?: boolean };
+type Options = { runAt?: Date; dedupeKey?: string; maxAttempts?: number; /** Nobody is waiting for it, so everything else goes first. */ background?: boolean; /** Nice to have soon: after what people wait for, before the rest of the background. */ soon?: boolean };
+/** Work is done oldest first, so what counts as a year old comes before anything else in the background and keeps its own order. */
+const AHEAD = 365 * 86_400_000;
 
 /**
  * Adds a job inside the caller's transaction, so the job exists only if the change it belongs to
  * was saved. A second live job with the same dedupe key is ignored.
  */
 export async function enqueue<K extends JobKind>(conn: Conn, kind: K, payload: JobPayloads[K], o: Options = {}): Promise<void> {
-  await conn.insert(schema.jobs).values({ kind, payload, runAt: o.runAt, dedupeKey: o.dedupeKey, maxAttempts: o.maxAttempts, background: o.background }).onConflictDoNothing();
+  await conn.insert(schema.jobs).values({ kind, payload, runAt: o.soon ? new Date(Date.now() - AHEAD) : o.runAt, dedupeKey: o.dedupeKey, maxAttempts: o.maxAttempts, background: o.background || o.soon }).onConflictDoNothing();
 }
 
 /** Somebody is waiting for this after all. */
@@ -39,13 +48,20 @@ export async function hurry(conn: Conn, dedupeKey: string | string[]): Promise<v
   await conn.update(J).set({ background: false }).where(and(inArray(J.dedupeKey, [dedupeKey].flat()), eq(J.status, "queued"), eq(J.background, true)));
 }
 
+/** Nobody waits for this, but somebody would like to see it. */
+export async function soon(conn: Conn, dedupeKeys: string[]): Promise<void> {
+  const J = schema.jobs;
+  if (dedupeKeys.length) await conn.update(J).set({ runAt: new Date(Date.now() - AHEAD) }).where(and(inArray(J.dedupeKey, dedupeKeys), eq(J.status, "queued"), eq(J.background, true), gt(J.runAt, new Date(Date.now() - AHEAD / 2))));
+}
+
 /** What one lane of a worker takes on. Leave everything out for all of it. */
 export type Takes = { only?: JobKind[]; except?: JobKind[]; background?: boolean };
 const list = (kinds: JobKind[]) => sql.join(kinds.map((k) => sql`${k}`), sql`, `);
 
 /** Takes the next due job: the longest waiting that somebody waits for, or else the oldest of the rest. SKIP LOCKED lets any number of workers share the table. */
 export async function claim(workerId: string, t: Takes = {}): Promise<Job | null> {
-  const which = sql`${t.only?.length ? sql`and kind in (${list(t.only)})` : sql``} ${t.except?.length ? sql`and kind not in (${list(t.except)})` : sql``} ${t.background === false ? sql`and not background` : sql``}`;
+  const except = [...(t.except ?? []), ...[...resting].flatMap(([kind, until]) => (until > Date.now() ? [kind] : []))];
+  const which = sql`${t.only?.length ? sql`and kind in (${list(t.only)})` : sql``} ${except.length ? sql`and kind not in (${list(except)})` : sql``} ${t.background === false ? sql`and not background` : sql``}`;
   const { rows } = await db.execute<{ id: string }>(sql`
     update jobs set status = 'running', attempts = attempts + 1, locked_at = now(), locked_by = ${workerId}
     where id = (
@@ -68,6 +84,12 @@ export function backoffSeconds(attempts: number, random = Math.random()): number
 
 /** Returns true when the job will not be tried again. */
 export async function markFailed(job: Job, error: unknown): Promise<boolean> {
+  if (error instanceof TooFast) {
+    const until = Date.now() + error.seconds * 1000;
+    resting.set(job.kind as JobKind, until);
+    await db.update(schema.jobs).set({ status: "queued", attempts: job.attempts - 1, runAt: new Date(until), lastError: describeError(error), lockedAt: null }).where(eq(schema.jobs.id, job.id));
+    return false;
+  }
   const dead = job.attempts >= job.maxAttempts;
   await db.update(schema.jobs).set({
     status: dead ? "dead" : "queued",

@@ -31,7 +31,7 @@ async function keepWork(userId: string) {
 export async function signUp(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { name: f.text("your name", 80), email: f.email(), password: password() });
-    await limit(`signup:${await clientIp()}`, 10, 3600);
+    await limit(`signup:${await clientIp()}`, 200, 3600);
     try {
       const r = await auth().api.signUpEmail({ body: i, headers: await headers() });
       await keepWork(r.user.id);
@@ -46,7 +46,7 @@ export async function signUp(_: State, form: FormData): Promise<State> {
 export async function signIn(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { email: f.email(), password: z.preprocess((v) => v ?? "", z.string().min(1, "Enter your password.").max(128)) });
-    await limit(`signin:${await clientIp()}`, 30, 900);
+    await limit(`signin:${await clientIp()}`, 300, 900);
     await limit(`signin:${i.email}`, 10, 900);
     try {
       const r = await auth().api.signInEmail({ body: i, headers: await headers() });
@@ -80,7 +80,7 @@ export async function forgetBrowser(): Promise<State> {
 export async function askReset(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { email } = read(form, { email: f.email() });
-    await limit(`forgot:${await clientIp()}`, 10, 3600);
+    await limit(`forgot:${await clientIp()}`, 100, 3600);
     await limit(`forgot:${email}`, 4, 3600);
     await auth().api.requestPasswordReset({ body: { email } });
     return emailLive() ? "If there is an account with that email, a link to choose a new password is on its way. It works for one hour." : "If there is an account with that email, we have written it a link. This test site does not send email, so ask someone with staff access to open it for you.";
@@ -90,7 +90,7 @@ export async function askReset(_: State, form: FormData): Promise<State> {
 export async function resetPassword(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { token: f.text("the link from your email", 200), password: password("a new password") });
-    await limit(`reset:${await clientIp()}`, 10, 3600);
+    await limit(`reset:${await clientIp()}`, 100, 3600);
     try {
       await auth().api.resetPassword({ body: { newPassword: i.password, token: i.token } });
     } catch (e) {
@@ -114,7 +114,7 @@ export async function resendConfirmation(): Promise<State> {
 export async function confirmEmail(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { token } = read(form, { token: f.text("the link from your email", 2000) });
-    await limit(`confirm:${await clientIp()}`, 30, 3600);
+    await limit(`confirm:${await clientIp()}`, 500, 3600);
     try {
       await auth().api.verifyEmail({ query: { token } });
     } catch (e) {
@@ -161,7 +161,7 @@ export async function changeEmail(_: State, form: FormData): Promise<State> {
 export async function takeNewEmail(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { token } = read(form, { token: f.text("the link from your email", 200) });
-    await limit(`confirm:${await clientIp()}`, 30, 3600);
+    await limit(`confirm:${await clientIp()}`, 500, 3600);
     const whose = await moveAccount(token);
     redirect((await getViewer()).userId === whose ? "/account/settings?moved=1" : "/sign-in?moved=1");
   });

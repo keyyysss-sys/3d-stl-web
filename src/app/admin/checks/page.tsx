@@ -87,7 +87,7 @@ async function Checks() {
                       {/* eslint-disable-next-line @next/next/no-img-element -- not public until this person is approved */}
                       {(w.imagePath || w.imageFileId) ? <img src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt="" className="aspect-square w-full rounded-picture bg-bed object-cover" /> : <span className="grid aspect-square place-items-center rounded-picture bg-desk text-ash">No picture</span>}
                       <b className="mt-1.5 block leading-tight">{w.title}</b>
-                      {w.externalUrl && <a href={w.externalUrl} target="_blank" rel="noreferrer noopener nofollow" className="link break-all">{new URL(w.externalUrl).hostname}</a>}
+                      {w.externalUrl && <a href={w.externalUrl} target="_blank" rel="noreferrer noopener nofollow" className="link break-all">{URL.parse(w.externalUrl)?.hostname ?? w.externalUrl}</a>}
                     </li>
                   ))}
                 </ul>

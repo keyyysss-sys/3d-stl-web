@@ -63,7 +63,7 @@ export async function submitDesign(user: { id: string }, viewer: Viewer, i: Subm
   if (!image || image.status !== "stored" || !ownsFile(image, viewer) || !image.contentType.startsWith("image/")) throw new Refused("Add a photo or render of the design.");
   const twin = await findDuplicate(model.sha256!);
   if (twin) throw new Refused(`This exact file is already listed as ${twin.title}.`, 409);
-  if (i.sourceUrl && !/^https?:\/\//.test(i.sourceUrl)) throw new Refused("The link should start with https://");
+  if (i.sourceUrl && !/^https?:$/.test(URL.parse(i.sourceUrl)?.protocol ?? "")) throw new Refused("That link is not a web address. It should start with https://");
   return db.transaction(async (tx) => {
     const slug = await freeSlug(D, i.title, tx);
     await startAnalysis(tx, model);

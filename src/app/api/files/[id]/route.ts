@@ -20,12 +20,12 @@ export async function GET(req: Request, { params }: RouteContext<"/api/files/[id
   if (req.headers.get("if-none-match")?.includes(headers.etag)) return new Response(null, { status: 304, headers });
   const link = await linkTo(file);
   if (link) return new Response(null, { status: 302, headers: { location: link, "cache-control": "no-store" } });
-  const data = await storage().get(file.storageKey);
-  return new Response(new Uint8Array(data), {
+  const { disk } = storage();
+  return new Response(disk ? disk.give(file.storageKey) : new Uint8Array(await storage().get(file.storageKey)), {
     headers: {
       ...headers,
       "content-type": file.contentType,
-      "content-length": String(data.length),
+      "content-length": String(file.bytes),
       "content-disposition": disposition(PICTURES.includes(file.contentType) ? "inline" : "attachment", file.filename),
       "content-security-policy": "default-src 'none'; sandbox",
       "x-content-type-options": "nosniff",

@@ -69,6 +69,16 @@ export async function linkTo(f: Pick<FileRow, "bytes" | "contentType" | "filenam
 
 export const ownsFile = (f: Pick<FileRow, "ownerId" | "visitorId">, v: Viewer) => (!!v.userId && f.ownerId === v.userId) || (!!v.visitorId && f.visitorId === v.visitorId);
 
+/** Big files are looked at two at a time. Each has to be in memory as a whole for that, and a crowd of them would not fit. */
+const lanes: Promise<unknown>[] = [Promise.resolve(), Promise.resolve()];
+let turn = 0;
+function inTurn<T>(bytes: number, look: () => Promise<T>): Promise<T> {
+  if (bytes <= mb(4)) return look();
+  const lane = turn++ % lanes.length, mine = lanes[lane].then(look);
+  lanes[lane] = mine.catch(() => {});
+  return mine;
+}
+
 /** Step two: check what actually arrived, clean photos, and start analysing models. */
 export async function completeUpload(viewer: Viewer, id: string): Promise<FileRow> {
   const file = await getFile(id);
@@ -89,23 +99,26 @@ export async function completeUpload(viewer: Viewer, id: string): Promise<FileRo
   } catch (e) {
     return refuse(e);
   }
-  let data = await storage().get(file.storageKey, sent), { contentType, filename } = file;
-  if (IMAGE_TYPES.includes(contentType)) {
-    // Re-encoding drops the GPS position phones put in photos, and anything hidden in the file.
-    const clean = await sharp(data, { limitInputPixels: 80_000_000 }).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer().catch(() => null);
-    if (!clean) return refuse(new Refused("We could not open that photo. Try saving it as a JPEG first."));
-    data = clean;
-    contentType = "image/jpeg";
-    filename = filename.replace(/\.\w+$/, ".jpg");
-  }
-  // The upload address still works for a while, so what was checked moves to a place that no address was ever given out for.
-  // Otherwise a small part could be priced and then swapped for a big one.
-  const sha256 = createHash("sha256").update(data).digest("hex"), storageKey = `${file.purpose}/${id}/${sha256.slice(0, 16)}`;
-  await storage().put(storageKey, data, contentType);
+  const { storageKey, ...checked } = await inTurn(sent, async () => {
+    let data = await storage().get(file.storageKey, sent), { contentType, filename } = file;
+    if (IMAGE_TYPES.includes(contentType)) {
+      // Re-encoding drops the GPS position phones put in photos, and anything hidden in the file.
+      const clean = await sharp(data, { limitInputPixels: 80_000_000 }).rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer().catch(() => null);
+      if (!clean) return refuse(new Refused("We could not open that photo. Try saving it as a JPEG first."));
+      data = clean;
+      contentType = "image/jpeg";
+      filename = filename.replace(/\.\w+$/, ".jpg");
+    }
+    // The upload address still works for a while, so what was checked moves to a place that no address was ever given out for.
+    // Otherwise a small part could be priced and then swapped for a big one.
+    const sha256 = createHash("sha256").update(data).digest("hex"), storageKey = `${file.purpose}/${id}/${sha256.slice(0, 16)}`;
+    await storage().put(storageKey, data, contentType);
+    return { storageKey, sha256, bytes: data.length, contentType, filename };
+  });
   const stored = await db.transaction(async (tx) => {
-    const [row] = await tx.update(schema.files).set({ status: "stored", storageKey, sha256, bytes: data.length, contentType, filename }).where(pending).returning();
+    const [row] = await tx.update(schema.files).set({ status: "stored", storageKey, ...checked }).where(pending).returning();
     if (!row) return null;
-    if (formatFromName(filename)) await startAnalysis(tx, row);
+    if (formatFromName(row.filename)) await startAnalysis(tx, row);
     // Cleared once the address has run out, along with anything sent to it in the meantime.
     await enqueue(tx, "storage.remove", { key: file.storageKey }, { runAt: new Date(file.createdAt.getTime() + (UPLOAD_MINUTES + 5) * 60_000), maxAttempts: 10, background: true });
     return row;

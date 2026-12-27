@@ -31,9 +31,9 @@ export async function saveDesignerProfile(userId: string, i: DesignerProfile): P
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(D).where(eq(D.userId, userId)).for("update");
     const values = { ...rest, ...studyColumns(existing, study), links: cleanLinks(i.links) };
-    const [d] = existing ? await tx.update(D).set(values).where(eq(D.id, existing.id)).returning() : await tx.insert(D).values({ ...values, userId, slug: await freeSlug(D, i.displayName, tx) }).returning();
+    const [d] = existing ? await tx.update(D).set(values).where(eq(D.id, existing.id)).returning() : await tx.insert(D).values({ ...values, userId, slug: await freeSlug(D, i.displayName, tx) }).onConflictDoUpdate({ target: D.userId, set: values }).returning();
     await tx.delete(DS).where(eq(DS.designerId, d.id));
-    await tx.insert(DS).values([...new Set(specialisationIds)].map((specialisationId) => ({ designerId: d.id, specialisationId })));
+    await tx.insert(DS).values([...new Set(specialisationIds)].map((specialisationId) => ({ designerId: d.id, specialisationId }))).onConflictDoNothing();
     if (d.schoolEmail && d.schoolEmail !== existing?.schoolEmail) await sendSchoolLink(tx, d);
     return d;
   });

@@ -21,7 +21,7 @@ export type PrinterFacts = {
 export type Verdict = { ok: true } | { ok: false; code: "size" | "material" | "stock" | "equipment"; why: string };
 
 /** Clearance so a part that measures exactly the bed size is not promised. */
-const MARGIN_MM = 2;
+export const MARGIN_MM = 2;
 
 export function fits(size: readonly number[], usable: readonly number[], autoOrient: boolean): boolean {
   const [X, Y, Z] = usable.map((v) => v - MARGIN_MM);

@@ -11,7 +11,7 @@ import { env } from "../env";
 import { Refused } from "../errors";
 import { listedOf } from "../files/listed";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
-import { enqueue, hurry } from "../jobs/queue";
+import { enqueue, hurry, soon } from "../jobs/queue";
 import { keyFits, keyFor } from "../keys";
 import { closeEarlierAttempts } from "../orders/attempts";
 import { O } from "../orders/core";
@@ -185,17 +185,17 @@ export async function couldPrice(q: Quote, notAgain: string[] = [], conn: Conn =
 }
 
 /** The slice for this part on this printer model. If the slicer's own orientation fails, tries the part as uploaded. */
-export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candidate, "modelId" | "usable">): Promise<Slice | null> {
+export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candidate, "modelId" | "usable">, o: { compare?: boolean } = {}): Promise<Slice | null> {
   const config = { meshFileId: a.meshFileId!, modelId: c.modelId, materialId: q.materialId, quality: q.quality, strength: q.strength, supports: q.supports };
-  const slice = await ensureSlice(conn, { ...config, autoOrient: q.autoOrient });
-  return slice?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? ensureSlice(conn, { ...config, autoOrient: false }) : slice;
+  const slice = await ensureSlice(conn, { ...config, autoOrient: q.autoOrient }, o);
+  return slice?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? ensureSlice(conn, { ...config, autoOrient: false }, o) : slice;
 }
 
 /**
  * `sliceFor` for many parts in a fixed number of queries. It works out the key `ensureSlice` files each run under and reads them all
  * together. A run that is not there yet is left to `sliceFor`, which starts it.
  */
-export async function slicesFor(parts: { q: Quote; a: Analysis; c: Pick<Candidate, "modelId" | "usable"> }[]): Promise<(Slice | null)[]> {
+export async function slicesFor(parts: { q: Quote; a: Analysis; c: Pick<Candidate, "modelId" | "usable">; /** One to compare with, and not the one they are waiting for. */ compare?: boolean }[]): Promise<(Slice | null)[]> {
   if (!parts.length) return [];
   const P = schema.slicerProfiles, F = schema.files, S = schema.slices;
   const [profiles, meshes] = await Promise.all([
@@ -209,13 +209,15 @@ export async function slicesFor(parts: { q: Quote; a: Analysis; c: Pick<Candidat
   };
   const keys = parts.map((p) => ({ first: keyOf(p, p.q.autoOrient), flat: keyOf(p, false) }));
   const found = await db.select().from(S).where(inArray(S.key, keys.flatMap((k) => (k.first && k.flat ? [k.first, k.flat] : []))));
-  const slices = await Promise.all(parts.map(async ({ q, a, c }, n) => {
+  const slices = await Promise.all(parts.map(async ({ q, a, c, compare }, n) => {
     if (!keys[n].first) return null;
     const first = found.find((s) => s.key === keys[n].first);
-    return (first?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? found.find((s) => s.key === keys[n].flat) : first) ?? sliceFor(db, q, a, c);
+    return (first?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? found.find((s) => s.key === keys[n].flat) : first) ?? sliceFor(db, q, a, c, { compare });
   }));
-  const waiting = slices.flatMap((s) => (s?.status === "queued" ? `slice:${s.id}` : []));
-  if (waiting.length) await hurry(db, waiting);
+  const queued = (compare: boolean) => slices.flatMap((s, n) => (s?.status === "queued" && !!parts[n].compare === compare ? `slice:${s.id}` : []));
+  const first = queued(false);
+  if (first.length) await hurry(db, first);
+  await soon(db, queued(true).filter((k) => !first.includes(k)));
   return slices;
 }
 

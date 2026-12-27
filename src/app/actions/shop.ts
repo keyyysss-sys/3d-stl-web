@@ -36,7 +36,8 @@ export async function printDesign(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { designId } = read(form, { designId: f.id() });
     const v = await getViewer();
-    await limit(`quote:${await clientIp()}`, 120, 3600);
+    await limit(`quote:${v.visitorId ?? v.userId}`, 120, 3600);
+    await limit(`quote:${await clientIp()}`, 1000, 3600);
     const id = await createQuote(v, { designId }, await getPlace());
     await track(v.visitorId, "print_design", "design", id);
     redirect(`/quote/${id}`);
@@ -47,7 +48,8 @@ export async function printDesign(_: State, form: FormData): Promise<State> {
 export async function quoteUpload(fileId: string, wanted?: { printerId: string; slug: string }): Promise<{ url: string } | { error: string }> {
   try {
     const v = await getViewer();
-    await limit(`quote:${await clientIp()}`, 120, 3600);
+    await limit(`quote:${v.visitorId ?? v.userId}`, 120, 3600);
+    await limit(`quote:${await clientIp()}`, 1000, 3600);
     const id = await createQuote(v, { fileId: z.uuid().parse(fileId) }, await getPlace(), wanted && z.uuid().parse(wanted.printerId));
     return { url: `/quote/${id}${wanted ? `?with=${encodeURIComponent(z.string().max(80).parse(wanted.slug))}` : ""}` };
   } catch (e) {
@@ -107,7 +109,7 @@ export async function askMakers(_: State, form: FormData): Promise<State> {
     const i = read(form, { quoteId: f.id(), note: f.maybe(1000) });
     const v = await getViewer();
     await limit(`ask:${v.visitorId}`, 10, 86_400);
-    await limit(`ask:${await clientIp()}`, 30, 86_400);
+    await limit(`ask:${await clientIp()}`, 300, 86_400);
     await requestManualQuote(v, i.quoteId, { email: v.user?.email, note: i.note ?? "" });
     await track(v.visitorId, "quote_manual", journeyOf(await getQuote(v, i.quoteId)), i.quoteId);
     refresh();
@@ -118,7 +120,8 @@ export async function askMakers(_: State, form: FormData): Promise<State> {
 export async function tellMePrice(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { quoteId: f.id(), email: f.email() });
-    await limit(`tell:${await clientIp()}`, 20, 3600);
+    await limit(`tell:${await clientIp()}`, 200, 3600);
+    await limit(`tell:${i.quoteId}`, 5, 86_400);
     await writeAboutPrice(await getViewer(), i.quoteId, i.email);
   });
 }

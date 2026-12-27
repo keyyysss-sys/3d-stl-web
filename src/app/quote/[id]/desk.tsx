@@ -14,6 +14,7 @@ import { DemoTag, Docket, Notice, Rating, Specs, Swatch, Working, type PriceLine
 import { pictureOf } from "@/ui/design-card";
 import { Form, FormMessage, Problem, RemindTick, Submit, TextArea, TextField } from "@/ui/form";
 import { Into, NameStrip } from "@/ui/name-tag";
+import { pause } from "@/ui/pause";
 import { reach } from "@/ui/reach";
 import { SuburbField, suburbText, type Suburb } from "@/ui/suburb";
 import { Viewer } from "@/ui/viewer";
@@ -55,6 +56,8 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   // A change went out and no answer came back, so this page may show something else than what we have. Nobody pays until it has caught up.
   const [unsure, setUnsure] = useState(false);
   const [tick, setTick] = useState(0);
+  /** How often this page has asked since anything changed. */
+  const asks = useRef(0);
   const seq = useRef(0);
   const docket = useRef<HTMLDivElement>(null);
 
@@ -63,6 +66,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
     setBusy(true);
     setError("");
     setWish((w) => ({ ...w, ...c }));
+    asks.current = 0;
     const r = await reach(() => changeQuote(view.id, c));
     if (mine !== seq.current) return;
     setBusy(false);
@@ -74,8 +78,9 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   const look = async () => {
     const mine = seq.current;
     const r = await fetch(`/api/quotes/${view.id}`).catch(() => null);
-    const next = r?.ok ? ((await r.json()) as QuoteView) : null;
-    if (next && mine === seq.current) { setView(next); setUnsure(false); }
+    const next = r?.ok ? ((await r.json().catch(() => null)) as QuoteView | null) : null;
+    asks.current++;
+    if (next && mine === seq.current) { if (next.status !== view.status) asks.current = 0; setView(next); setUnsure(false); }
     setTick((n) => n + 1);
   };
   const latest = useRef(look);
@@ -86,7 +91,8 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   const asked = view.status === "manual_requested" && !view.over;
   useEffect(() => {
     if (busy || !(unsure || waiting || comparing || asked)) return;
-    const t = setTimeout(() => latest.current(), waiting ? 900 : unsure || comparing ? 2500 : 20_000);
+    // Quick while the answer is about to come. When it takes long there is a queue, and everybody in it asking all the time only makes it slower.
+    const t = setTimeout(() => latest.current(), pause(waiting ? 900 : unsure || comparing ? 2500 : 20_000, asks.current));
     return () => clearTimeout(t);
   }, [tick, busy, unsure, waiting, comparing, asked, view]);
 

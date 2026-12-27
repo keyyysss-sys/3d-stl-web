@@ -3,7 +3,12 @@ import { uuidv7 } from "../lib/ids";
 import { db } from "./db";
 import { Refused } from "./errors";
 
-/** Counts attempts in Postgres so the limit holds across every server. */
+/**
+ * Counts attempts in Postgres so the limit holds across every server.
+ *
+ * One address can be a whole university or phone network. A limit by address is there to stop a program, so it is always far above what one
+ * person does, and what one person may do is counted by account, email or browser next to it.
+ */
 export async function limit(key: string, max: number, seconds: number, message = "That is a lot of tries in a short time. Please wait a few minutes and try again."): Promise<void> {
   const now = Date.now();
   const { rows } = await db.execute<{ count: number }>(sql`

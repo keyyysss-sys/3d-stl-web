@@ -4,7 +4,7 @@ import type { MakerHours, State } from "../delivery/calendar";
 import { env } from "../env";
 import type { Point } from "../geo";
 import type { Rates } from "../quotes/pricing";
-import { canPrint, type MaterialRule, type Need, type PrinterFacts, type Verdict } from "./eligibility";
+import { canPrint, MARGIN_MM, type MaterialRule, type Need, type PrinterFacts, type Verdict } from "./eligibility";
 
 /** Everything needed to show, price and schedule a printer. Holds no private address. */
 export type Candidate = {
@@ -107,8 +107,13 @@ const taking = (where: SQL[], distance: SQL = sql`null::float8`) => sql`
 function nearest(q: Search): SQL {
   const [x, y, z] = q.need.size;
   const where: SQL[] = [sql`pm.material_id = ${q.need.materialId}`];
+  // All that `canPrint` asks, so that the nearest few are the nearest few who can do it, and not a crowd of small printers around the corner.
   // Beds are whole millimetres and parts are not, so say which kind of number this is.
-  where.push(q.need.autoOrient ? sql`greatest(md.usable_x, md.usable_y, md.usable_z) >= ${Math.max(x, y, z)}::float8` : sql`md.usable_z >= ${z}::float8 and greatest(md.usable_x, md.usable_y) >= ${Math.max(x, y)}::float8`);
+  const room = (bed: SQL, part: number) => sql`${bed} - ${MARGIN_MM} >= ${part}::float8`, [short, middle, long] = [x, y, z].sort((a, b) => a - b), least = sql`least(md.usable_x, md.usable_y, md.usable_z)`, most = sql`greatest(md.usable_x, md.usable_y, md.usable_z)`;
+  where.push(...(q.need.autoOrient
+    ? [room(least, short), room(sql`(md.usable_x + md.usable_y + md.usable_z - ${least} - ${most})`, middle), room(most, long)]
+    : [room(sql`md.usable_z`, z), room(sql`least(md.usable_x, md.usable_y)`, Math.min(x, y)), room(sql`greatest(md.usable_x, md.usable_y)`, Math.max(x, y))]));
+  where.push(sql`(p.nozzle_hardened or not mt.needs_hardened_nozzle) and (p.has_enclosure or not mt.needs_enclosure) and (p.has_filtration or not mt.needs_filtration)`);
   if (q.method === "ship") where.push(sql`m.offers_shipping`);
   if (q.method === "collect") where.push(sql`m.offers_collection`);
   if (q.excludeMakers?.length) where.push(sql`m.id not in (${oneOf(q.excludeMakers)})`);
@@ -118,7 +123,7 @@ function nearest(q: Search): SQL {
   if (!q.ignoreCapacity) where.push(sql`coalesce(w.open_jobs, 0) < m.max_open_jobs`);
   return sql`${taking(where, q.from ? sql`distance_km(${q.from.lat}, ${q.from.lng}, m.public_lat, m.public_lng)` : undefined)}
     order by distance nulls last, coalesce(w.open_jobs, 0)::float8 / m.max_open_jobs, p.created_at
-    limit ${(q.limit ?? 12) * 3}`;
+    limit ${q.limit ?? 12}`;
 }
 const able = (q: Search, rows: Row[]) => rows.filter((r) => canPrint(q.need, rule(r), facts(r)).ok).slice(0, q.limit ?? 12).map(toCandidate);
 

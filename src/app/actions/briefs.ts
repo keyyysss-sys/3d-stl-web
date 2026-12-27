@@ -16,7 +16,8 @@ export async function sendBrief(_: State, form: FormData): Promise<State> {
       again: f.tick(), kind: f.pick(["design", "modify", "repair", "reverse_engineer"]), specialisationId: f.choice("the kind of work"), title: f.text("a short title", 90, 4), description: f.text("a description", 6000, 20), name: f.text("your first name", 80),
       whatBroke: f.maybe(2000), productModel: f.maybe(160), measurements: f.maybe(1000), budgetCents: f.maybeDollars("a budget", 100_000), urgency: f.pick(["flexible", "month", "week", "urgent"], "Choose when you need it."), fileIds: f.ids(), designerIds: f.ids(),
     });
-    await limit(`brief:${await clientIp()}`, 12, 86_400);
+    await limit(`brief:${v.visitorId ?? v.userId}`, 12, 86_400);
+    await limit(`brief:${await clientIp()}`, 200, 86_400);
     const r = await createRequest(v, { ...i, email: v.user?.email }, again);
     await track(v.visitorId, "brief_sent", "brief");
     refresh(); // The top of the page says where to find it again.
@@ -37,7 +38,7 @@ export async function invite(_: State, form: FormData): Promise<State> {
 export async function tellMe(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { code: f.text("brief", 20), email: f.email() });
-    await limit(`tell:${await clientIp()}`, 20, 3600);
+    await limit(`tell:${await clientIp()}`, 200, 3600);
     await limit(`tell:${i.code}`, 5, 86_400);
     await writeAbout(await getViewer(), i.code, i.email);
     refresh();

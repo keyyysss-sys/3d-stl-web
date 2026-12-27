@@ -102,7 +102,9 @@ export async function confirmSchool(token: string): Promise<void> {
 const ASK_AGAIN = 14;
 /** Runs every hour. Each confirmation gets one reminder, however often this runs. Says how many it sent. */
 export async function askStudentsAgain(now = new Date()): Promise<number> {
-  const due = await db.select().from(D).where(and(eq(D.status, "active"), isNotNull(D.schoolEmail), sql`${D.schoolConfirmedAt} between ${new Date(now.getTime() - POLICY.studentDays * DAY)} and ${new Date(now.getTime() - (POLICY.studentDays - ASK_AGAIN) * DAY)}`)).limit(200);
+  const due = await db.select().from(D).where(and(eq(D.status, "active"), isNotNull(D.schoolEmail), sql`${D.schoolConfirmedAt} between ${new Date(now.getTime() - POLICY.studentDays * DAY)} and ${new Date(now.getTime() - (POLICY.studentDays - ASK_AGAIN) * DAY)}`,
+    // Whoever has had theirs would otherwise be found again every hour, and with enough of them nobody else's turn would come.
+    sql`not exists (select 1 from emails e where e.dedupe_key = 'school-email:' || ${D.id} || ':' || to_char(${D.schoolConfirmedAt} at time zone 'UTC', 'YYYY-MM-DD'))`)).limit(200);
   let sent = 0;
   for (const d of due) if (await sendSchoolLink(db, d, { again: d.schoolConfirmedAt!.toISOString().slice(0, 10) })) sent++;
   return sent;

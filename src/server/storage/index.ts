@@ -1,9 +1,13 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { AwsClient } from "aws4fetch";
 import { env } from "../env";
+import { Refused } from "../errors";
 
 export type UploadTarget = { url: string; method: "PUT"; headers: Record<string, string> };
 
@@ -15,6 +19,8 @@ export interface Storage {
   /** With `most`, refuses to read anything larger. For things that come from outside. */
   get(key: string, most?: number): Promise<Buffer>;
   size(key: string): Promise<number | null>;
+  /** Only where files are on our own disk: takes a file in, or hands one out, bit by bit, so that a big one is never in memory as a whole. */
+  disk?: { take(key: string, from: AsyncIterable<Uint8Array>, most: number): Promise<number>; give(key: string): ReadableStream<Uint8Array> };
   remove(key: string): Promise<void>;
   uploadTarget(fileId: string, key: string, contentType: string): Promise<UploadTarget>;
   /** An address that hands this one file over for a minute, or null where files are on our own disk. */
@@ -49,6 +55,28 @@ function local(): Storage {
     async get(key, most = Infinity) {
       if (most < Infinity && (await stat(path(key))).size > most) throw new Error(TOO_LARGE);
       return readFile(path(key));
+    },
+    disk: {
+      async take(key, from, most) {
+        const p = path(key), half = `${p}.${randomUUID()}`;
+        let size = 0;
+        await mkdir(dirname(p), { recursive: true });
+        try {
+          await pipeline(from, async function* (chunks) {
+            for await (const c of chunks as AsyncIterable<Uint8Array>) {
+              if ((size += c.length) > most) throw new Refused("That file is too large.", 413);
+              yield c;
+            }
+          }, createWriteStream(half));
+          // Not there until all of it is, also when the same file is sent twice at the same time.
+          await rename(half, p);
+        } catch (e) {
+          await rm(half, { force: true });
+          throw e;
+        }
+        return size;
+      },
+      give: (key) => Readable.toWeb(createReadStream(path(key))) as ReadableStream<Uint8Array>,
     },
     size: (key) => stat(path(key)).then((s) => s.size, () => null),
     remove: (key) => rm(path(key), { force: true }),

@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useTransition } from "react";
+import { useEffect, useRef, useTransition } from "react";
+import { pause } from "./pause";
 
 /** Somebody is part way through writing something in a form. */
 const writing = () => [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("main input, main textarea")].some((x) => x.offsetParent && x.value !== x.defaultValue);
@@ -13,15 +14,17 @@ const writing = () => [...document.querySelectorAll<HTMLInputElement | HTMLTextA
  */
 export function KeepFresh({ seconds = 20 }: { seconds?: number }) {
   const router = useRouter();
-  const [busy, start] = useTransition();
+  const [busy, start] = useTransition(), times = useRef(0);
   useEffect(() => {
     const free = () => !busy && document.visibilityState === "visible" && !writing();
     const look = async () => {
       if (free() && (await fetch("/api/health", { cache: "no-store" }).catch(() => null))?.ok && free()) start(() => router.refresh());
     };
-    const t = setInterval(look, seconds * 1000);
+    let t: ReturnType<typeof setTimeout>;
+    const next = () => { t = setTimeout(() => { times.current++; void look(); next(); }, pause(seconds * 1000, times.current)); };
+    next();
     document.addEventListener("visibilitychange", look);
-    return () => { clearInterval(t); document.removeEventListener("visibilitychange", look); };
+    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", look); };
   }, [router, seconds, busy]);
   return null;
 }

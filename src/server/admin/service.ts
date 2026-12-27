@@ -106,6 +106,7 @@ export async function reviewDesign(s: Staff, id: string, d: Decision): Promise<v
     const D = schema.designs;
     const [design] = await tx.select().from(D).where(eq(D.id, id)).for("update");
     if (!design) throw new Refused("We could not find that design.", 404);
+    if (design.status === (d.approve ? "published" : "hidden")) throw new Refused(`This design is already ${d.approve ? "listed" : "off the site"}.`, 409);
     if (d.approve) {
       const [a] = design.modelFileId ? await tx.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, design.modelFileId)) : [];
       if (design.modelFileId && a?.status !== "ready") throw new Refused("The 3D file has not been read successfully yet, so it cannot be published.", 409);

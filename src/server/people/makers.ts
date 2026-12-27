@@ -52,7 +52,8 @@ export async function saveMakerProfile(userId: string, i: MakerProfile, spot?: P
   const pub = publicPoint(id, point);
   const values = { ...i, lat: point.lat, lng: point.lng, precision: exact ? ("device" as const) : ("locality" as const), publicLat: pub.lat, publicLng: pub.lng };
   if (existing) return (await db.update(M).set(values).where(eq(M.id, id)).returning())[0];
-  return (await db.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName) }).returning())[0];
+  // The button may have been pressed twice.
+  return (await db.insert(M).values({ ...values, id, userId, slug: await freeSlug(M, i.displayName) }).onConflictDoUpdate({ target: M.userId, set: i }).returning())[0];
 }
 
 export type PrinterInput = Pick<typeof P.$inferInsert, "modelId" | "nickname" | "nozzleHardened" | "hasEnclosure" | "hasFiltration" | "limitations" | "hourlyRateCents" | "setupFeeCents" | "minimumJobCents"> & { materials: { materialId: string; pricePerKgCents: number; colours: { name: string; hex: string }[]; inStock: boolean }[] };
@@ -83,7 +84,7 @@ export async function savePrinter(userId: string, printerId: string | null, i: P
       const [was] = await tx.select().from(P).where(and(eq(P.id, id), eq(P.makerId, maker.id))).for("update");
       if (!was) throw new Refused("We could not find that printer.", 404);
       // Equipment decides which jobs a printer gets, so a new claim is checked like a new printer. So is one we turned down.
-      const claims = (hardened && !was.nozzleHardened) || (enclosed && !was.hasEnclosure) || (!!i.hasFiltration && !was.hasFiltration);
+      const claims = was.modelId !== i.modelId || (hardened && !was.nozzleHardened) || (enclosed && !was.hasEnclosure) || (!!i.hasFiltration && !was.hasFiltration);
       checking = was.verification === "rejected" || (was.verification === "verified" && claims);
       await tx.update(P).set({ ...values, ...(checking ? { verification: "pending" as const } : {}) }).where(eq(P.id, id));
       await tx.delete(PM).where(eq(PM.printerId, id));
