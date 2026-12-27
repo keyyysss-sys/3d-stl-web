@@ -122,7 +122,7 @@ Each kind of page has its own shape, on purpose.
 
 ## Movement
 
-Buttons press down one pixel. A mat changes colour the moment you pick another. The working stripe moves and loading blocks breathe. Parts in 3D turn when they are dragged, never by themselves. Everything stops when the visitor asks for less motion.
+Buttons press down one pixel. A mat changes colour the moment you pick another. The working stripe moves and loading blocks breathe. Parts in 3D turn when they are dragged, never by themselves. A new page fades in over 150 milliseconds and can be used from the first frame. A filter, a search, a refresh and the back button do not fade. Everything stops when the visitor asks for less motion.
 
 ## States
 

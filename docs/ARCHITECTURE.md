@@ -125,6 +125,12 @@ A job that fails is tried again after 5 seconds, then 20, 80 and so on. After it
 - **Changing the email of an account** takes the password and a link sent to the new address (`server/auth/move.ts`). Orders and briefs under way follow, and the old address is told. A new password makes a waiting link useless, so somebody who got in once cannot finish it later.
 - **Closing an account** is a command for staff (`scripts/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest.
 
+### When an answer does not come back
+
+A connection can drop before a request arrives or after it was carried out, and the browser cannot tell which. Every call to the server from the browser goes through `reach` in `src/ui/reach.ts`. It never throws, because an error there would replace the whole page and everything typed on it. The words it gives never say that nothing has changed.
+
+A form that is sent again after a lost answer carries `again`. Then the server looks for the first try before it sends a brief, a message or a refund, so none of them goes out twice. Only small things that are easy to undo show their outcome before the answer: Save for later, and removing or counting prints in the bag. Prices turn grey until the server has answered, and nothing about paying or hiring runs ahead.
+
 ## Rules that must not break
 
 Each of these has tests.
@@ -146,6 +152,8 @@ Each of these has tests.
 ## Things that look odd but are on purpose
 
 - **Pages are built ahead of time and filled in as people ask.** `src/server/public.ts` holds the cached reads. Anything about a person is read inside `<Suspense>`. Building needs no database, and `await io()` marks where a page has to wait for a real request.
+- **The notice above the header has its words in two places.** The first part of a page is made when the site is built, before anybody knows its settings. So `/frame.css` holds exactly the room the notice will take, and nothing jumps when it comes. `src/server/notices.ts` gives both the same words.
+- **The footer hides while a placeholder is on screen** (`globals.css`). It would stand in the first screen and be pushed out again. Placeholders come from `src/ui/hold.tsx` and have the shape of what is coming.
 - **Each site process has its own cache.** After staff publish a design, the process that handled it shows it at once and any others within a minute or two.
 - **"Your things" belongs to a browser until there is an account.** `src/server/whose.ts` decides whose rows a page may show: the account's for somebody signed in, or else what this browser made that no account owns. Signing in moves it all across.
 - **The slicer is told the bed is a textured PEI sheet.** Its default is a cold plate that refuses PETG, ABS and nylon.
