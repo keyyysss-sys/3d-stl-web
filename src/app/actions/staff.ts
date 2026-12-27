@@ -10,21 +10,26 @@ const act = (fn: (s: admin.Staff, form: FormData) => Promise<string | void>) => 
   attempt(async () => {
     const { user } = await requireStaff();
     const said = await fn({ id: user.id, role: user.role }, form);
-    for (const t of ["designs", "makers", "designers"]) updateTag(t);
     refresh();
     return said ?? "Done.";
   });
+/** The same for what everybody can see. Only this empties the lists that visitors share, so a day of refunds and notes does not. */
+const show = (fn: Parameters<typeof act>[0]) => act(async (s, form) => {
+  const said = await fn(s, form);
+  for (const t of ["designs", "makers", "designers"]) updateTag(t);
+  return said;
+});
 const id = (form: FormData) => read(form, { id: f.id() }).id;
 const decision = (form: FormData) => ({ approve: form.get("decision") === "approve", note: read(form, { note: f.maybe(1000) }).note ?? "" });
 
 const run = {
-  provider: act(async (s, form) => admin.reviewProvider(s, read(form, { kind: f.pick(["maker", "designer"]) }).kind, id(form), decision(form))),
-  printer: act(async (s, form) => admin.reviewPrinter(s, id(form), decision(form))),
-  design: act(async (s, form) => admin.reviewDesign(s, id(form), decision(form))),
-  suspend: act(async (s, form) => { const i = read(form, { kind: f.pick(["maker", "designer"]), note: f.text("a reason", 500, 5) }); await admin.setSuspended(s, i.kind, id(form), form.get("suspended") === "1", i.note); }),
-  resize: act(async (s, form) => { await admin.resizeDesign(s, id(form), read(form, { longest: f.whole("a length", 10, 250) }).longest); return "Making a copy at that size. It shows here once it has been measured."; }),
-  feature: act(async (s, form) => admin.featureDesign(s, id(form), form.get("rank") ? read(form, { rank: f.whole("a position", 1, 99) }).rank : null)),
-  review: act(async (s, form) => admin.moderateReview(s, id(form), form.get("hide") === "1", read(form, { note: f.maybe(500) }).note ?? "")),
+  provider: show(async (s, form) => admin.reviewProvider(s, read(form, { kind: f.pick(["maker", "designer"]) }).kind, id(form), decision(form))),
+  printer: show(async (s, form) => admin.reviewPrinter(s, id(form), decision(form))),
+  design: show(async (s, form) => admin.reviewDesign(s, id(form), decision(form))),
+  suspend: show(async (s, form) => { const i = read(form, { kind: f.pick(["maker", "designer"]), note: f.text("a reason", 500, 5) }); await admin.setSuspended(s, i.kind, id(form), form.get("suspended") === "1", i.note); }),
+  resize: show(async (s, form) => { await admin.resizeDesign(s, id(form), read(form, { longest: f.whole("a length", 10, 250) }).longest); return "Making a copy at that size. It shows here once it has been measured."; }),
+  feature: show(async (s, form) => admin.featureDesign(s, id(form), form.get("rank") ? read(form, { rank: f.whole("a position", 1, 99) }).rank : null)),
+  review: show(async (s, form) => admin.moderateReview(s, id(form), form.get("hide") === "1", read(form, { note: f.maybe(500) }).note ?? "")),
   report: act(async (s, form) => admin.closeReport(s, id(form), form.get("actioned") === "1")),
   answerRefund: act(async (s, form) => admin.answerRefund(s, id(form), { approve: form.get("decision") === "approve", amountCents: form.get("decision") === "approve" ? read(form, { amount: f.dollars("an amount", 0.01, 100_000) }).amount : 0, note: read(form, { note: f.text("a note for the customer", 1000, 5) }).note })),
   refund: act(async (s, form) => { const i = read(form, { amount: f.dollars("an amount", 0.01, 100_000), note: f.text("a reason", 1000, 5), again: f.tick() }); await admin.refundOrder(s, id(form), i.amount, i.note, i.again); }),
@@ -35,7 +40,7 @@ const run = {
   finish: act(async (s, form) => admin.finishForThem(s, id(form), read(form, { note: f.text("a reason", 500, 5) }).note)),
   dispute: act(async (s, form) => admin.decideDispute(s, id(form), form.get("pay") === "1", read(form, { note: f.text("a reason", 500, 5) }).note)),
   note: act(async (s, form) => admin.addOrderNote(s, id(form), read(form, { note: f.text("a note", 1000, 3) }).note, form.get("visible") === "on")),
-  source: act(async (s, form) => admin.setSource(s, read(form, { source: f.text("a source", 40) }).source, form.get("enabled") === "1")),
+  source: show(async (s, form) => admin.setSource(s, read(form, { source: f.text("a source", 40) }).source, form.get("enabled") === "1")),
   sync: act(async (s, form) => { await admin.syncNow(s, read(form, { source: f.text("a source", 40) }).source); return "Sync queued."; }),
   role: act(async (s, form) => admin.setRole(s, id(form), read(form, { role: f.pick(["member", "support", "admin"]) }).role)),
   email: act(async (s, form) => { await admin.sendHeldEmail(s, id(form)); return "Queued to send."; }),

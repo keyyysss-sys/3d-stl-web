@@ -53,10 +53,16 @@ async function own(userId: string): Promise<Designer> {
   return d;
 }
 
+/** More than anybody would read, and few enough that one person cannot fill the pages everybody shares. */
+const MOST = { services: 20, work: 30 };
+
 export async function saveService(userId: string, id: string | null, i: { title: string; description: string; pricing: "fixed" | "hourly"; priceCents: number; deliveryDays: number }): Promise<void> {
   const d = await own(userId);
   if (id) await db.update(SV).set(i).where(and(eq(SV.id, id), eq(SV.designerId, d.id)));
-  else await db.insert(SV).values({ ...i, designerId: d.id });
+  else {
+    if ((await db.$count(SV, and(eq(SV.designerId, d.id), eq(SV.active, true)))) >= MOST.services) throw new Refused(`You have ${MOST.services} services, which is the most we show. Remove one first.`);
+    await db.insert(SV).values({ ...i, designerId: d.id });
+  }
 }
 export async function removeService(userId: string, id: string): Promise<void> {
   await db.update(SV).set({ active: false }).where(and(eq(SV.id, id), eq(SV.designerId, (await own(userId)).id)));
@@ -69,6 +75,7 @@ export async function addPortfolioItem(userId: string, i: { title: string; descr
     const f = await getFile(i.imageFileId);
     if (!f || f.purpose !== "portfolio" || f.status !== "stored" || !ownsFile(f, { userId, visitorId: null })) throw new Refused("That picture did not finish uploading. Please add it again.");
   }
+  if ((await db.$count(PI, eq(PI.designerId, d.id))) >= MOST.work) throw new Refused(`You have ${MOST.work} pieces of work, which is the most we show. Remove one first.`);
   const externalUrl = i.externalUrl ? cleanLinks([{ label: "", url: i.externalUrl }])[0].url : null;
   await db.insert(PI).values({ ...i, externalUrl, designerId: d.id, position: sql`(select coalesce(max(position), 0) + 1 from portfolio_items where designer_id = ${d.id})` });
 }

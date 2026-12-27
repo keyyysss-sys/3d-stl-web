@@ -22,6 +22,13 @@ describe("reading model files", () => {
     expect(r).toMatchObject({ watertight: true, shells: 1, openEdges: 0, flipped: false });
   });
 
+  it("reads an OBJ with tabs, and with a face that carries on over the next line", async () => {
+    const plain = obj(box).toString();
+    for (const text of [plain.replaceAll(" ", "\t"), plain.replaceAll("\n", "\r\n"), plain.replace(/^(f \S+ \S+) /gm, "$1 \\\n  "), plain.replace(/^/gm, "  ")]) {
+      expect(analyseMesh(await readMesh(Buffer.from(text), "obj")).volumeMm3).toBeCloseTo(30_000, 0);
+    }
+  });
+
   it("converts 3MF units and applies the placement transform", async () => {
     const r = analyseMesh(await readMesh(threeMf(boxTris(4, 3, 2), "centimeter", "2 0 0 0 1 0 0 0 1 10 0 0"), "3mf"));
     expect(r.size.map((s) => Math.round(s * 100) / 100)).toEqual([80, 30, 20]);

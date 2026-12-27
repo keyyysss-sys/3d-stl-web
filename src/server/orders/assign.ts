@@ -5,14 +5,15 @@ import { db, schema, type Conn } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { enqueue } from "../jobs/queue";
-import { findPrinters, type Candidate } from "../matching/query";
+import { findPrinters, findPrintersEach, type Candidate } from "../matching/query";
 import { offerTogether, ratesFor, sizeOf, sliceFor, type Analysis, type Quote } from "../quotes/service";
 import type { State } from "../delivery/calendar";
-import { liveAssignment, lockOrder, logEvent, move, O, orderLink, pointOf, site, userEmail, type Order } from "./core";
+import { liveAssignment, lockOrder, logEvent, lookAtWaiting, move, O, orderLink, pointOf, site, userEmail, type Order } from "./core";
 import { add, askAround, jobOf, searchAgain, titles } from "./parcel";
 import type { OrderStatus } from "./state";
 import { andNext, DECIDES, handPriced, REFUSED, sayStuck, thisRound, type Stuck } from "./stuck";
 
+export { lookAtWaiting };
 const A = schema.assignments;
 const ids = (job: Order[]) => job.map((o) => o.id);
 /** Paid, and without a maker. */
@@ -72,7 +73,8 @@ export async function offerOrder(orderId: string): Promise<"offered" | "waiting"
   const attempt = past.length + 1;
 
   const hand = await handPriced(db, order, prints[0].q);
-  if (hand) return hand.can === "now" ? makeOffer(job, [{ c: hand.c, sliceId: null, earningsCents: order.price.earningsCents, quantity: prints[0].q.quantity }], attempt) : endOfTheLine(job, { why: hand.can === "no" ? "theirs" : hand.can, maker: hand.maker });
+  if (hand?.can === "now") return (await makeOffer(job, [{ c: hand.c, sliceId: null, earningsCents: order.price.earningsCents, quantity: prints[0].q.quantity }], attempt)) === "offered" ? "offered" : "skipped";
+  if (hand) return endOfTheLine(job, { why: hand.can === "no" ? "theirs" : hand.can, maker: hand.maker });
 
   // After this many the customer hears that it is not going well and can have their money back. We carry on, but only with makers nobody has asked.
   const enough = round.length >= POLICY.maxOffers;
@@ -84,7 +86,7 @@ export async function offerOrder(orderId: string): Promise<"offered" | "waiting"
   const teams = [...(chosen ? [chosen] : []), ...(await teamsFor(prints, exclude))];
   const rates = await ratesFor([...new Set(teams.map((t) => t[0][0].makerId))]);
   const paid = add(job, (o) => o.totalCents);
-  let dearer = false;
+  let dearer = false, beaten = false;
   for (const team of teams) {
     const found = await Promise.all(prints.map(async ({ q, a }, n) => {
       for (const candidate of team[n]) {
@@ -107,7 +109,15 @@ export async function offerOrder(orderId: string): Promise<"offered" | "waiting"
       continue;
     }
     const earnings = team === chosen ? job.map((o) => o.price.earningsCents) : shareOut(job, add(offer.prices, (p) => p.earningsCents));
-    return makeOffer(job, parts.map((p, n) => ({ c: p.candidate, sliceId: p.slice.id, earningsCents: earnings[n], quantity: p.quantity })), attempt);
+    const said = await makeOffer(job, parts.map((p, n) => ({ c: p.candidate, sliceId: p.slice.id, earningsCents: earnings[n], quantity: p.quantity })), attempt,
+      async (tx) => (await findPrintersEach(prints.map((p, n) => ({ ...searchFor(p), printerId: parts[n].candidate.printerId, limit: 1 })), tx)).every((c) => c.length));
+    if (said !== "taken") return said;
+    beaten = true;
+  }
+  // Others were quicker, so what we know is out of date. Somebody we did not look at may still be free.
+  if (beaten) {
+    await enqueue(db, "order.offer", { orderId });
+    return "waiting";
   }
   return endOfTheLine(job, { why: dearer ? "price" : "nobody" });
 }
@@ -126,12 +136,17 @@ const destOfOrder = (o: Order) => (o.shipTo ? { state: o.shipTo.state as State, 
 
 type Ask = { c: Candidate; sliceId: string | null; earningsCents: number; quantity: number };
 
-async function makeOffer(looked: Order[], asks: Ask[], attempt: number): Promise<"offered" | "skipped"> {
+/** `free` looks again whether they can take it, once nobody else can give them a job at the same moment. A price they gave by hand is theirs whatever else they have. */
+async function makeOffer(looked: Order[], asks: Ask[], attempt: number, free?: (tx: Conn) => Promise<boolean>): Promise<"offered" | "skipped" | "taken"> {
   const respondBy = new Date(Date.now() + env().MAKER_RESPONSE_HOURS * 3600_000), { c } = asks[0], byHand = !asks[0].sliceId;
   return db.transaction(async (tx) => {
     const o = await lockOrder(tx, looked[0].id), job = await jobOf(tx, o);
     // If a print was cancelled while we were looking, that booked a new search for the rest.
     if (!LOOKING.includes(o.status) || job.length !== looked.length || (await liveAssignment(tx, o.id))) return "skipped";
+    if (free) {
+      await tx.select({ id: schema.makers.id }).from(schema.makers).where(eq(schema.makers.id, c.makerId)).for("no key update");
+      if (!(await free(tx))) return "taken";
+    }
     const waited = o.status === "waitlisted";
     if (waited) for (const x of job) await move(tx, x, "finding_maker", { actor: "system", message: byHand ? `${c.makerName} is back.` : "A compatible maker has become available." }, { makerId: null, printerId: null });
     const answer = `They have until ${when(respondBy)} to accept.`;
@@ -205,7 +220,10 @@ async function endOfTheLine(looked: Order[], s: Stuck): Promise<"none" | "skippe
 export async function closeOffer(tx: Conn, job: Order[], status: "declined" | "expired" | "withdrawn", by: { actor: "maker" | "system"; userId?: string; reason?: string; message: string }): Promise<boolean> {
   const closed = await tx.update(A).set({ status, respondedAt: new Date(), reason: by.reason ?? null }).where(and(inArray(A.orderId, ids(job)), eq(A.status, "offered"))).returning({ orderId: A.orderId });
   for (const a of closed) await logEvent(tx, a.orderId, { actor: by.actor, userId: by.userId, message: by.message });
-  if (closed.length) await askAround(tx, job[0]);
+  if (closed.length) {
+    await askAround(tx, job[0]);
+    await lookAtWaiting(tx);
+  }
   return closed.length > 0;
 }
 
@@ -226,6 +244,7 @@ export async function moveJobOn(tx: Conn, order: Order, staffId: string): Promis
   const job = await jobOf(tx, order), title = titles(job), a = await liveAssignment(tx, order.id), theirs = !(await andNext(tx, order));
   if (a) {
     await tx.update(A).set({ status: "withdrawn", respondedAt: new Date(), reason: "Moved by our team" }).where(and(inArray(A.orderId, ids(job)), inArray(A.status, ["offered", "accepted"])));
+    await lookAtWaiting(tx);
     const [m] = await tx.select({ userId: schema.makers.userId }).from(schema.makers).where(eq(schema.makers.id, a.makerId));
     const body = `Our team has ${theirs ? "taken this job back" : `given ${job.length === 1 ? "this job" : "these jobs"} to someone else`}. Please do not print ${job.length === 1 ? "it" : "them"}.`, subject = theirs ? `${title} is no longer with you` : `${title} ${job.length === 1 ? "has" : "have"} moved to another maker`;
     await notify(tx, m.userId, { title: subject, body, href: `/maker/jobs/${order.code}` });
@@ -244,9 +263,6 @@ export async function withdrawOffers(tx: Conn, where: { makerId: string } | { pr
   }
   return handedBack;
 }
-
-/** Somebody came free, or went for good. Books a fresh look at everything that is waiting for a maker. */
-export const lookAtWaiting = (conn: Conn) => enqueue(conn, "waitlist.check", {}, { dedupeKey: "waitlist" });
 
 /** Job: searches again for every paid order on the waiting list. Says how many there are. */
 export async function checkWaitlist(): Promise<number> {

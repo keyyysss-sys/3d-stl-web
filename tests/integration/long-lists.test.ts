@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 import { HOBBY_IDS } from "@/lib/hobbies";
-import { printsUnderWay } from "@/server/account";
+import { printsUnderWay, unusedPrices } from "@/server/account";
 import { staffOrder } from "@/server/admin/desk";
 import { db, schema } from "@/server/db";
 import type { Viewer } from "@/server/files/service";
@@ -134,6 +134,15 @@ describe("a site with many people on it", () => {
     await db.insert(schema.orders).values(quotes.map((x, i) => ({ ...o, id: randomUUID(), code: `P-${1000 + i}`, quoteId: x.id, status: "waitlisted" as const, arriveTo: "2030-01-01" })));
     const coming = await printsUnderWay(v);
     expect([coming.length, coming[0].code]).toEqual([60, o.code]);
+    expect(await printsUnderWay(v, 500)).toHaveLength(66);
+  });
+
+  it("keeps a price a maker worked out by hand on the page, however many prices came after it", async () => {
+    const m = await maker("Coburg Prints", "coburg vic"), { v, q } = await bought(stripe), week = new Date(Date.now() + 7 * 86_400_000);
+    const rows = await db.insert(schema.quotes).values(Array.from({ length: 15 }, (_, i) => ({ ...q, id: randomUUID(), title: `Part ${i}`, status: i ? "priced" as const : "manual_requested" as const, expiresAt: week, updatedAt: new Date(Date.now() + i * 1000) }))).returning({ id: schema.quotes.id });
+    await db.insert(schema.manualQuotes).values({ quoteId: rows[0].id, printerId: m.printerId, answeredAt: new Date(), itemsCents: 2400, shippingCents: 900, productionDays: 2 });
+    const prices = await unusedPrices(v);
+    expect([prices.length, prices[0].title, prices[0].offers, prices[1].title]).toEqual([12, "Part 0", 1, "Part 14"]);
   });
 
   it("keeps a part that is still to be priced on the maker's list, whatever they were asked since", async () => {

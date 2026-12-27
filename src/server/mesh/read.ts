@@ -50,13 +50,14 @@ function looksAscii(data: Uint8Array): boolean {
 function readObj(data: Uint8Array): Mesh {
   const verts: number[] = [];
   const out: number[] = [];
-  for (const line of new TextDecoder().decode(data).split("\n")) {
-    if (line.startsWith("v ")) {
-      const p = line.trim().split(/\s+/);
+  // A backslash at the end of a line means that it carries on over the next one.
+  for (const raw of new TextDecoder().decode(data).replace(/\\\r?\n/g, " ").split("\n")) {
+    const line = raw.trim();
+    if (/^v\s/.test(line)) {
+      const p = line.split(/\s+/);
       verts.push(+p[1], +p[2], +p[3]);
-    } else if (line.startsWith("f ")) {
+    } else if (/^f\s/.test(line)) {
       const idx = line
-        .trim()
         .split(/\s+/)
         .slice(1)
         .map((s) => {

@@ -7,6 +7,9 @@ import { submitDesign } from "@/server/catalogue/service";
 import { db, schema } from "@/server/db";
 import { deliverEmail, sendEmail } from "@/server/email/outbox";
 import { claim, enqueue, markFailed } from "@/server/jobs/queue";
+import { offerOrder } from "@/server/orders/assign";
+import { cancelOrder } from "@/server/orders/customer";
+import { acceptOrder, declineOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { findPrinters } from "@/server/matching/query";
 import { analyseFile } from "@/server/mesh/service";
 import { saveDesignerProfile } from "@/server/people/designers";
@@ -19,11 +22,12 @@ import { quoteView } from "@/server/quotes/view";
 import { binaryStl, boxTris } from "../shapes";
 import { env, resetEnvForTests } from "@/server/env";
 import { completeUpload, startUpload } from "@/server/files/service";
-import { openShop } from "./shop";
+import { uuidv7 } from "@/lib/ids";
+import { bought, openShop } from "./shop";
 import { designer, drain, maker, place, profileOf, upload, user, visitor } from "./world";
 
 /** What goes wrong only when many people are here at once, or when somebody presses a button twice. */
-openShop();
+const stripe = openShop();
 
 it("finds the maker whose printer is big enough, however many nearer ones are too small", async () => {
   for (let i = 0; i < 4; i++) await maker(`Small ${i}`, "brunswick vic", { printer: { modelId: "creality-k1" } });
@@ -32,6 +36,50 @@ it("finds the maker whose printer is big enough, however many nearer ones are to
   // The small ones are 250 mm high and 220 wide. So the longest side of each of these goes in, and the part does not.
   for (const autoOrient of [true, false]) expect((await findPrinters({ need: { size: [230, 230, 100], materialId: "pla", autoOrient }, from, limit: 1 })).map((c) => c.makerName)).toEqual(["Large"]);
   expect((await findPrinters({ need: { size: [100, 100, 100], materialId: "pla", autoOrient: false }, from, limit: 1 }))[0].makerName).toMatch(/Small/);
+});
+
+/** The same print, paid by more people at the same moment. */
+async function alsoPaid({ o, q }: { o: typeof schema.orders.$inferSelect; q: typeof schema.quotes.$inferSelect }, n: number) {
+  const quotes = await db.insert(schema.quotes).values(Array.from({ length: n }, () => ({ ...q, id: uuidv7() }))).returning({ id: schema.quotes.id });
+  // Whoever paid first is served first, and that goes by id.
+  const ids = quotes.map(() => uuidv7()).sort();
+  return db.insert(schema.orders).values(quotes.map((x, i) => ({ ...o, id: ids[i], code: `P-${1000 + i}`, quoteId: x.id }))).returning();
+}
+
+it("never offers a maker more jobs than they said they can have, however many are paid at the same moment", async () => {
+  const near = await maker("Coburg Prints", "coburg vic", { profile: { maxOpenJobs: 2 } }), far = await maker("Geelong Prints", "geelong vic", { profile: { maxOpenJobs: 2 } });
+  const O = schema.orders, A = schema.assignments, more = await alsoPaid(await bought(stripe), 7);
+  await Promise.all(more.map((x) => offerOrder(x.id)));
+  await drain();
+  const has = async (makerId: string) => db.$count(A, and(eq(A.makerId, makerId), eq(A.status, "offered")));
+  // The near one is full first, the far one takes the next two, and the rest wait instead of being forgotten.
+  expect([await has(near.id), await has(far.id)]).toEqual([2, 2]);
+  expect(await db.$count(O, eq(O.status, "waitlisted"))).toBe(4);
+});
+
+it("gives a waiting order to a maker as soon as they have room again, whichever way their last job ended", async () => {
+  const m = await maker("Coburg Prints", "coburg vic", { profile: { maxOpenJobs: 1 } }), O = schema.orders;
+  const first = await bought(stripe), { o } = first, [two, three, four] = await alsoPaid(first, 3);
+  for (const x of [two, three, four]) await offerOrder(x.id);
+  await drain();
+  const now = async () => (await db.select({ id: O.id, status: O.status, asked: sql<boolean>`exists (select 1 from assignments a where a.order_id = orders.id and a.status = 'offered')` }).from(O).orderBy(O.id)).map((x) => (x.asked ? "asked" : x.status));
+  expect(await now()).toEqual(["asked", "waitlisted", "waitlisted", "waitlisted"]);
+
+  await acceptOrder(m.user.id, o.id);
+  await startPrinting(m.user.id, o.id);
+  await drain();
+  expect((await now()).slice(1)).toEqual(["waitlisted", "waitlisted", "waitlisted"]);
+  await markPosted(m.user.id, o.id, { carrier: "Australia Post", trackingNumber: "X1" });
+  await drain();
+  expect(await now()).toEqual(["dispatched", "asked", "waitlisted", "waitlisted"]);
+
+  await declineOrder(m.user.id, two.id, "Too busy this week");
+  await drain();
+  expect(await now()).toEqual(["dispatched", "waitlisted", "asked", "waitlisted"]);
+
+  await cancelOrder(three.id, { userId: null });
+  await drain();
+  expect((await now()).at(-1)).toBe("asked");
 });
 
 it("asks every student once a year, also when hundreds are due in the same two weeks", async () => {

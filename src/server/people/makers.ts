@@ -58,6 +58,8 @@ export async function saveMakerProfile(userId: string, i: MakerProfile, spot?: P
 
 export type PrinterInput = Pick<typeof P.$inferInsert, "modelId" | "nickname" | "nozzleHardened" | "hasEnclosure" | "hasFiltration" | "limitations" | "hourlyRateCents" | "setupFeeCents" | "minimumJobCents"> & { materials: { materialId: string; pricePerKgCents: number; colours: { name: string; hex: string }[]; inStock: boolean }[] };
 
+const MOST_PRINTERS = 30;
+
 /** Adds or changes a printer. A material the manufacturer does not list for that model is refused. */
 export async function savePrinter(userId: string, printerId: string | null, i: PrinterInput): Promise<{ id: string; checking: boolean }> {
   const maker = await makerForUser(db, userId);
@@ -89,6 +91,7 @@ export async function savePrinter(userId: string, printerId: string | null, i: P
       await tx.update(P).set({ ...values, ...(checking ? { verification: "pending" as const } : {}) }).where(eq(P.id, id));
       await tx.delete(PM).where(eq(PM.printerId, id));
     } else {
+      if ((await tx.$count(P, and(eq(P.makerId, maker.id), ne(P.status, "retired")))) >= MOST_PRINTERS) throw new Refused(`You have ${MOST_PRINTERS} printers here, which is the most we can list. Remove one first, or write to us.`);
       // New printers are checked by staff before customers see them.
       [{ id }] = await tx.insert(P).values({ ...values, makerId: maker.id, verification: "pending" }).returning({ id: P.id });
     }

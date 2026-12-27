@@ -60,6 +60,20 @@ describe("settling a problem", () => {
     expect((await transfer()).status).toBe("paid");
   });
 
+  it("never decides a refund without a record of who did", async () => {
+    const { v, o } = await posted(), staff = await boss();
+    await reportProblem(o.id, v, { problem: "It arrived broken", detail: "" });
+    const id = (await refund()).id, answer = () => admin.answerRefund(staff, id, { approve: true, amountCents: o.totalCents, note: "Sorry about that." });
+    await db.execute(sql`alter table audit_log add constraint no_room check (action <> 'refund.approved') not valid`);
+    try {
+      await expect(answer()).rejects.toThrow();
+      expect((await refund()).status).toBe("requested");
+    } finally { await db.execute(sql`alter table audit_log drop constraint no_room`); }
+    await answer();
+    expect((await refund()).status).toBe("approved");
+    expect((await db.select().from(schema.auditLog)).map((r) => [r.action, r.actorUserId])).toContainEqual(["refund.approved", staff.id]);
+  });
+
   it("never approves more than is left, and tells the maker what a refund does to their pay", async () => {
     const { a, v, o } = await posted();
     const staff = await boss();

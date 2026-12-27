@@ -182,8 +182,10 @@ export async function closeReport(s: Staff, id: string, actioned: boolean): Prom
 
 export async function answerRefund(s: Staff, refundId: string, i: { approve: boolean; amountCents: number; note: string }): Promise<void> {
   adminOnly(s);
-  await decideRefund(s.id, refundId, i);
-  await db.transaction((tx) => audit(tx, s, i.approve ? "refund.approved" : "refund.declined", refundId, `${i.approve ? money(i.amountCents) : ""} ${i.note}`.trim()));
+  await db.transaction(async (tx) => {
+    await decideRefund(s.id, refundId, i, tx);
+    await audit(tx, s, i.approve ? "refund.approved" : "refund.declined", refundId, `${i.approve ? money(i.amountCents) : ""} ${i.note}`.trim());
+  });
 }
 
 /** A refund did not go through. Tries the same one again. */

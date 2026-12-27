@@ -1,12 +1,12 @@
 import { and, eq, inArray, ne } from "drizzle-orm";
 import { money } from "../../lib/format";
-import { db, schema, type Tx } from "../db";
+import { db, schema, type Tx, type Conn } from "../db";
 import { notify, sendEmail } from "../email/outbox";
 import { Refused } from "../errors";
 import { queueRefund } from "../payments/queue";
 import { finishOrder, openRefund, refundedSoFar } from "../payments/service";
 import { canPartRefund, refundOwed } from "../payments/split";
-import { hasOpenProblem, liveAssignment, lockOrder, logEvent, move, O, orderLink, site, userEmail, type Order } from "./core";
+import { hasOpenProblem, liveAssignment, lockOrder, logEvent, lookAtWaiting, move, O, orderLink, site, userEmail, type Order } from "./core";
 import { resume } from "./finish";
 import { askAround, comesBack, jobOf, leaveParcel, searchAgain, titles } from "./parcel";
 import { canMove, CUSTOMER_CAN_CANCEL } from "./state";
@@ -19,6 +19,7 @@ async function releaseMaker(tx: Tx, o: Order, why: string): Promise<void> {
   const a = await liveAssignment(tx, o.id);
   if (!a) return;
   await tx.update(schema.assignments).set({ status: "withdrawn", respondedAt: new Date() }).where(eq(schema.assignments.id, a.id));
+  await lookAtWaiting(tx);
   const [m] = await tx.select().from(schema.makers).where(eq(schema.makers.id, a.makerId));
   const who = await userEmail(tx, m.userId), As = schema.assignments;
   // "Cancelled" must not sound like all of it when they are holding more from the same customer.
@@ -134,8 +135,8 @@ export async function adoptRefund(i: { id: string; paymentIntentId: string | nul
 }
 
 /** Staff answer to a reported problem. */
-export async function decideRefund(staffId: string, refundId: string, i: { approve: boolean; amountCents: number; note: string }): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function decideRefund(staffId: string, refundId: string, i: { approve: boolean; amountCents: number; note: string }, conn: Conn = db): Promise<void> {
+  await conn.transaction(async (tx) => {
     const R = schema.refunds;
     const [about] = await tx.select({ orderId: R.orderId }).from(R).where(eq(R.id, refundId));
     if (!about) throw new Refused("We could not find that request.", 404);

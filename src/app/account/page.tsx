@@ -27,10 +27,12 @@ export default function Page(p: PageProps<"/account">) {
 
 /** Past orders come 200 at a time, up to this many times. */
 const FARTHEST = 5;
+/** Work that is not finished yet: what fits on a page, and what somebody gets who asks for all of it. */
+const AT_FIRST = 60, ALL = 500;
 
 async function Home({ searchParams }: PageProps<"/account">) {
-  const q = await searchParams, v = await getViewer(), { user, userId } = v, far = whole(one(q.all), 0, FARTHEST);
-  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(v), briefsUnderWay(v), unusedPrices(v), pastOrders(v, far * 200 || 8), userId ? news(userId) : []]);
+  const q = await searchParams, v = await getViewer(), { user, userId } = v, far = whole(one(q.all), 0, FARTHEST), most = one(q.open) === "1" ? ALL : AT_FIRST;
+  const [prints, briefs, prices, past, latest] = await Promise.all([printsUnderWay(v, most), briefsUnderWay(v, most), unusedPrices(v), pastOrders(v, far * 200 || 8), userId ? news(userId) : []]);
   after(() => markSeen(userId));
   const asks = [...prints.flatMap(printAsk), ...briefs.flatMap(briefAsk), ...prices.flatMap(priceAsk)];
   const quiet = new Set(asks.map((a) => a.key)), rest = <T extends { code?: string; id?: string }>(list: T[]) => list.filter((x) => !quiet.has((x.code ?? x.id)!));
@@ -77,6 +79,7 @@ async function Home({ searchParams }: PageProps<"/account">) {
                 </ul>
               </section>
             )}
+            {Math.max(prints.length, briefs.length) === AT_FIRST && <p><Link href="/account?open=1" className="link text-sm">Show everything that is not finished yet</Link></p>}
             {unused.length > 0 && <Prices list={unused} />}
             {past.orders.length > 0 && <Past list={past.orders} next={past.more && far < FARTHEST ? far + 1 : null} />}
             {!user && <ForgetMe />}

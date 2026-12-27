@@ -16,12 +16,12 @@ const { orders: O, makers: M, designers: De, designs: D, quotes: Q, modelAnalyse
 const cover = sql<string | null>`(select f.id from design_request_files rf join files f on f.id = rf.file_id where rf.request_id = ${R.id} and f.content_type like 'image/%' and f.content_type <> 'image/heic' order by f.created_at limit 1)`;
 
 /** Prints that are paid for and not finished yet. The ones that wait for their customer come first, so a long list never leaves those out. */
-export async function printsUnderWay(v: Viewer) {
+export async function printsUnderWay(v: Viewer, most = 60) {
   const rows = await db.select({
     code: O.code, title: O.title, status: O.status, delivery: O.delivery, totalCents: O.totalCents, dispatchBy: O.dispatchBy, arriveFrom: O.arriveFrom, arriveTo: O.arriveTo, carrier: O.carrier, trackingNumber: O.trackingNumber, trackingUrl: O.trackingUrl,
     placedAt: O.placedAt, deliveredAt: O.deliveredAt, maker: M.displayName, byHand: sql<boolean>`coalesce(${Q.basis} = 'manual', false)`, problem: sql<boolean>`exists (select 1 from refunds r where r.order_id = ${O.id} and r.status in ('requested','approved','processing'))`, ...LOOK,
   }).from(O).leftJoin(M, eq(M.id, O.makerId)).leftJoin(Q, eq(Q.id, O.quoteId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(A, eq(A.fileId, Q.modelFileId))
-    .where(and(theirOrders(v), eq(O.kind, "print"), notInArray(O.status, ["awaiting_payment", "completed", "cancelled", "refunded"]))).orderBy(sql`${O.status} in ('needs_customer', 'ready', 'delivered') desc`, sql`${O.arriveTo} asc nulls last`, desc(O.placedAt)).limit(60);
+    .where(and(theirOrders(v), eq(O.kind, "print"), notInArray(O.status, ["awaiting_payment", "completed", "cancelled", "refunded"]))).orderBy(sql`${O.status} in ('needs_customer', 'ready', 'delivered') desc`, sql`${O.arriveTo} asc nulls last`, desc(O.placedAt)).limit(most);
   return rows.map(withLook);
 }
 export type PrintUnderWay = Awaited<ReturnType<typeof printsUnderWay>>[number];
@@ -32,27 +32,27 @@ const QUOTED = sql`proposals p join designers d on d.id = p.designer_id and d.st
 const PRICED_BY_HAND = sql`manual_quotes h join printers p on p.id = h.printer_id join makers m on m.id = p.maker_id where h.quote_id = ${Q.id} and h.answered_at > now() - make_interval(days => ${POLICY.quoteDays}) and h.declined_at is null and p.status = 'active' and m.status = 'active' and m.paused_at is null`;
 
 /** Briefs that are still open, and design projects still being worked on. */
-export async function briefsUnderWay(v: Viewer) {
+export async function briefsUnderWay(v: Viewer, most = 60) {
   const rows = await db.select({
     code: R.code, title: R.title, status: R.status, at: R.createdAt, stage: P.stage, dueOn: P.dueOn, designer: De.displayName, cover,
     /** Everybody they sent it to, and how many of those may still come back with a price. */
     tried: sql<number>`(select count(*)::int from request_invites i where i.request_id = ${R.id})`, asked: sql<number>`(select count(*)::int from ${Inv} join ${De} on ${De.id} = ${Inv.designerId} where ${Inv.requestId} = ${R.id} and ${inPlaySql})`,
     quotes: sql<number>`(select count(*)::int from ${QUOTED})`, lowest: sql<number | null>`(select min(p.price_cents)::int from ${QUOTED})`,
   }).from(R).leftJoin(P, eq(P.requestId, R.id)).leftJoin(De, eq(De.id, P.designerId))
-    .where(and(theirBriefs(v), ne(R.status, "closed"), or(isNull(P.stage), notInArray(P.stage, ["approved", "settled", "cancelled"])))).orderBy(desc(R.createdAt)).limit(40);
+    .where(and(theirBriefs(v), ne(R.status, "closed"), or(isNull(P.stage), notInArray(P.stage, ["approved", "settled", "cancelled"])))).orderBy(desc(R.createdAt)).limit(most);
   return rows.map(({ cover: c, stage, ...r }) => ({ ...r, stage: stage === "awaiting_payment" ? null : stage, designer: stage === "awaiting_payment" ? null : r.designer, image: c ? `/api/files/${c}` : null }));
 }
 export type BriefUnderWay = Awaited<ReturnType<typeof briefsUnderWay>>[number];
 
 const STILL_GOOD = () => and(inArray(Q.status, ["priced", "needs_manual", "manual_requested"]), gt(Q.expiresAt, new Date()), onOffer(Q.designId));
 
-/** Prices someone asked for and has not ordered. */
+/** Prices someone asked for and has not ordered. One that a maker worked out by hand comes first, because it is an answer they are waiting for. */
 export async function unusedPrices(v: Viewer) {
   const rows = await db.select({
     id: Q.id, title: Q.title, status: Q.status, price: Q.price, quantity: Q.quantity, material: schema.materials.name, colour: Q.colour, expiresAt: Q.expiresAt, baggedAt: Q.baggedAt,
     offers: sql<number>`(select count(*)::int from ${PRICED_BY_HAND})`, ...LOOK,
   }).from(Q).innerJoin(schema.materials, eq(schema.materials.id, Q.materialId)).leftJoin(D, eq(D.id, Q.designId)).leftJoin(A, eq(A.fileId, Q.modelFileId))
-    .where(and(theirPrices(v), STILL_GOOD())).orderBy(desc(Q.updatedAt)).limit(12);
+    .where(and(theirPrices(v), STILL_GOOD())).orderBy(sql`(${Q.status} <> 'priced' and exists (select 1 from ${PRICED_BY_HAND})) desc`, desc(Q.updatedAt)).limit(12);
   return rows.map(({ price, baggedAt, ...r }) => ({ ...withLook(r), totalCents: price?.totalCents ?? null, inBag: !!baggedAt }));
 }
 export type UnusedPrice = Awaited<ReturnType<typeof unusedPrices>>[number];

@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { schema, type Conn } from "../db";
 import { Refused } from "../errors";
 import { getFile, startAnalysis, storeDerived, type FileRow } from "../files/service";
@@ -30,10 +30,14 @@ export async function resizedCopy(conn: Conn, original: FileRow, factor: number,
   if (a?.status !== "ready" || !a.meshFileId) throw new Refused("We are still reading this file. Try again in a moment.", 409);
   const longest = Math.max(a.sizeX!, a.sizeY!, a.sizeZ!) * factor;
   if (longest > LARGEST_MM) throw new Refused(`That would make it ${Math.round(longest / 1000)} metres long, which nobody can print.`);
-  const [known] = await conn.select().from(F).where(and(eq(F.resizedFrom, original.id), eq(F.scale, factor)));
-  if (known) return known;
-  const mesh = await getFile(a.meshFileId, conn);
-  const copy = await storeDerived({ data: scaleStl(await storage().get(mesh!.storageKey), factor), filename: `${original.filename.replace(/\.\w+$/, "")} (${label}).stl`, contentType: "model/stl", purpose: "model", ownerId: original.ownerId, visitorId: original.visitorId, resizedFrom: original.id, scale: factor });
-  await startAnalysis(conn, copy);
-  return copy;
+  return conn.transaction(async (tx) => {
+    // Two presses at once wait for each other here, and the second finds the copy the first one made.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`size:${original.id}:${factor}`}))`);
+    const [known] = await tx.select().from(F).where(and(eq(F.resizedFrom, original.id), eq(F.scale, factor)));
+    if (known) return known;
+    const mesh = await getFile(a.meshFileId!, tx);
+    const copy = await storeDerived({ data: scaleStl(await storage().get(mesh!.storageKey), factor), filename: `${original.filename.replace(/\.\w+$/, "")} (${label}).stl`, contentType: "model/stl", purpose: "model", ownerId: original.ownerId, visitorId: original.visitorId, resizedFrom: original.id, scale: factor }, tx);
+    await startAnalysis(tx, copy);
+    return copy;
+  });
 }
