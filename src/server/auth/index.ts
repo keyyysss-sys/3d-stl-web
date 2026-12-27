@@ -40,7 +40,7 @@ function create() {
       sendOnSignUp: true,
       expiresIn: 3 * 86_400,
       sendVerificationEmail: async ({ user, token }) => {
-        await sendEmail(db, { kind: "verify-email", to: user.email, dedupeKey: `verify-email:${short(token)}`, subject: "Confirm your email", body: ["Confirm this address so we can attach your past orders to your account and send you updates."], action: { label: "Confirm my email", url: `${e.APP_URL}/verify?token=${encodeURIComponent(token)}` } });
+        await sendEmail(db, { kind: "verify-email", to: user.email, dedupeKey: `verify-email:${short(token)}`, subject: "Confirm your email", body: ["Confirm this address so we can attach your past orders to your account and send you updates.", "If you did not make an account here, ignore this email. Without you, nobody can confirm it."], action: { label: "Confirm my email", url: `${e.APP_URL}/verify?token=${encodeURIComponent(token)}` } });
       },
       afterEmailVerification: async (user) => {
         await attachPastWork(user.id, user.email);

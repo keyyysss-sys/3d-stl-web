@@ -3,6 +3,7 @@ import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { signUp } from "@/app/actions/auth";
+import { ownPage } from "@/lib/own-page";
 import { getViewer } from "@/server/auth/viewer";
 import { Form, Submit, TextField } from "@/ui/form";
 import { Gate } from "@/ui/gate";
@@ -21,8 +22,8 @@ export default function Page({ searchParams }: PageProps<"/sign-up">) {
 }
 
 async function Fields({ params }: { params: PageProps<"/sign-up">["searchParams"] }) {
-  const next = one((await params).next) ?? "/account";
-  if ((await getViewer()).user) redirect(/^\/(?![/\\])/.test(next) ? next : "/account");
+  const next = ownPage(one((await params).next, 2500));
+  if ((await getViewer()).user) redirect(next);
   return (
     <>
       <p className="mt-3">{WHY.find(([r]) => r.test(next))?.[1] ?? "Keeps your orders, briefs and saved designs in one place. Anything you did in this browser comes with you."}</p>

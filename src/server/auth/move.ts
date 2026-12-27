@@ -47,7 +47,7 @@ export async function askToMove(userId: string, address: string): Promise<void> 
     const token = `${u.id}.${until}.${await sign(tx, u, to, until)}`;
     await sendEmail(tx, {
       kind: "move-email", to, dedupeKey: `move-email:${token}`, subject: "Confirm your new email",
-      body: [`Somebody with an account on ${BRAND.name} wants to use this address for it. If that is you, open the link and press the button. It works for ${DAYS} days.`, "If it is not you, ignore this message. Nothing changes."],
+      body: [`Somebody with an account on ${BRAND.name} wants to use this address for it. If that is you, open the link, sign in with the email you have used until now, and press the button. It works for ${DAYS} days.`, "If it is not you, ignore this message. Nothing changes."],
       action: { label: "Use this email", url: `${env().APP_URL}/verify/new-email?token=${encodeURIComponent(token)}` },
     });
   });
@@ -66,13 +66,19 @@ async function open(conn: Conn, token: string, lock = false): Promise<{ u: User;
 }
 
 /** For the page behind the link. Changes nothing, because mail scanners open links as well. */
-export const readMoveLink = async (token: string): Promise<string | null> => (await open(db, token))?.to ?? null;
+export async function readMoveLink(token: string): Promise<{ to: string; userId: string } | null> {
+  const link = await open(db, token);
+  return link && { to: link.to, userId: link.u.id };
+}
 
-/** Says whose account it was. */
-export async function moveAccount(token: string): Promise<string> {
-  return db.transaction(async (tx) => {
+/**
+ * `userId` is who is signed in. Without that, somebody could ask to move their own account to a stranger's address and
+ * wait for the stranger to press the button: whatever the stranger had bought as a guest would then be in that account.
+ */
+export async function moveAccount(token: string, userId: string): Promise<void> {
+  await db.transaction(async (tx) => {
     const link = await open(tx, token, true);
-    if (!link) throw new Refused("This link no longer works. Ask for a new one from your settings.", 410);
+    if (link?.u.id !== userId) throw new Refused("This link no longer works. Ask for a new one from your settings.", 410);
     const { u, to } = link, { orders, designRequests, checkouts, quotes } = schema;
     await mustBeFree(tx, to);
     await tx.update(U).set({ email: to }).where(eq(U.id, u.id));
@@ -91,6 +97,5 @@ export async function moveAccount(token: string): Promise<string> {
       kind: "email-moved", to: u.email, dedupeKey: `email-moved:${token}`, subject: "Your account has a new email",
       body: [`Your account on ${BRAND.name} now uses a different email. You sign in with that one, and messages about your orders go there.`, "If you did not do this, answer this message straight away, and we help you get your account back."],
     });
-    return u.id;
   });
 }

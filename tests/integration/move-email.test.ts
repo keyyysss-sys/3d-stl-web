@@ -37,13 +37,15 @@ describe("moving an account to another email", () => {
 
     await askToMove(u.id, " Sam.Nguyen@Example.test ");
     const link = await token();
-    expect([await emailOf(u.id), await movingTo(u.id), await readMoveLink(link)]).toEqual([OLD, NEW, NEW]);
+    expect([await emailOf(u.id), await movingTo(u.id), await readMoveLink(link)]).toEqual([OLD, NEW, { to: NEW, userId: u.id }]);
     // The message goes to the new address only, and does not say whose account it is.
     const [mail] = await sent("move-email");
     expect(mail.to).toBe(NEW);
     expect(mail.body).not.toMatch(/Sam|sam@/);
 
-    expect(await moveAccount(link)).toBe(u.id);
+    // Pressing the button is not enough. It has to be the owner of the account who presses it.
+    await expect(moveAccount(link, (await user("A Stranger")).id)).rejects.toThrow(/no longer works/);
+    await moveAccount(link, u.id);
     expect([await emailOf(u.id), await movingTo(u.id), await readMoveLink(link)]).toEqual([NEW, null, null]);
     await expect(signIn(OLD)).rejects.toThrow();
     expect((await signIn(NEW)).user.id).toBe(u.id);
@@ -60,7 +62,7 @@ describe("moving an account to another email", () => {
     expect((await findPeople({ view: "all", q: OLD, page: 1 })).rows).toMatchObject([{ id: u.id, email: NEW }]);
     expect((await staffPerson(u.id))!.log).toMatchObject([{ action: "user.email", target: OLD }]);
     expect((await staffLog(1)).rows).toEqual([]);
-    await expect(moveAccount(link)).rejects.toThrow(/no longer works/);
+    await expect(moveAccount(link, u.id)).rejects.toThrow(/no longer works/);
   });
 
   it("also brings orders that were made as a guest with the new address", async () => {
@@ -68,7 +70,7 @@ describe("moving an account to another email", () => {
     await bought(stripe); // a guest who gave sam@example.test
     const u = await signedUp("typo@example.test", false);
     await askToMove(u.id, OLD);
-    await moveAccount(await token());
+    await moveAccount(await token(), u.id);
     expect((await db.select().from(schema.orders))[0].userId).toBe(u.id);
     expect((await db.select().from(schema.users).where(eq(schema.users.id, u.id)))[0]).toMatchObject({ email: OLD, emailVerified: true });
     // Nobody ever showed that the mistyped address was theirs, so a stranger hears nothing.
@@ -84,7 +86,7 @@ describe("moving an account to another email", () => {
     await askToMove(u.id, NEW);
     const link = await token();
     await signedUp(NEW);
-    await expect(moveAccount(link)).rejects.toThrow(/already an account/);
+    await expect(moveAccount(link, u.id)).rejects.toThrow(/already an account/);
     expect(await emailOf(u.id)).toBe(OLD);
   });
 
@@ -97,10 +99,10 @@ describe("moving an account to another email", () => {
     await askToMove(u.id, "third@example.test");
     expect(await readMoveLink(link)).toBeNull();
     const second = await token();
-    expect(await readMoveLink(second)).toBe("third@example.test");
+    expect((await readMoveLink(second))?.to).toBe("third@example.test");
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 4 * 86_400_000);
-    await expect(moveAccount(second)).rejects.toThrow(/no longer works/);
+    await expect(moveAccount(second, u.id)).rejects.toThrow(/no longer works/);
     expect(await emailOf(u.id)).toBe(OLD);
   });
 
@@ -110,7 +112,7 @@ describe("moving an account to another email", () => {
     const link = await token();
     await auth().api.requestPasswordReset({ body: { email: OLD } });
     await auth().api.resetPassword({ body: { newPassword: "a brand new password", token: await token("reset-password") } });
-    await expect(moveAccount(link)).rejects.toThrow(/no longer works/);
+    await expect(moveAccount(link, u.id)).rejects.toThrow(/no longer works/);
     expect(await emailOf(u.id)).toBe(OLD);
   });
 
@@ -119,7 +121,7 @@ describe("moving an account to another email", () => {
     await auth().api.requestPasswordReset({ body: { email: OLD } });
     const reset = await token("reset-password");
     await askToMove(u.id, NEW);
-    await moveAccount(await token());
+    await moveAccount(await token(), u.id);
     await expect(auth().api.resetPassword({ body: { newPassword: "a brand new password", token: reset } })).rejects.toThrow();
     expect((await signIn(NEW)).user.id).toBe(u.id);
     await drain();

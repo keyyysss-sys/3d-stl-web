@@ -3,6 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { ownPage } from "@/lib/own-page";
 import { attempt, f, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
 import { db, schema } from "@/server/db";
@@ -14,7 +15,8 @@ import { recordPaid, syncPayoutAccount } from "@/server/payments/service";
 function simulatedOnly() {
   if (paymentMode() !== "simulated") throw new Refused("Simulated payments are switched off.", 404);
 }
-const inside = (url: string) => (/^\/(?![/\\])/.test(url) ? url : new URL(url).pathname + new URL(url).search);
+/** The driver writes these as whole addresses, like it does for Stripe. */
+const inside = (url: string) => ownPage(URL.canParse(url) ? new URL(url).pathname + new URL(url).search : url);
 
 export async function pretendToPay(_: State, form: FormData): Promise<State> {
   return attempt(async () => {

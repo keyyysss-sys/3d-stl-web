@@ -76,7 +76,7 @@ describe("closing an account", () => {
   it("forgets every address they ever signed in with, and one they were about to move to", async () => {
     const sam = await user("Sam Nguyen"), link = async () => decodeURIComponent(/token=(\S+)/.exec((await db.select().from(schema.emails).where(eq(schema.emails.kind, "move-email"))).slice(-1)[0].textBody)![1]);
     await askToMove(sam.id, "second@example.test");
-    await moveAccount(await link());
+    await moveAccount(await link(), sam.id);
     await askToMove(sam.id, "third@example.test");
     expect((await closeAccount("second@example.test", true)).stops).toEqual([]);
     expect(holding(await everything(), sam.email, "second@example", "third@example")).toEqual([]);

@@ -5,11 +5,13 @@ import { refresh } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { ownPage } from "@/lib/own-page";
 import { attempt, f, read, type State } from "@/server/action";
 import { auth } from "@/server/auth";
+import { confirmAddress } from "@/server/auth/confirm";
 import { askToMove, moveAccount } from "@/server/auth/move";
 import { KEYS_COOKIE, PLACE_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
-import { clientIp, getViewer, requireUser } from "@/server/auth/viewer";
+import { clientIp, requireUser } from "@/server/auth/viewer";
 import { db, schema } from "@/server/db";
 import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
@@ -19,9 +21,6 @@ import { eq } from "drizzle-orm";
 
 const MIN = 10;
 const password = (what = "a password") => z.preprocess((v) => v ?? "", z.string().min(MIN, `Use ${what} of at least ${MIN} characters.`).max(128, "That password is too long."));
-/** Only ever sends people to a page of ours. */
-const safe = (next: unknown, fallback = "/account") => (typeof next === "string" && /^\/(?![/\\])/.test(next) ? next : fallback);
-
 /** What this browser did before signing in now belongs to the account. */
 async function keepWork(userId: string) {
   const visitor = (await cookies()).get(VISITOR_COOKIE)?.value;
@@ -39,15 +38,18 @@ export async function signUp(_: State, form: FormData): Promise<State> {
       if (e instanceof APIError && e.status === "UNPROCESSABLE_ENTITY") throw new Refused("There is already an account with that email. Sign in instead, or reset your password if you have forgotten it.");
       throw e;
     }
-    redirect(safe(form.get("next")));
+    redirect(ownPage(form.get("next")));
   });
 }
 
 export async function signIn(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { email: f.email(), password: z.preprocess((v) => v ?? "", z.string().min(1, "Enter your password.").max(128)) });
-    await limit(`signin:${await clientIp()}`, 300, 900);
-    await limit(`signin:${i.email}`, 10, 900);
+    const from = await clientIp();
+    await limit(`signin:${from}`, 300, 900);
+    // Few tries from one place. The limit for the account as a whole is far higher, or anybody could keep its owner out by getting the password wrong ten times.
+    await limit(`signin:${i.email} ${from}`, 10, 900);
+    await limit(`signin:${i.email}`, 200, 900, "Too many people have tried this account in a short time. Wait a few minutes, or choose a new password with “Forgot your password?”.");
     try {
       const r = await auth().api.signInEmail({ body: i, headers: await headers() });
       await keepWork(r.user.id);
@@ -55,7 +57,7 @@ export async function signIn(_: State, form: FormData): Promise<State> {
       if (e instanceof APIError) throw new Refused("That email and password do not match an account.");
       throw e;
     }
-    redirect(safe(form.get("next")));
+    redirect(ownPage(form.get("next")));
   });
 }
 
@@ -115,12 +117,8 @@ export async function confirmEmail(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { token } = read(form, { token: f.text("the link from your email", 2000) });
     await limit(`confirm:${await clientIp()}`, 500, 3600);
-    try {
-      await auth().api.verifyEmail({ query: { token } });
-    } catch (e) {
-      if (e instanceof APIError) throw new Refused("This link has expired. Sign in and ask for a new one from your account.");
-      throw e;
-    }
+    const { user } = await requireUser(`/verify?token=${encodeURIComponent(token)}`);
+    await confirmAddress(user, token);
     redirect("/account?confirmed=1");
   });
 }
@@ -157,13 +155,14 @@ export async function changeEmail(_: State, form: FormData): Promise<State> {
   });
 }
 
-/** The link proves they can read the new address, so they do not have to be signed in where they read it. */
+/** The link proves they can read the new address, and being signed in proves it is their account that moves there. */
 export async function takeNewEmail(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { token } = read(form, { token: f.text("the link from your email", 200) });
     await limit(`confirm:${await clientIp()}`, 500, 3600);
-    const whose = await moveAccount(token);
-    redirect((await getViewer()).userId === whose ? "/account/settings?moved=1" : "/sign-in?moved=1");
+    const { userId } = await requireUser(`/verify/new-email?token=${encodeURIComponent(token)}`);
+    await moveAccount(token, userId);
+    redirect("/account/settings?moved=1");
   });
 }
 
@@ -175,9 +174,4 @@ export async function saveName(_: State, form: FormData): Promise<State> {
     refresh();
     return "Saved.";
   });
-}
-
-export async function whoAmI() {
-  const v = await getViewer();
-  return v.user && { name: v.user.name, email: v.user.email };
 }

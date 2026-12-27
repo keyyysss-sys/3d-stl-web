@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "@/ui/link";
 import { Suspense } from "react";
+import { requireUser } from "@/server/auth/viewer";
 import { Gate } from "@/ui/gate";
 import { one } from "@/ui/searched";
 import { ConfirmForm } from "./confirm";
@@ -13,5 +14,6 @@ export default function Page({ searchParams }: PageProps<"/verify">) {
 
 async function Confirm({ params }: { params: PageProps<"/verify">["searchParams"] }) {
   const token = one((await params).token, 2000);
+  if (token) await requireUser(`/verify?token=${encodeURIComponent(token)}`);
   return token ? <ConfirmForm token={token} /> : <p className="mt-3">This link is missing a piece. Sign in and ask for a new one from <Link className="link" href="/account">your account</Link>.</p>;
 }
