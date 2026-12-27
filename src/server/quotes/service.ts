@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { POLICY } from "../../config";
 import { closest } from "../../lib/colour";
@@ -8,13 +9,15 @@ import { parcelFor } from "../delivery/parcel";
 import { shippingOptions, type ShippingOption } from "../delivery/shipping";
 import { env } from "../env";
 import { Refused } from "../errors";
-import { onOffer } from "../files/listed";
+import { listedOf } from "../files/listed";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
-import { enqueue } from "../jobs/queue";
+import { enqueue, hurry } from "../jobs/queue";
 import { keyFits, keyFor } from "../keys";
 import { fits } from "../matching/eligibility";
 import { anySize, findPrinters, type Candidate } from "../matching/query";
 import { originalOf, resizedCopy, UNITS, type Unit } from "../mesh/resize";
+import { NOZZLE_MM } from "../slicing/manifest";
+import { overridesFor } from "../slicing/orca";
 import { ensureSlice, type Slice } from "../slicing/service";
 import { journeyOf, track } from "../track";
 import { priceSliced } from "./pricing";
@@ -32,16 +35,20 @@ export const ownsQuote = (q: Pick<Quote, "id" | "userId" | "visitorId">, v: View
 /** Until when a price given at this moment is good. */
 export const heldUntil = (from = new Date()) => new Date(from.getTime() + POLICY.quoteDays * 86_400_000);
 
-export async function getQuote(viewer: Viewer, id: string): Promise<Quote> {
-  const [q] = await db.select().from(Q).where(eq(Q.id, id));
-  if (!q || !(ownsQuote(q, viewer) || viewer.staff)) throw new Refused("We could not find that quote.", 404);
-  return q;
+/** Several at once, in the order asked for. */
+export async function getQuotes(viewer: Viewer, ids: string[]): Promise<Quote[]> {
+  const rows = ids.length ? await db.select().from(Q).where(inArray(Q.id, ids)) : [];
+  return ids.map((id) => {
+    const q = rows.find((r) => r.id === id);
+    if (!q || !(ownsQuote(q, viewer) || viewer.staff)) throw new Refused("We could not find that quote.", 404);
+    return q;
+  });
 }
+export const getQuote = async (viewer: Viewer, id: string): Promise<Quote> => (await getQuotes(viewer, [id]))[0];
 
-/** A design that was taken down cannot be ordered, whatever price somebody still has for it. */
-export async function mustBeListed(q: Pick<Quote, "designId" | "title">): Promise<void> {
-  const { rows: [r] } = await db.execute<{ ok: boolean }>(sql`select ${onOffer(sql`${q.designId}::uuid`)} as ok`);
-  if (!r.ok) throw new Refused(`${q.title} is no longer listed, so it cannot be ordered.`, 409);
+/** A design that was taken down cannot be ordered, whatever price somebody still has for it. For several prints, give the designs `listedOf` found. */
+export async function mustBeListed(q: Pick<Quote, "designId" | "title">, listed?: Set<string>): Promise<void> {
+  if (q.designId && !(listed ?? (await listedOf([q.designId]))).has(q.designId)) throw new Refused(`${q.title} is no longer listed, so it cannot be ordered.`, 409);
 }
 
 type Start = { fileId: string } | { designId: string } | { projectId: string } | { /** An earlier print of an upload or a finished project. Whoever calls has checked that this person may have it. */ again: Quote };
@@ -170,6 +177,34 @@ export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candid
   const config = { meshFileId: a.meshFileId!, modelId: c.modelId, materialId: q.materialId, quality: q.quality, strength: q.strength, supports: q.supports };
   const slice = await ensureSlice(conn, { ...config, autoOrient: q.autoOrient });
   return slice?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? ensureSlice(conn, { ...config, autoOrient: false }) : slice;
+}
+
+/**
+ * `sliceFor` for many parts in a fixed number of queries. It works out the key `ensureSlice` files each run under and reads them all
+ * together. A run that is not there yet is left to `sliceFor`, which starts it.
+ */
+export async function slicesFor(parts: { q: Quote; a: Analysis; c: Pick<Candidate, "modelId" | "usable"> }[]): Promise<(Slice | null)[]> {
+  if (!parts.length) return [];
+  const P = schema.slicerProfiles, F = schema.files, S = schema.slices;
+  const [profiles, meshes] = await Promise.all([
+    db.select({ kind: P.kind, modelId: P.modelId, quality: P.quality, materialId: P.materialId, sha256: P.sha256 }).from(P).where(and(inArray(P.modelId, parts.map((p) => p.c.modelId)), eq(P.nozzleMm, NOZZLE_MM), eq(P.isCurrent, true))),
+    db.select({ id: F.id, sha256: F.sha256 }).from(F).where(inArray(F.id, parts.map((p) => p.a.meshFileId!))),
+  ]);
+  const keyOf = ({ q, a, c }: (typeof parts)[number], autoOrient: boolean) => {
+    const its = profiles.filter((p) => p.modelId === c.modelId);
+    const made = [meshes.find((m) => m.id === a.meshFileId), its.find((p) => p.kind === "machine"), its.find((p) => p.kind === "process" && p.quality === q.quality), its.find((p) => p.kind === "filament" && p.materialId === q.materialId)].map((x) => x?.sha256);
+    return made.every((x) => x) ? createHash("sha256").update([...made, JSON.stringify(overridesFor({ strength: q.strength, supports: q.supports })), autoOrient].join("|")).digest("hex") : null;
+  };
+  const keys = parts.map((p) => ({ first: keyOf(p, p.q.autoOrient), flat: keyOf(p, false) }));
+  const found = await db.select().from(S).where(inArray(S.key, keys.flatMap((k) => (k.first && k.flat ? [k.first, k.flat] : []))));
+  const slices = await Promise.all(parts.map(async ({ q, a, c }, n) => {
+    if (!keys[n].first) return null;
+    const first = found.find((s) => s.key === keys[n].first);
+    return (first?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? found.find((s) => s.key === keys[n].flat) : first) ?? sliceFor(db, q, a, c);
+  }));
+  const waiting = slices.flatMap((s) => (s?.status === "queued" ? `slice:${s.id}` : []));
+  if (waiting.length) await hurry(db, waiting);
+  return slices;
 }
 
 export async function ratesFor(makerIds: string[], conn: Conn = db) {

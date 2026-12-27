@@ -2,11 +2,10 @@ import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "../db";
 import type { PriceBreakdown, Timing } from "../db/schema";
 import type { ShippingOption } from "../delivery/shipping";
-import { anySize, findPrinters } from "../matching/query";
+import { anySize, chosenPrinters } from "../matching/query";
 import { add, samePostage } from "../orders/parcel";
 import { withShipping } from "./pricing";
 import { destOf, offerFrom, offerTogether, ratesFor, sizeOf, type Part, type Quote } from "./service";
-import { forCustomer, type QuoteView } from "./view";
 
 /** Prints that arrive together. The first one carries the postage for all of them. */
 export type Parcel = { prints: { quote: Quote; price: PriceBreakdown }[]; timing: Timing | null };
@@ -24,8 +23,9 @@ const slowest = (o: ShippingOption) => o.transit?.max ?? 99;
  */
 export async function intoParcels(quotes: Quote[]): Promise<Parcel[]> {
   const boxes = new Map<Quote, Box>();
-  for (const near of await neighbours(quotes)) {
-    const rates = (await ratesFor([near[0].part.candidate.makerId])).get(near[0].part.candidate.makerId) ?? [], dest = destOf(near[0].quote);
+  const groups = await neighbours(quotes), allRates = await ratesFor(groups.map(([m]) => m.part.candidate.makerId));
+  for (const near of groups) {
+    const rates = allRates.get(near[0].part.candidate.makerId) ?? [], dest = destOf(near[0].quote);
     const members = (await Promise.all(near.map(async ({ quote, part }) => {
       const alone = await offerFrom({ ...part, method: "ship", shippingId: quote.shippingRateId, dest, rates });
       return alone && { quote, part, alone: alone.shipping };
@@ -64,23 +64,19 @@ export async function intoParcels(quotes: Quote[]): Promise<Parcel[]> {
   return out;
 }
 
-/** The same for prints on a page: each one with the postage it will really carry, and the parcel's own dates. */
-export async function parcelsOf(views: QuoteView[]): Promise<{ prints: QuoteView[]; timing: Timing | null }[]> {
-  const rows = views.length ? await db.select().from(schema.quotes).where(inArray(schema.quotes.id, views.map((v) => v.id))) : [];
-  const parcels = await intoParcels(views.flatMap((v) => rows.filter((q) => q.id === v.id && q.price)));
-  return parcels.map(({ prints, timing }) => ({ timing, prints: prints.map(({ quote, price }) => ({ ...views.find((v) => v.id === quote.id)!, price: forCustomer(price) })) }));
-}
-
 /** Prints that could share a parcel: two or more from one maker, going to one place. */
 async function neighbours(quotes: Quote[]): Promise<{ quote: Quote; part: Part }[][]> {
   const could = quotes.filter((q) => q.status === "priced" && q.basis === "sliced" && q.delivery === "ship" && q.printerId && q.sliceId && destOf(q));
   if (could.length < 2) return [];
-  const facts = await db.select({ id: schema.quotes.id, slice: schema.slices, a: schema.modelAnalyses }).from(schema.quotes).innerJoin(schema.slices, eq(schema.slices.id, schema.quotes.sliceId))
-    .innerJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, schema.quotes.modelFileId)).where(inArray(schema.quotes.id, could.map((q) => q.id)));
-  const found = await Promise.all(could.map(async (quote) => {
-    const f = facts.find((x) => x.id === quote.id), [candidate] = await findPrinters({ need: anySize(quote.materialId), printerId: quote.printerId!, ignoreCapacity: true, limit: 1 });
+  const [facts, printers] = await Promise.all([
+    db.select({ id: schema.quotes.id, slice: schema.slices, a: schema.modelAnalyses }).from(schema.quotes).innerJoin(schema.slices, eq(schema.slices.id, schema.quotes.sliceId))
+      .innerJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, schema.quotes.modelFileId)).where(inArray(schema.quotes.id, could.map((q) => q.id))),
+    chosenPrinters(could.map((q) => ({ need: anySize(q.materialId), printerId: q.printerId! }))),
+  ]);
+  const found = could.map((quote, n) => {
+    const f = facts.find((x) => x.id === quote.id), candidate = printers[n];
     return f && candidate ? { quote, part: { candidate, slice: f.slice, size: sizeOf(f.a), quantity: quote.quantity } } : null;
-  }));
+  });
   const sorted = Map.groupBy(found.filter((x) => x !== null), ({ quote, part }) => `${part.candidate.makerId} ${quote.destState} ${quote.destPostcode}`);
   return [...sorted.values()].filter((g) => g.length > 1);
 }

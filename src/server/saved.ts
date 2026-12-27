@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "./db";
 import { Refused } from "./errors";
 import type { Viewer } from "./files/service";
@@ -18,7 +18,10 @@ export async function toggleSaved(v: Viewer, i: Savable): Promise<boolean> {
   return true;
 }
 
-export async function isSaved(v: Viewer, i: Savable): Promise<boolean> {
-  if (!v.userId && !v.visitorId) return false;
-  return (await db.select({ id: S.id }).from(S).where(and(theirSaved(v), eq(column[i.kind], i.id))).limit(1)).length > 0;
+/** Which of these they have kept. */
+export async function savedAmong(v: Viewer, kind: Savable["kind"], ids: string[]): Promise<Set<string>> {
+  if (!ids.length || (!v.userId && !v.visitorId)) return new Set();
+  const rows = await db.select({ id: column[kind] }).from(S).where(and(theirSaved(v), inArray(column[kind], ids)));
+  return new Set(rows.map((r) => r.id!));
 }
+export const isSaved = async (v: Viewer, i: Savable): Promise<boolean> => (await savedAmong(v, i.kind, [i.id])).has(i.id);

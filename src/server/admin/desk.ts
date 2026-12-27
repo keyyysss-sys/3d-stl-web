@@ -3,13 +3,14 @@ import { db, schema } from "../db";
 import { HOLDS_A_KEY } from "../email/outbox";
 import { env } from "../env";
 import { refundsOf } from "../orders/core";
-import { modelChoices, ratesOf } from "../orders/maker-view";
+import { modelChoices } from "../orders/maker-view";
 import { comesBack, jobOf } from "../orders/parcel";
 import type { OrderStatus } from "../orders/state";
 import { whyStuck } from "../orders/stuck";
 import { canPartRefund, refundedOn, refundNeedsUs, split } from "../payments/split";
 import { detailsOf } from "../people/designers";
 import { printersOf } from "../people/makers";
+import { ratesFor } from "../quotes/service";
 import { tooOld } from "./queries";
 
 /** What staff pages read. Every page that calls these asks for a staff session first. */
@@ -38,9 +39,9 @@ export async function providersToCheck() {
     modelChoices(),
   ]);
   const printers = (await printersOf([...makers.map((x) => x.m.id), ...lone.map((x) => x.id)], false)).map((p) => ({ ...p, changes: changes(p, p.model), unusual: p.materials.filter((x) => !models.find((m) => m.id === p.modelId)?.materials.some((y) => y.id === x.materialId)).map((x) => x.name) }));
-  const [rates, { specs, services, portfolio }] = await Promise.all([Promise.all(makers.map((x) => ratesOf(x.m.id))), detailsOf(designers.map((x) => x.d.id))]);
+  const [rates, { specs, services, portfolio }] = await Promise.all([ratesFor(makers.map((x) => x.m.id)), detailsOf(designers.map((x) => x.d.id))]);
   return {
-    makers: makers.map((x, i) => ({ ...x, rates: rates[i], printers: printers.filter((p) => p.makerId === x.m.id) })),
+    makers: makers.map((x) => ({ ...x, rates: (rates.get(x.m.id) ?? []).filter((r) => r.active).sort((a, b) => a.priceCents - b.priceCents), printers: printers.filter((p) => p.makerId === x.m.id) })),
     printers: lone.map((m) => ({ ...m, printers: printers.filter((p) => p.makerId === m.id && p.verification === "pending") })),
     designers: designers.map((x) => ({ ...x, specs: specs.filter((s) => s.designerId === x.d.id).map((s) => s.name), services: services.filter((s) => s.designerId === x.d.id), work: portfolio.filter((w) => w.designerId === x.d.id) })),
   };

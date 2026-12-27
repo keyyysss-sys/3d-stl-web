@@ -6,12 +6,13 @@ import { db, schema, type Conn } from "../db";
 import type { ShipTo } from "../db/schema";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
+import { listedOf } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { suburbPoint } from "../geo";
 import { payments, type Line } from "../payments/driver";
 import { intoParcels } from "../quotes/parcels";
 import { mustBeAble } from "../quotes/manual";
-import { getQuote, mustBeListed, refreshQuote, type Quote } from "../quotes/service";
+import { getQuotes, mustBeListed, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
 import { hashToken, move, O, orderToken, site, type Order } from "./core";
 import { add } from "./parcel";
@@ -64,10 +65,7 @@ export async function openCheckout(viewer: Viewer, contact: Contact, drafts: Dra
   const paymentId = uuidv7();
   await db.transaction(async (tx) => {
     await tx.insert(schema.checkouts).values({ id: checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, name: contact.name, remind: contact.remind, totalCents, expiresAt });
-    for (const [n, { line: _line, ...d }] of drafts.entries()) {
-      const id = ids[n];
-      await tx.insert(O).values({ ...d, id, code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(id)) });
-    }
+    await tx.insert(O).values(drafts.map(({ line: _line, ...d }, n) => ({ ...d, id: ids[n], code: humanCode(d.kind === "print" ? "P" : "D"), checkoutId, visitorId: viewer.visitorId!, userId: viewer.userId, email: contact.email, customerName: contact.name, accessTokenHash: hashToken(orderToken(ids[n])) })));
     await tx.insert(schema.payments).values({ id: paymentId, checkoutId, provider: driver.name, amountCents: totalCents });
   });
   try {
@@ -86,7 +84,7 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
   if (!i.quoteIds.length) throw new Refused("Your bag is empty.");
   if (!payments()) throw new Refused(PAYMENTS_OFF, 503);
   await closeEarlierAttempts({ quoteIds: i.quoteIds });
-  const before = await Promise.all(i.quoteIds.map((id) => getQuote(viewer, id)));
+  const before = await getQuotes(viewer, i.quoteIds), listed = await listedOf(before.flatMap((q) => q.designId ?? []));
   const ships = before.some((q) => q.delivery === "ship");
   if (ships && !i.shipTo) throw new Refused("Please add a delivery address.");
   const point = i.shipTo ? await suburbPoint(i.shipTo) : null;
@@ -94,7 +92,7 @@ export async function checkoutQuotes(viewer: Viewer, i: { quoteIds: string[]; co
   const quotes: Quote[] = [];
   for (const q of before) {
     if (q.status === "ordered") throw new Refused(`${q.title} has already been ordered.`, 409);
-    await mustBeListed(q);
+    await mustBeListed(q, listed);
     if (q.expiresAt < new Date()) throw new Refused(`The price for ${q.title} has expired. Open it to get a new one.`, 409);
     if (q.basis === "manual") {
       await mustBeAble(q, q.printerId!);

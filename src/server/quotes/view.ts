@@ -6,7 +6,7 @@ import { openToAll, whileListed } from "../files/listed";
 import type { Viewer } from "../files/service";
 import { findPrinters, materialAvailability, type Candidate } from "../matching/query";
 import { hasNoUnits, UNITS, type Unit } from "../mesh/resize";
-import { ableNow, couldPrice, destOf, getQuote, heldUntil, offerFrom, PROBLEMS, ratesFor, sizeOf, sliceFor, type Quote } from "./service";
+import { ableNow, couldPrice, destOf, getQuote, heldUntil, offerFrom, PROBLEMS, ratesFor, sizeOf, slicesFor, type Quote } from "./service";
 
 export type PrinterCard = {
   printerId: string; model: string; nickname: string; usable: [number, number, number];
@@ -86,9 +86,9 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     ]);
     stock = made;
     const list = [...same, ...near.filter((c) => c.printerId !== q.printerId)].slice(0, others + 1);
-    const rates = await ratesFor(list.map((c) => c.makerId));
-    const priced = await Promise.all(list.map(async (c) => {
-      const slice = manual ? null : await sliceFor(db, q, a, c);
+    const [rates, slices] = await Promise.all([ratesFor(list.map((c) => c.makerId)), manual ? [] : slicesFor(list.map((c) => ({ q, a, c })))]);
+    const priced = await Promise.all(list.map(async (c, n) => {
+      const slice = slices[n];
       if (slice?.status === "failed") return null;
       const o = slice?.status === "done" ? await offerFrom({ candidate: c, slice, size, quantity: q.quantity, method: q.delivery, shippingId: c.printerId === q.printerId ? q.shippingRateId : null, dest, rates: rates.get(c.makerId) ?? [] }) : null;
       if (slice?.status === "done" && !o) return null;

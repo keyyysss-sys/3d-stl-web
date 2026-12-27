@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { changeQuote, pay, toggleBag } from "@/app/actions/shop";
 import { count, day, dayRange, money } from "@/lib/format";
-import type { QuoteView } from "@/server/quotes/view";
+import type { BagParcel, BagPrint } from "@/server/bag";
 import { DemoTag, Docket, Notice, PageHead } from "@/ui/bits";
 import { pictureOf } from "@/ui/design-card";
 import { Form, FormMessage, RemindTick, Submit, TextField } from "@/ui/form";
@@ -16,10 +16,8 @@ import { plain } from "@/ui/words";
 
 type Who = { name: string; email: string; line1: string; line2: string };
 
-type Parcel = { prints: QuoteView[]; timing: QuoteView["timing"] };
-
 /** Several prints, one payment. What one maker posts together shares one delivery, so the bag is laid out by parcel. */
-export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { parcels: Parcel[]; stuck: QuoteView[]; /** In the order the total was worked out. */ payFor: string[]; who: Who; mode: "stripe" | "simulated" | "off"; /** Emails really go out. */ emails: boolean; signedIn: boolean }) {
+export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { parcels: BagParcel[]; stuck: BagPrint[]; /** In the order the total was worked out. */ payFor: string[]; who: Who; mode: "stripe" | "simulated" | "off"; /** Emails really go out. */ emails: boolean; signedIn: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -44,7 +42,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { p
   // Somebody who has ordered before finds everything filled in. Anybody else sees the total first, and is asked who they are when they are ready to pay.
   const [paying, setPaying] = useState(!!who.name && !!who.email && (!posted.length || !!who.line1));
   const items = ready.reduce((n, i) => n + i.price!.itemsCents, 0), post = ready.reduce((n, i) => n + i.price!.shippingCents, 0);
-  const row = (i: QuoteView) => {
+  const row = (i: BagPrint) => {
     const pic = i.origin.kind === "design" ? pictureOf(i.origin) : null, gone = i.over === "gone";
     return (
       <li key={i.id} className="grid grid-cols-[5.5rem_1fr] gap-x-5 border-b border-line py-6 last:border-0 sm:grid-cols-[8rem_1fr_auto]" aria-busy={busy === i.id}>

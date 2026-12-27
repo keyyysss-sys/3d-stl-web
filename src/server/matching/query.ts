@@ -82,44 +82,67 @@ const toCandidate = (r: Row): Candidate => ({
   offersShipping: r.offers_shipping as boolean, offersCollection: r.offers_collection as boolean, isDemo: r.is_demo as boolean,
 });
 
-/**
- * Printers that can make the part, nearest first. The database narrows the field and works out
- * distance and workload; `canPrint` then has the final say, so there is one rule in one place.
- */
-export async function findPrinters(q: Search, conn: Conn = db): Promise<Candidate[]> {
-  const [x, y, z] = q.need.size;
-  const where: SQL[] = [LIVE(), sql`pm.in_stock`, sql`mm.support in ('stock', 'needs_upgrade')`];
-  // Beds are whole millimetres and parts are not, so say which kind of number this is.
-  where.push(q.need.autoOrient ? sql`greatest(md.usable_x, md.usable_y, md.usable_z) >= ${Math.max(x, y, z)}::float8` : sql`md.usable_z >= ${z}::float8 and greatest(md.usable_x, md.usable_y) >= ${Math.max(x, y)}::float8`);
-  if (q.method === "ship") where.push(sql`m.offers_shipping`);
-  if (q.method === "collect") where.push(sql`m.offers_collection`);
-  if (q.excludeMakers?.length) where.push(sql`m.id not in (${sql.join(q.excludeMakers.map((i) => sql`${i}::uuid`), sql`, `)})`);
-  if (q.excludeUserId) where.push(sql`m.user_id <> ${q.excludeUserId}`);
-  if (q.printerId) where.push(sql`p.id = ${q.printerId}`);
-  if (q.printerIds) where.push(q.printerIds.length ? sql`p.id in (${sql.join(q.printerIds.map((i) => sql`${i}::uuid`), sql`, `)})` : sql`false`);
-  if (!q.ignoreCapacity) where.push(sql`coalesce(w.open_jobs, 0) < m.max_open_jobs`);
-  const distance = q.from ? sql`distance_km(${q.from.lat}, ${q.from.lng}, m.public_lat, m.public_lng)` : sql`null::float8`;
-  const { rows } = await conn.execute<Row>(sql`
+const oneOf = (ids: string[]) => sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `);
+
+/** Printers taking work, once for every plastic they have on the shelf, with how far away and how busy they are. */
+const taking = (where: SQL[], distance: SQL = sql`null::float8`) => sql`
     select p.id as printer_id, p.nickname, p.model_id, p.limitations, p.nozzle_hardened, p.has_enclosure, p.has_filtration,
       p.hourly_rate_cents, p.setup_fee_cents, p.minimum_job_cents, md.manufacturer, md.model, md.usable_x, md.usable_y, md.usable_z,
       m.id as maker_id, m.user_id, m.slug, m.display_name, m.into, m.mat, m.suburb, m.state, m.postcode, m.rating_sum, m.rating_count, m.max_open_jobs, m.gst_registered,
       m.workdays, m.cutoff_hour, m.handling_days, m.daily_print_hours, m.offers_shipping, m.offers_collection, m.is_demo,
-      pm.price_per_kg_cents, pm.colours, pm.in_stock, mm.support, mm.requirement, mt.needs_enclosure, mt.needs_filtration, mt.needs_hardened_nozzle,
+      pm.material_id, pm.price_per_kg_cents, pm.colours, pm.in_stock, mm.support, mm.requirement, mt.needs_enclosure, mt.needs_filtration, mt.needs_hardened_nozzle,
       coalesce(w.open_jobs, 0) as open_jobs, coalesce(qh.hours, 0) as queue_hours, ${distance} as distance
     from printers p
     join makers m on m.id = p.maker_id
     join printer_models md on md.id = p.model_id
-    join printer_materials pm on pm.printer_id = p.id and pm.material_id = ${q.need.materialId}
+    join printer_materials pm on pm.printer_id = p.id
     join materials mt on mt.id = pm.material_id
     left join model_materials mm on mm.model_id = p.model_id and mm.material_id = pm.material_id
     left join lateral (select count(distinct coalesce(o.parcel_id, o.id)) as open_jobs from assignments a join orders o on o.id = a.order_id
       where a.maker_id = m.id and (a.status = 'offered' or (a.status = 'accepted' and o.status in ('accepted', 'printing')))) w on true
     left join lateral (select sum((o.price->>'printSeconds')::float8) / 3600 as hours from orders o
       where o.printer_id = p.id and o.status in ('accepted', 'printing')) qh on true
-    where ${sql.join(where, sql` and `)}
+    where ${sql.join([LIVE(), sql`pm.in_stock`, sql`mm.support in ('stock', 'needs_upgrade')`, ...where], sql` and `)}`;
+
+function nearest(q: Search): SQL {
+  const [x, y, z] = q.need.size;
+  const where: SQL[] = [sql`pm.material_id = ${q.need.materialId}`];
+  // Beds are whole millimetres and parts are not, so say which kind of number this is.
+  where.push(q.need.autoOrient ? sql`greatest(md.usable_x, md.usable_y, md.usable_z) >= ${Math.max(x, y, z)}::float8` : sql`md.usable_z >= ${z}::float8 and greatest(md.usable_x, md.usable_y) >= ${Math.max(x, y)}::float8`);
+  if (q.method === "ship") where.push(sql`m.offers_shipping`);
+  if (q.method === "collect") where.push(sql`m.offers_collection`);
+  if (q.excludeMakers?.length) where.push(sql`m.id not in (${oneOf(q.excludeMakers)})`);
+  if (q.excludeUserId) where.push(sql`m.user_id <> ${q.excludeUserId}`);
+  if (q.printerId) where.push(sql`p.id = ${q.printerId}`);
+  if (q.printerIds) where.push(q.printerIds.length ? sql`p.id in (${oneOf(q.printerIds)})` : sql`false`);
+  if (!q.ignoreCapacity) where.push(sql`coalesce(w.open_jobs, 0) < m.max_open_jobs`);
+  return sql`${taking(where, q.from ? sql`distance_km(${q.from.lat}, ${q.from.lng}, m.public_lat, m.public_lng)` : undefined)}
     order by distance nulls last, coalesce(w.open_jobs, 0)::float8 / m.max_open_jobs, p.created_at
-    limit ${(q.limit ?? 12) * 3}`);
-  return rows.filter((r) => canPrint(q.need, rule(r), facts(r)).ok).slice(0, q.limit ?? 12).map(toCandidate);
+    limit ${(q.limit ?? 12) * 3}`;
+}
+const able = (q: Search, rows: Row[]) => rows.filter((r) => canPrint(q.need, rule(r), facts(r)).ok).slice(0, q.limit ?? 12).map(toCandidate);
+
+/**
+ * Printers that can make the part, nearest first. The database narrows the field and works out
+ * distance and workload; `canPrint` then has the final say, so there is one rule in one place.
+ */
+export const findPrinters = async (q: Search, conn: Conn = db): Promise<Candidate[]> => able(q, (await conn.execute<Row>(nearest(q))).rows);
+
+/** Several searches in one trip to the database. Each is answered as if it had been asked alone. */
+export async function findPrintersEach(searches: Search[], conn: Conn = db): Promise<Candidate[][]> {
+  if (!searches.length) return [];
+  const { rows } = await conn.execute<Row>(sql.join(searches.map((q, n) => sql`(select ${n}::int as n, x.* from (${nearest(q)}) x)`), sql` union all `));
+  return searches.map((q, n) => able(q, rows.filter((r) => r.n === n)));
+}
+
+/** Printers people already chose, each for its own part, in one query. The same rules as `findPrinters`, but a maker with enough to do still counts. */
+export async function chosenPrinters(picks: (Pick<Search, "need" | "method" | "excludeUserId"> & { printerId: string })[], conn: Conn = db): Promise<(Candidate | undefined)[]> {
+  if (!picks.length) return [];
+  const { rows } = await conn.execute<Row>(taking([sql`p.id in (${oneOf(picks.map((k) => k.printerId))})`, sql`pm.material_id in (${sql.join(picks.map((k) => sql`${k.need.materialId}`), sql`, `)})`]));
+  return picks.map((k) => {
+    const [c] = able({ need: k.need }, rows.filter((r) => r.printer_id === k.printerId && r.material_id === k.need.materialId));
+    return c && c.makerUserId !== k.excludeUserId && (k.method === "ship" ? c.offersShipping : k.method === "collect" ? c.offersCollection : true) ? c : undefined;
+  });
 }
 
 /** Which materials somebody nearby can actually print this part in, and why the others are out. */

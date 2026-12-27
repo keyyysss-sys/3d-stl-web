@@ -8,7 +8,7 @@ import { getViewer } from "@/server/auth/viewer";
 import { distanceKm } from "@/server/geo";
 import { getPlace } from "@/server/place";
 import { designs, maker } from "@/server/public";
-import { isSaved } from "@/server/saved";
+import { savedAmong } from "@/server/saved";
 import { Notice, Prose, Rating, Specs, Swatch } from "@/ui/bits";
 import { BuildSpace } from "@/ui/build-space";
 import { UploadButton } from "@/ui/drop";
@@ -61,7 +61,7 @@ async function Profile({ params }: PageProps<"/printers/[slug]">) {
   const m = await maker(slug);
   if (!m) notFound();
   const [place, viewer, own] = await Promise.all([getPlace(), getViewer(), designs({ sourceId: "originals", limit: 100 })]);
-  const saved = await Promise.all(m.printers.map((p) => isSaved(viewer, { kind: "printer", id: p.id })));
+  const saved = await savedAmong(viewer, "printer", m.printers.map((p) => p.id));
   const away = place && m.publicLat !== null ? distanceKm(place, { lat: m.publicLat, lng: m.publicLng! }) : null;
   const main = m.printers.toSorted((a, b) => b.model.usableX * b.model.usableY * b.model.usableZ - a.model.usableX * a.model.usableY * a.model.usableZ)[0];
   const theirs = (d: { into: string[] }) => d.into.filter((h) => m.into.includes(h)).length;
@@ -113,7 +113,7 @@ async function Profile({ params }: PageProps<"/printers/[slug]">) {
       </section>
 
       <section className="mt-16" aria-label="Printers">
-        {m.printers.map((p, i) => (
+        {m.printers.map((p) => (
           <article key={p.id} className="grid items-start gap-x-12 gap-y-6 border-t-2 border-ink py-10 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
             <BuildSpace fit dims size={[p.model.usableX, p.model.usableY, p.model.usableZ]} className="mx-auto max-w-md" />
             <div>
@@ -131,7 +131,7 @@ async function Profile({ params }: PageProps<"/printers/[slug]">) {
                 ))}
               </ul>
               <p className="figures mt-4 text-sm">{money(p.hourlyRateCents)} per printing hour, plus {money(p.setupFeeCents)} to set up each job.{p.minimumJobCents > 0 && ` Smallest job ${money(p.minimumJobCents)}.`}</p>
-              <SaveButton className="mt-3" kind="printer" id={p.id} saved={saved[i]} />
+              <SaveButton className="mt-3" kind="printer" id={p.id} saved={saved.has(p.id)} />
             </div>
           </article>
         ))}

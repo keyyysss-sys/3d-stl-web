@@ -1,5 +1,5 @@
 import { describeError } from "../../lib/describe-error";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 
 /** Every background job and what it needs. */
@@ -34,9 +34,9 @@ export async function enqueue<K extends JobKind>(conn: Conn, kind: K, payload: J
 }
 
 /** Somebody is waiting for this after all. */
-export async function hurry(conn: Conn, dedupeKey: string): Promise<void> {
+export async function hurry(conn: Conn, dedupeKey: string | string[]): Promise<void> {
   const J = schema.jobs;
-  await conn.update(J).set({ background: false }).where(and(eq(J.dedupeKey, dedupeKey), eq(J.status, "queued"), eq(J.background, true)));
+  await conn.update(J).set({ background: false }).where(and(inArray(J.dedupeKey, [dedupeKey].flat()), eq(J.status, "queued"), eq(J.background, true)));
 }
 
 /** What one lane of a worker takes on. Leave everything out for all of it. */
