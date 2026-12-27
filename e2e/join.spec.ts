@@ -2,7 +2,7 @@ import { emailedLink, expect, test } from "./kit";
 
 const PHOTO = "public/renders/key-tray.webp";
 
-test("H: a new printer owner joins, sets up payouts, is checked by staff, and shows up for customers", async ({ open }, info) => {
+test("H: a new printer owner joins, sets up payouts, is checked by staff, and shows up for customers", { tag: "@phone" }, async ({ open }, info) => {
   const p = await open("new maker"), name = `Test Bench ${info.project.name}`, email = `bench-${info.project.name}@example.test`;
   // They try on a name tag before they have an account, and it is waiting for them when they do.
   await p.goto("/sell");

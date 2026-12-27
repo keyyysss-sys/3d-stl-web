@@ -15,10 +15,10 @@ const MEMORY_MB = 3072;
 
 type ChildResult = { report: MeshReport } | { rejected: { code: string; message: string } };
 
-/** The built worker ships a compiled child next to it. In development the source runs through tsx. */
+/** The built worker ships a compiled child next to it, and the tests bring one of their own. In development the source runs through tsx. */
 function childCommand(): string[] {
-  const built = join(process.cwd(), "dist", "analyse-child.js");
-  return process.env.NODE_ENV === "production" && existsSync(built) ? [built] : ["--import", "tsx", join(process.cwd(), "worker", "analyse-child.ts")];
+  const own = process.env.ANALYSE_CHILD, built = own ?? join(process.cwd(), "dist", "analyse-child.js");
+  return (own || process.env.NODE_ENV === "production") && existsSync(built) ? [built] : ["--import", "tsx", join(process.cwd(), "worker", "analyse-child.ts")];
 }
 
 function runChild(input: string, format: string, output: string): Promise<ChildResult> {

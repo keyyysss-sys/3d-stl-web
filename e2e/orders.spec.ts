@@ -20,7 +20,7 @@ async function order(p: Person, slug: string, suburb: string, who: { name: strin
   return codeIn(p.page.url(), "P");
 }
 
-test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it, and one review counts", async ({ open }, info) => {
+test("A, C, I, J, L: a visitor buys a listed design, the nearest maker prints it, and one review counts", { tag: "@phone" }, async ({ open }, info) => {
   const { near } = cast(info.project.name), c = await open("customer"), email = `sam-${info.project.name}@example.test`;
 
   // From the homepage to the payment page without an account.
@@ -151,7 +151,7 @@ test("K: a paused printer gets no work, and its unanswered job moves on", async 
   await expect(m.button("Pause", true)).toBeVisible();
 });
 
-test("two prints from one maker share one payment, one parcel and one postage", async ({ open }, info) => {
+test("two prints from one maker share one payment, one parcel and one postage", { tag: "@phone" }, async ({ open }, info) => {
   const { near } = cast(info.project.name), c = await open("customer"), email = `lee-${info.project.name}@example.test`;
   const apart: number[] = [], post: number[] = [];
   for (const [i, slug] of ["star-knob-m8", "control-knob-6mm"].entries()) {

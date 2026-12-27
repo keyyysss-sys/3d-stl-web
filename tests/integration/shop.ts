@@ -33,9 +33,9 @@ export const order = async () => (await db.select().from(schema.orders).orderBy(
 export const emails = async () => (await db.select({ kind: schema.emails.kind }).from(schema.emails)).map((e) => e.kind).sort();
 export const history = async (id: string) => (await db.select().from(schema.orderEvents).where(eq(schema.orderEvents.orderId, id)).orderBy(schema.orderEvents.createdAt)).map((e) => e.toStatus ?? "note");
 
-export async function priced(v: Viewer, patch = {}) {
+export async function priced(v: Viewer, patch = {}, to = "brunswick vic") {
   const f = await upload(v, part, "bracket.stl");
-  const id = await createQuote(v, { fileId: f.id }, await place("brunswick vic"));
+  const id = await createQuote(v, { fileId: f.id }, await place(to));
   await drain();
   if (Object.keys(patch).length) {
     await updateQuote(v, id, patch);

@@ -15,25 +15,23 @@ const AREAS: [string, string, string[]][] = [
   ["staff", "admin@fettle.test", ["/admin", "/admin/checks", "/admin/orders", "/admin/money", "/admin/designs", "/admin/reports", "/admin/people", "/admin/system"]],
 ];
 
-for (const half of [0, 1]) test(`public pages are well made (${half + 1} of 2)`, async ({ open }) => {
+for (const half of [0, 1]) test(`public pages are well made (${half + 1} of 2)`, { tag: "@phone" }, async ({ open }) => {
   const p = await open("visitor");
   for (const path of PUBLIC.filter((_, i) => i % 2 === half)) {
     const r = await p.goto(path);
     expect(r!.status(), path).toBe(200);
     await expect(p.page.getByRole("heading", { level: 1 }).filter({ visible: true }).first(), path).toBeVisible();
-    await expect(p.page.locator(".hold").filter({ visible: true })).toHaveCount(0);
     await wellMade(p.page, path);
   }
 });
 
-for (const [who, login, paths] of AREAS) test(`${who}'s pages are well made`, async ({ open }) => {
+for (const [who, login, paths] of AREAS) test(`${who}'s pages are well made`, { tag: "@phone" }, async ({ open }) => {
   const p = await open(who);
   await p.signIn(login);
   for (const path of paths) {
     const r = await p.goto(path);
     expect(r!.status(), path).toBe(200);
     await expect(p.page.getByRole("heading", { level: 1 }).filter({ visible: true }).or(p.page.getByRole("heading", { level: 1 })).first(), path).toBeAttached();
-    await expect(p.page.locator(".hold").filter({ visible: true })).toHaveCount(0);
     await wellMade(p.page, path);
   }
 });
@@ -74,7 +72,7 @@ test("a suburb box asks once somebody stops typing, and Enter does not wait for 
   await p.sees("Who prints near Brunswick East?");
 });
 
-test("the main menu works on a small screen and by keyboard", async ({ open }, info) => {
+test("the main menu works on a small screen and by keyboard", { tag: "@phone" }, async ({ open }, info) => {
   const p = await open("visitor");
   await p.goto("/");
   await p.page.keyboard.press("Tab");
@@ -87,8 +85,7 @@ test("the main menu works on a small screen and by keyboard", async ({ open }, i
   await expect(p.page.getByRole("dialog")).toBeHidden();
 });
 
-test("an answer that hands out a visitor id is never one a CDN may keep", async ({ playwright, baseURL }, info) => {
-  test.skip(info.project.name === "phone", "The headers are the same on every screen");
+test("an answer that hands out a visitor id is never one a CDN may keep", async ({ playwright, baseURL }) => {
   // Nobody here has been before, so every page wants to give them an id. The router asks for the same pages in several ways.
   const first = async (path: string, headers: Record<string, string>) => {
     const r = await playwright.request.newContext({ baseURL }), got = await r.get(path, { headers, maxRedirects: 0 }), h = got.headers();
@@ -115,7 +112,7 @@ test("an answer that hands out a visitor id is never one a CDN may keep", async 
 /** Pages with something to wait for, and the file that holds the part of each that is made at build time. */
 const FRAMES: Record<string, string> = { "/": "index", "/designs": "designs", "/designs/star-knob-m8": "designs/[slug]", "/printers": "printers", "/printers/dana": "printers/[slug]", "/designers": "designers", "/designers/noor-haddad": "designers/[slug]", "/into/bikes": "into/[hobby]", "/bag": "bag" };
 
-test("nothing jumps while a page loads, and its biggest picture does not wait", async ({ browser, baseURL }, info) => {
+test("nothing jumps while a page loads, and its biggest picture does not wait", { tag: "@phone" }, async ({ browser, baseURL }, info) => {
   // Stands between the browser and the site, and hands over the frame of a page a second before the rest, as a slow database would.
   const late = createServer((q, s) => void q.pipe(request(baseURL + q.url!, { method: q.method, headers: { ...q.headers, "accept-encoding": "identity" } }, async (a: IncomingMessage) => {
     s.writeHead(a.statusCode!, a.headers);
@@ -241,10 +238,9 @@ test("a new page fades in, and only then, and never for people who want less mov
   }
 });
 
-test("without its database the site keeps its menu, and every page that can do without", async ({ browser }, info) => {
-  test.skip(info.project.name === "phone", "This tries the server, not the screen");
+test("without its database the site keeps its menu, and every page that can do without", async ({ browser }) => {
   const port = PORT + 2, at = `http://localhost:${port}`;
-  const site = spawn("node", [".next/standalone/server.js"], { env: { ...process.env, ...RUN_ENV, DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", APP_URL: at, PORT: String(port), HOSTNAME: "localhost" } as NodeJS.ProcessEnv, stdio: "ignore" });
+  const site = spawn("node", [".next/standalone/serve.mjs"], { env: { ...process.env, ...RUN_ENV, WEB_COPIES: "1", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", APP_URL: at, PORT: String(port), HOSTNAME: "localhost" } as NodeJS.ProcessEnv, stdio: "ignore" });
   try {
     await expect.poll(() => fetch(`${at}/api/health`).then((r) => r.status, () => 0)).toBe(503);
     const page = await browser.newPage(), h1 = page.getByRole("heading", { level: 1 }).filter({ visible: true });

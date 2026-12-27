@@ -17,6 +17,9 @@ const likeNext: typeof fetch = (input, init) => plain(input instanceof Request ?
 /** A bucket. Like a real one, it wants every request signed and every file's length up front, and lets a signed address be used again and again until it runs out. */
 const objects = new Map<string, { data: Buffer; size: number }>();
 let bucket: Server, reads = 0, next: Buffer | null = null;
+/** Nobody gets the file before this many have asked for it, so that they are at it at the same time. */
+let together = 1;
+const held: (() => void)[] = [];
 
 const S3 = { STORAGE_DRIVER: "s3", S3_REGION: "auto", S3_BUCKET: "files", S3_ACCESS_KEY_ID: "id", S3_SECRET_ACCESS_KEY: "secret" };
 const before = Object.fromEntries([...Object.keys(S3), "S3_ENDPOINT"].map((k) => [k, process.env[k]]));
@@ -50,6 +53,8 @@ beforeAll(async () => {
     res.writeHead(200, { "content-length": had.size, "content-type": q("response-content-type") || "application/octet-stream", "content-disposition": q("response-content-disposition") || "inline" });
     if (req.method !== "GET") return res.end();
     // Somebody sends another file in the moment after it was read.
+    if (reads < together) await new Promise<void>((go) => held.push(go));
+    else held.splice(0).forEach((go) => go());
     if (next) objects.set(key, { data: next, size: next.length });
     next = null;
     res.end(had.data);
@@ -65,7 +70,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await wipe();
   objects.clear();
-  reads = 0;
+  [reads, together] = [0, 1];
 });
 
 const small = binaryStl(boxTris(20.1, 10.2, 5.3)), big = binaryStl(boxTris(210, 210, 190));
@@ -109,6 +114,7 @@ it("leaves nothing behind when two versions arrive at once", async () => {
   s3();
   const v = visitor(), { id, upload } = await startUpload(v, { filename: "clip.stl", bytes: 684, purpose: "model" });
   await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Uint8Array(small) });
+  together = 2;
   next = binaryStl(boxTris(20.1, 10.2, 5.4));
   const [a, b] = await Promise.all([completeUpload(v, id), completeUpload(v, id)]);
   expect(reads).toBe(2);

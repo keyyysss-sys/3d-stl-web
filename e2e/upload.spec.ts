@@ -1,6 +1,6 @@
 import { box, cast, codeIn, emailedLink, expect, test, wellMade } from "./kit";
 
-test("B: a dropped STL gets its price from a real slicer run, and the price follows the choices", async ({ open }, info) => {
+test("B: a dropped STL gets its price from a real slicer run, and the price follows the choices", { tag: "@phone" }, async ({ open }, info) => {
   const { near } = cast(info.project.name), c = await open("customer"), phone = info.project.name === "phone";
   await c.goto("/");
   // The upload button on the homepage opens the file picker straight away.
@@ -52,7 +52,7 @@ test("B: a dropped STL gets its price from a real slicer run, and the price foll
   expect([await m.gets(href), await c.gets(href)]).toEqual([404, 200]);
 });
 
-test("B: a file the slicer cannot price goes to people, and one of their prices can be paid", async ({ open }, info) => {
+test("B: a file the slicer cannot price goes to people, and one of their prices can be paid", { tag: "@phone" }, async ({ open }, info) => {
   const { near } = cast(info.project.name), c = await open("customer"), m = await open("maker");
   await c.goto("/upload");
   // A box with half its sides missing has no inside, so no slicer can say what it weighs.

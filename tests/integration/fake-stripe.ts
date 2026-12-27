@@ -41,8 +41,7 @@ export class FakeStripe {
   /** An empty account with plenty in it. */
   reset() {
     this.calls = [];
-    this.transfers.clear();
-    this.refunds.clear();
+    for (const kept of [this.sessions, this.accounts, this.disputes, this.transfers, this.refunds]) kept.clear();
     this.refundStatus = "succeeded";
     this.balance = { available: 1_000_000, pending: 0, payouts: "manual" };
     this.refuse = [];

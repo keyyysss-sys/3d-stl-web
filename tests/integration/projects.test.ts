@@ -29,7 +29,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await wipe();
-  stripe.calls = [];
+  stripe.reset();
 });
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==", "base64");

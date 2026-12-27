@@ -2,7 +2,7 @@ import { box, cast, codeIn, emailedLink, expect, rows, test, wellMade } from "./
 
 const PHOTO = "public/renders/spur-gear-24.webp";
 
-test("E, F, G: a broken part is redrawn by a designer, approved, paid for and sent to a printer", async ({ open }, info) => {
+test("E, F, G: a broken part is redrawn by a designer, approved, paid for and sent to a printer", { tag: "@phone" }, async ({ open }, info) => {
   const { designer, near } = cast(info.project.name), c = await open("customer"), d = await open("designer"), email = `robin-${info.project.name}@example.test`;
 
   // E: photos and measurements. No account, and nobody asks for an email.

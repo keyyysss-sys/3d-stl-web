@@ -67,18 +67,10 @@ describe("the link to the school address", () => {
     expect((await row(mia.id)).schoolConfirmedAt).not.toBeNull();
   });
 
-  it("counts for one person only", async () => {
-    await designer("Mia Tran", undefined, STUDY);
-    await confirmSchool(await token());
-    const copy = await designer("Not Mia", undefined, { ...STUDY, email: STUDY.email.toUpperCase() });
-    await expect(confirmSchool(await token())).rejects.toThrow(/already/);
-    expect((await row(copy.id)).schoolConfirmedAt).toBeNull();
-  });
-
   it("counts for one person only, even when two press the button at the same moment", async () => {
     await designer("Mia Tran", undefined, STUDY);
     const first = await token();
-    await designer("Not Mia", undefined, STUDY);
+    await designer("Not Mia", undefined, { ...STUDY, email: STUDY.email.toUpperCase() });
     const done = await Promise.allSettled([confirmSchool(first), confirmSchool(await token())]);
     expect(done.map((d) => d.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(String((done.find((d) => d.status === "rejected") as PromiseRejectedResult).reason)).toMatch(/already/);

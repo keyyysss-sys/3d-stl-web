@@ -113,6 +113,8 @@ export async function emailedLink(to: string, about: RegExp): Promise<string> {
 
 /** Nothing may be wider than the screen, and no page may break WCAG 2.2 AA in a way a machine can see. */
 export async function wellMade(page: Page, label: string) {
+  // The footer waits for the last part of a page. If it comes while the check below is looking, the check takes its background for white.
+  await expect(page.locator(".hold").filter({ visible: true }), `${label} is still loading`).toHaveCount(0);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect.soft(over, `${label} is wider than the screen`).toBeLessThanOrEqual(0);
   // Every picture has to arrive, also the ones nobody has scrolled to yet.

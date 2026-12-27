@@ -33,10 +33,12 @@ function contrast(a: number[], b: number[]) {
 }
 
 describe("the mats people pick", () => {
-  it.each(MATS)("$name can be read in white and in the ink it is printed with", ({ hex, print }) => {
-    const mat = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-    expect(contrast(mat, [255, 255, 255])).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(mat, print.split(" ").map(Number))).toBeGreaterThanOrEqual(4.5);
+  it("can all be read in white and in the ink they are printed with", () => {
+    for (const { name, hex, print } of MATS) {
+      const mat = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      expect(contrast(mat, [255, 255, 255]), name).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(mat, print.split(" ").map(Number)), name).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("are green for anybody whose colour we no longer have", () => {

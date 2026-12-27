@@ -173,13 +173,14 @@ describe("live prices from Australia Post", () => {
 
   it("are offered next to the maker's own for that very parcel, and never guessed", async () => {
     await maker("Coburg Prints", "coburg vic");
-    const v = visitor(), q = await priced(v);
+    // Answers are remembered for a while, so this one goes to a suburb no other test here sends to.
+    const v = visitor(), q = await priced(v, {}, "carlton north vic");
     expect(await options(v, q.id)).toContainEqual(["Australia Post Express Post", 1465]);
     // The satchel is cheaper, but only two services come without a size of their own to respect.
     expect((await options(v, q.id)).flat()).not.toContain("Australia Post Parcel Post Small Satchel");
     // The part is 40.3 by 30.25 by 25.17 mm and weighs 13 g. The box around it adds 4 cm each way and 120 g.
     const sizes = Object.fromEntries(asked[0].searchParams);
-    expect(sizes).toMatchObject({ from_postcode: "3058", to_postcode: "3056", length: "9", width: "8", height: "7", weight: expect.stringMatching(/^0\.13\d$/) });
+    expect(sizes).toMatchObject({ from_postcode: "3058", to_postcode: "3054", length: "9", width: "8", height: "7", weight: expect.stringMatching(/^0\.13\d$/) });
     // Asked once for the same parcel and the same two postcodes.
     const n = asked.length;
     await options(v, q.id);
