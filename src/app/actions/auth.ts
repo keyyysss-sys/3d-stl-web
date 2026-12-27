@@ -1,7 +1,7 @@
 "use server";
 
 import { APIError } from "better-auth/api";
-import { refresh } from "next/cache";
+import { refresh, updateTag } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -12,6 +12,7 @@ import { confirmAddress } from "@/server/auth/confirm";
 import { askToMove, moveAccount } from "@/server/auth/move";
 import { KEYS_COOKIE, PLACE_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
 import { clientIp, requireUser } from "@/server/auth/viewer";
+import { closeAccount } from "@/server/close-account";
 import { db, schema } from "@/server/db";
 import { emailLive } from "@/server/email/outbox";
 import { Refused } from "@/server/errors";
@@ -138,18 +139,23 @@ export async function changePassword(_: State, form: FormData): Promise<State> {
   });
 }
 
+/** Whoever sits at a computer somebody else left signed in must not get further than this. */
+async function mustKnowPassword(userId: string, current: string): Promise<void> {
+  await limit(`password:${userId}`, 6, 3600);
+  try {
+    await auth().api.verifyPassword({ body: { password: current }, headers: await headers() });
+  } catch (e) {
+    if (e instanceof APIError) throw new Refused("That password is not right.");
+    throw e;
+  }
+}
+
 /** Asks for the password again, because whoever holds the email holds the account. */
 export async function changeEmail(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { user } = await requireUser("/account/settings");
     const i = read(form, { email: f.email(), current: f.text("your password", 128) });
-    await limit(`password:${user.id}`, 6, 3600);
-    try {
-      await auth().api.verifyPassword({ body: { password: i.current }, headers: await headers() });
-    } catch (e) {
-      if (e instanceof APIError) throw new Refused("That password is not right.");
-      throw e;
-    }
+    await mustKnowPassword(user.id, i.current);
     await askToMove(user.id, i.email);
     return emailLive() ? `We sent a link to ${i.email}. Open it and press the button there, and you are done.` : "Written, but this test site does not send email. Someone with staff access can open it for you.";
   });
@@ -173,5 +179,22 @@ export async function saveName(_: State, form: FormData): Promise<State> {
     await db.update(schema.users).set({ name }).where(eq(schema.users.id, user.id));
     refresh();
     return "Saved.";
+  });
+}
+
+/** The delete button. What goes and what has to stay is in closeAccount, and on the privacy page. */
+export async function deleteAccount(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { user } = await requireUser("/account/settings");
+    const i = read(form, { current: f.text("your password", 128) });
+    await mustKnowPassword(user.id, i.current);
+    const { stops } = await closeAccount(user.email, true, "owner");
+    if (stops.length) throw new Refused(`Not yet. ${stops.join(" ")} You can delete your account once that is done.`, 409);
+    for (const t of ["designs", "makers", "designers"]) updateTag(t);
+    // The session is gone already. This takes its cookie out of the browser, with everything else we put there.
+    await auth().api.signOut({ headers: await headers() }).catch(() => {});
+    const jar = await cookies();
+    for (const c of [VISITOR_COOKIE, KEYS_COOKIE, PLACE_COOKIE]) jar.delete(c);
+    redirect("/sign-in?deleted=1");
   });
 }

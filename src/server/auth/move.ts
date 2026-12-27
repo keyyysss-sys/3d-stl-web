@@ -14,6 +14,8 @@ import { attachPastWork } from ".";
 const { users: U, verifications: V, accounts: A } = schema;
 type User = typeof U.$inferSelect;
 const DAYS = 3;
+/** What the staff log says about an old address that its owner never confirmed. It may belong to a stranger. */
+export const NOT_PROVEN = "They never confirmed it";
 /** One address can be waiting for each account. Asking again replaces it. */
 export const waitingUnder = (userId: string) => `move-email:${userId}`;
 
@@ -90,7 +92,7 @@ export async function moveAccount(token: string, userId: string): Promise<void> 
     // They have just shown that they can read it, so it counts as confirmed.
     await attachPastWork(u.id, to, tx);
     // Staff can look somebody up by an address they no longer use through this.
-    await tx.insert(schema.auditLog).values({ actorUserId: u.id, action: "user.email", target: u.email });
+    await tx.insert(schema.auditLog).values({ actorUserId: u.id, action: "user.email", target: u.email, detail: u.emailVerified ? "" : NOT_PROVEN });
     await notify(tx, u.id, { title: "Your email has changed", body: `You sign in with ${to} from now on.`, href: "/account/settings" });
     // Nobody ever showed that an address they had not confirmed was theirs, so it may be a stranger's.
     if (u.emailVerified) await sendEmail(tx, {

@@ -4,6 +4,7 @@ import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 import { BRAND, LEGAL, POLICY } from "@/config";
 import { count } from "@/lib/format";
+import { atSupabase } from "@/server/db/address";
 import { env } from "@/server/env";
 import { PageHead } from "@/ui/bits";
 import { Blank, Clauses, Contact, DraftNotice, type Clause } from "@/ui/clauses";
@@ -32,7 +33,8 @@ async function Policy() {
     ...(e.PAYMENTS === "stripe" ? [["Stripe", "Takes card payments and pays makers and designers. Your card number goes straight to Stripe and never to us. Makers and designers also give Stripe their identity and bank details."] as [string, ReactNode]] : []),
     ...(e.RESEND_API_KEY ? [["Resend", "Delivers our emails, so it handles your email address and what each email says."] as [string, ReactNode]] : []),
     ...(e.AUSPOST_API_KEY ? [["Australia Post", "Gives us postage prices. It gets two postcodes and the size and weight of the parcel."] as [string, ReactNode]] : []),
-    ["Our hosting company", "Runs the computers and storage the site sits on."],
+    ...(atSupabase(e.DATABASE_URL) || atSupabase(e.S3_ENDPOINT) ? [["Supabase", `Keeps our ${[atSupabase(e.DATABASE_URL) && "database", atSupabase(e.S3_ENDPOINT) && "files"].filter(Boolean).join(" and ")}${`${e.DATABASE_URL} ${e.S3_REGION}`.includes("ap-southeast-2") ? " in Sydney" : ""}, so what we store about you is stored there.`] as [string, ReactNode]] : []),
+    ["Our hosting company", "Runs the computers the site sits on."],
   ];
   const items: Clause[] = [
     { id: "collect", title: "What we collect, and why", body: <Rows rows={[
@@ -52,6 +54,7 @@ async function Policy() {
       ["Anyone visiting the site", <>Reviews, signed with your first name and one initial. For makers and designers: the page they wrote, with the name they go by, their suburb, what they are into, and their prices. Makers also get a point on the map, moved by a few hundred metres. Students also show their course, their school and the part of their school email after the @. Nothing else about you.</>],
       ["A customer collecting from a maker", "The maker’s street address, after they have paid and the maker has accepted."],
       ["Our staff", "Orders, messages, files and account details, so they can help and sort out problems. What they change is recorded."],
+      ["The tax office", "If you earn money here, whatever the law makes us report. That can be your name, address, email, ABN and what you were paid."],
       ["The police and courts", "Only what the law makes us hand over, or what we have to report."],
     ]} /> },
     { id: "companies", title: "Companies that help us", body: <><p>Each of these gets only what it needs to do its job:</p><Rows rows={companies} /><p>Some of them store or look at data outside Australia, mostly in the United States.</p></> },
@@ -78,6 +81,7 @@ async function Policy() {
       {e.PAYMENTS === "stripe" && <p>You pay on Stripe’s own page, which sets its own cookies.</p>}
     </> },
     { id: "keep", title: "How long we keep things", body: <ul>
+      <li>A price or an account you delete: straight away. The files that went with it, unless an order needs them: within two days.</li>
       <li>Uploads, prices, briefs you hired nobody for and unfinished payments: deleted once they have been quiet for {count(days, "day")}.</li>
       <li>What you saved for later without an account: about 13 months.</li>
       <li>Where a student studies and their school email: until they tell us they have finished, or close their account. If they never confirm it, or do not confirm it again after a year, it goes {count(days, "day")} later.</li>
@@ -85,10 +89,16 @@ async function Policy() {
       <li>Messages and files on an order or a design project: as long as the order itself, in case you want another one or something fails.</li>
       <li>What our emails said: one year. After that we only keep that they were sent.</li>
       <li>Counts of which steps people reached: about 13 months.</li>
-      <li>Your account: until you ask us to close it.</li>
+      <li>Your account: until you delete it.</li>
     </ul> },
     { id: "safe", title: "How we look after it", body: <p>Everything travels over an encrypted connection. Your files are private: each one can be opened only by you, the maker or designer working on it, and our staff. If something goes wrong that could seriously harm you, we will tell you and the Office of the Australian Information Commissioner.</p> },
-    { id: "ask", title: "See it, fix it, delete it", body: <p>You can change your name, email and password on <Link href="/account/settings" className="link">your settings page</Link>. To see everything we hold about you, correct something else or close your account, write to <Contact />. We will answer within 30 days. We may have to keep some records, like payments, and we will tell you if so.</p> },
+    { id: "ask", title: "See it, fix it, delete it", body: <>
+      <p>On <Link href="/account/settings" className="link">your settings page</Link> you can change your name, email and password, download everything we hold about you, and delete your account. If you have no account, or want something else corrected, write to <Contact />.</p>
+      <p>You have the same rights here wherever you live: to know what we hold, to have a copy, to have it corrected or deleted, and to be treated no worse for asking. Somebody else can ask for you if you tell us they may. We confirm within ten working days that your request arrived, and answer it within 30 days. We check first that it really comes from you.</p>
+      <p>We have to keep some records, such as who was paid what. When you delete your account they stay without your name, email or street address. If we paid you, your business name and ABN stay with them. Backups made before that still hold your details until they are deleted.</p>
+      <p>We do not sell what we know about you, and we do not share it with anybody for advertising. So there is nothing to opt out of.</p>
+    </> },
+    { id: "children", title: "Children", body: <p>This site is for adults. You have to be 18 or older to make an account, to order or to sell. If a child has given us something about themselves, write to <Contact /> and we will delete it.</p> },
     { id: "complain", title: "If you are not happy", body: <p>Tell us first, at <Contact />, and give us 30 days to put it right. If we do not, you can <a href="https://www.oaic.gov.au/privacy/privacy-complaints" className="link">complain to the Office of the Australian Information Commissioner</a>. It is free.</p> },
     { id: "who", title: "Who we are", body: <p>{BRAND.name} is run by <Blank value={LEGAL.name} what="business name" />, ABN <Blank value={LEGAL.abn} what="ABN" />, at <Blank value={LEGAL.address} what="postal address" />. If we change this page in a way that matters, we will email everyone with an account before it takes effect.</p> },
   ];

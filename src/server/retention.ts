@@ -42,7 +42,8 @@ export async function forgetUnused(now = new Date()): Promise<{ checkouts: numbe
     // Uploads nothing points at. Reading a file and slicing it make more files, which go with it.
     let files = 0;
     for (const spare of [
-      sql`f.purpose <> 'derived' and f.created_at < ${old}`,
+      // Nobody's any more, because they closed their account or deleted it. A day, so that nothing goes that is only just arriving.
+      sql`f.purpose <> 'derived' and (f.created_at < ${old} or (f.owner_id is null and f.visitor_id is null and f.created_at < ${daysAgo(1)}))`,
       // A mesh stays while a kept quote, job or identical design was priced from it.
       sql`f.purpose = 'derived' and f.created_at < ${daysAgo(1)}
         and not exists (select 1 from model_analyses a where a.mesh_file_id = f.id)

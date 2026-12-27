@@ -13,7 +13,7 @@ import { limit } from "@/server/limits";
 import { askForPlaces, checkoutQuotes } from "@/server/orders/checkout";
 import { getPlace, setPlace } from "@/server/place";
 import { chooseManualQuote, requestManualQuote, writeAboutPrice } from "@/server/quotes/manual";
-import { createQuote, getQuote, setUnits, updateQuote, type QuotePatch } from "@/server/quotes/service";
+import { createQuote, getQuote, removeQuote, setUnits, updateQuote, type QuotePatch } from "@/server/quotes/service";
 import { quoteView, type QuoteView } from "@/server/quotes/view";
 import { setSaved } from "@/server/saved";
 import { journeyOf, track } from "@/server/track";
@@ -109,6 +109,18 @@ export async function toggleBag(id: string, inBag: boolean): Promise<State> {
     await setInBag(v, z.uuid().parse(id), inBag);
     if (inBag) await track(v.visitorId, "bag_add", journeyOf(await getQuote(v, id)), id);
     refresh();
+  });
+}
+
+/** On the account page, for a price nobody has ordered. */
+export async function deletePrice(_: State, form: FormData): Promise<State> {
+  return attempt(async () => {
+    const { id } = read(form, { id: f.id() });
+    const v = await getViewer();
+    await limit(`bag:${v.visitorId ?? v.userId}`, 300, 3600);
+    await removeQuote(v, id);
+    refresh();
+    return "Deleted.";
   });
 }
 

@@ -3,14 +3,14 @@ import Link from "@/ui/link";
 import { io } from "next/cache";
 import { Suspense, type ReactNode } from "react";
 import { BRAND } from "@/config";
-import { DraftNotice } from "@/ui/clauses";
+import { Contact, DraftNotice } from "@/ui/clauses";
 import { MatBand } from "@/ui/mat";
 import { NameTag } from "@/ui/name-tag";
 
 export const metadata: Metadata = { title: "What we will not print", description: `Weapons, parts a life depends on, copied brands and hate symbols: what ${BRAND.name} makers will not print or design, and what happens if someone asks.` };
 
 const NEVER: [string, ReactNode][] = [
-  ["Guns, gun parts and the files for them", <>Frames, receivers, magazines, silencers and conversion parts included. In New South Wales it is a crime just to have a digital file for printing a gun, with up to 14 years in prison. Tasmania has outlawed those files too. <a href="https://www.afp.gov.au/news-centre/media-release/man-charged-nsw-jctt-possessing-plans-firearms" className="link">People have been charged</a>.</>],
+  ["Guns, gun parts and the files for them", <>Frames, receivers, magazines, silencers and conversion parts included. In New South Wales it is a crime just to have a digital file for printing a gun, with up to 14 years in prison. Tasmania and South Australia have outlawed those files too. <a href="https://www.afp.gov.au/news-centre/media-release/man-charged-nsw-jctt-possessing-plans-firearms" className="link">People have been charged</a>.</>],
   ["Other weapons, and things that look like them", "Knuckledusters, blades made to hurt people, and toy or prop guns that somebody could take for the real thing."],
   ["Parts a life depends on", "Brakes and steering, climbing and lifting gear, child seats, helmets, gas fittings, anything that holds back mains electricity, implants and medical devices. Nobody here tests or certifies strength."],
   ["Tools for breaking the law", "Card skimmers, copies of keys that are not yours, fake badges and number plates, and anything else that is illegal to make, own or post."],
@@ -52,7 +52,7 @@ export default function Page() {
         <div className="prose grid gap-4">
           <p>Makers see the model before they take a job, and designers read the brief before they quote. A maker who thinks a part should not be printed can say so, and the order stops there.</p>
           <p>A person on our team then looks at it. If the maker was right, we cancel the order, refund it, and tell the police if it looks like a crime. If the maker was wrong, the job goes on to the next one.</p>
-          <p>If you see a design here that should not be, open it and choose “Report this design”.</p>
+          <p>If you see a design here that should not be, open it and choose “Report this design”.<Suspense> <Write /></Suspense></p>
         </div>
       </section>
     </>
@@ -62,4 +62,9 @@ export default function Page() {
 async function Draft() {
   await io();
   return <DraftNotice who={false} className="mb-6" />;
+}
+
+async function Write() {
+  await io();
+  return <>If it is in a message somebody sent you, write to <Contact />.</>;
 }

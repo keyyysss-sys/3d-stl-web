@@ -53,7 +53,7 @@ export const LEGAL: { reviewed: boolean; name: string; abn: string; address: str
   address: "",
   /** The state or territory whose courts hear a dispute. */
   law: "",
-  updated: "2026-12-26",
+  updated: "2026-12-28",
 };
 
 /**

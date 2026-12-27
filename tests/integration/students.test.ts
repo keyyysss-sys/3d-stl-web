@@ -4,9 +4,10 @@ import { closeAccount } from "@/server/close-account";
 import { db, schema } from "@/server/db";
 import { listDesigners, saveDesignerProfile } from "@/server/people/designers";
 import { askStudentsAgain, confirmSchool, readSchoolLink } from "@/server/people/students";
+import { acceptProposal, createRequest, submitProposal } from "@/server/requests/service";
 import { forgetUnused } from "@/server/retention";
 import { openShop } from "./shop";
-import { designer, profileOf } from "./world";
+import { designer, profileOf, visitor } from "./world";
 
 openShop();
 
@@ -127,11 +128,21 @@ describe("what we keep about a student", () => {
     expect((await row(now.id)).schoolEmail).toBe("now@example.edu.au");
   });
 
-  it("forgets all of it when they close their account", async () => {
+  it.each([false, true])("forgets all of it when they close their account, hired before: %s", async (hired) => {
     const mia = await designer("Mia Tran", undefined, STUDY);
     await confirmSchool(await token());
-    await closeAccount(mia.user.email, true);
-    expect(await row(mia.id)).toMatchObject({ course: null, school: null, schoolEmail: null, schoolConfirmedAt: null });
+    if (hired) {
+      const v = visitor(), r = await createRequest(v, { kind: "repair", specialisationId: "replacement", title: "Gear", description: "The plastic drive gear has lost three teeth.", name: "Sam", email: "sam@example.test", whatBroke: null, productModel: null, measurements: null, budgetCents: null, urgency: "week", fileIds: [], designerIds: [mia.id] });
+      await submitProposal(mia.user.id, r.code, { priceCents: 12000, deliveryDays: 4, scope: "Measure, draw and send the files.", revisions: 1 });
+      const [p] = await db.select().from(schema.proposals);
+      await acceptProposal(v, r.code, p.id);
+      expect((await closeAccount(mia.user.email, true)).stops).toEqual(["They have 1 design project to finish."]);
+      await db.update(schema.orders).set({ status: "completed" });
+    }
+    expect((await closeAccount(mia.user.email, true)).stops).toEqual([]);
+    // The name stays with a project somebody paid for. Without one, nothing does.
+    if (hired) expect(await row(mia.id)).toMatchObject({ displayName: "Mia Tran", status: "draft", course: null, school: null, schoolEmail: null, schoolConfirmedAt: null });
+    else expect(await row(mia.id)).toBeUndefined();
     expect(await asked()).toEqual([]);
     expect(JSON.stringify(await db.select().from(E)).toLowerCase()).not.toContain("mia.tran@");
   });

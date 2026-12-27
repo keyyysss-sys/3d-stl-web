@@ -192,3 +192,47 @@ test("a visitor keeps things for later without an account, and can clear them fr
   await c.goto("/account");
   await c.page.waitForURL(/\/sign-in/);
 });
+
+test("somebody takes a copy of their information, drops a price they do not want, and deletes their account", { tag: "@phone" }, async ({ open }, info) => {
+  const { near } = cast(info.project.name), c = await open("somebody leaving"), email = `leaving-${info.project.name}-${Date.now().toString(36)}@example.test`, password = "four words work well";
+  await c.goto("/designs/star-knob-m8");
+  await c.button("Print this design").click();
+  await c.page.waitForURL(/\/quote\//);
+  await c.suburb(/Where is it going/, near.suburb);
+  await c.goto("/sign-up");
+  await expect(c.text(/18 or older/)).toBeVisible();
+  await c.field("Your name").fill("Lea Ving");
+  await c.field("Email").fill(email);
+  await c.field("Password").fill(password);
+  await c.button("Create account").click();
+  await c.page.waitForURL(/\/account/);
+
+  await c.button("Delete Star knob for an M8 bolt").click();
+  await c.button("Keep it").click();
+  await c.button("Delete Star knob for an M8 bolt").click();
+  await c.button("Yes, delete it").click();
+  await expect(c.link("Star knob for an M8 bolt")).toHaveCount(0);
+
+  await c.goto("/account/settings");
+  const [file] = await Promise.all([c.page.waitForEvent("download"), c.button("Download my information").click()]);
+  expect(file.suggestedFilename()).toBe("my-information.json");
+  const all = JSON.parse(await (await import("node:fs/promises")).readFile(await file.path(), "utf8"));
+  expect(all).toMatchObject({ account: { name: "Lea Ving", email }, orders: [], prices: [] });
+
+  await c.text("Delete my account", true).click();
+  await wellMade(c.page, "deleting an account");
+  // The last password field on the page. The other two forms have one as well.
+  const ask = c.page.locator("form").filter({ hasText: "This cannot be undone" });
+  await ask.getByLabel("Your password").fill("not my password at all");
+  await c.button("Yes, delete it for good").click();
+  await expect(ask).toContainText("That password is not right.");
+  await ask.getByLabel("Your password").fill(password);
+  await c.button("Yes, delete it for good").click();
+  await c.page.waitForURL(/\/sign-in/);
+  await expect(c.page.getByRole("main")).toContainText("Your account is deleted");
+  expect((await c.page.context().cookies()).filter((k) => /session|visitor|keys|place/.test(k.name)).map((k) => k.name)).toEqual([]);
+  await c.field("Email").fill(email);
+  await c.field("Password").fill(password);
+  await c.button("Sign in", true).click();
+  await expect(c.page.getByRole("main")).toContainText("do not match an account");
+});

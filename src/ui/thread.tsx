@@ -4,7 +4,9 @@ import { cx } from "@/lib/cx";
 import { fileSize, when } from "@/lib/format";
 import { whole } from "@/lib/typed";
 import { getViewer } from "@/server/auth/viewer";
+import { env } from "@/server/env";
 import { markRead, readThread } from "@/server/messages/service";
+import { Contact } from "./clauses";
 import { Composer } from "./composer";
 import { one } from "./searched";
 
@@ -40,6 +42,7 @@ export async function Thread({ threadId, empty, here, page }: { threadId: string
         </ol>
       ) : !t.ended && <p className="text-ash">{empty}</p>}
       {t.ended && <p className={cx("text-ash", some > 0 && "mt-6")}>{t.ended}</p>}
+      {t.side !== "staff" && env().SUPPORT_EMAIL && t.messages.some((m) => !m.mine) && <p className="mt-6 text-sm text-ash">Did they threaten or insult you, or ask for something illegal? Write to <Contact />, and a person here looks at it.</p>}
       {/* A new message goes at the end, so it is written where the end is. */}
       {t.page > 1 ? <p className="mt-6 text-sm"><Link href={back(t.page - 1)} className="link font-bold">Show newer messages</Link></p>
         : t.side !== "staff" && !t.ended && <Composer key={t.total} threadId={threadId} to={t.side === "customer" ? t.provider.name : customer} />}

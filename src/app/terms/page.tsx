@@ -28,7 +28,10 @@ async function Terms() {
       <p>{BRAND.name} is run by <Blank value={LEGAL.name} what="business name" />, ABN <Blank value={LEGAL.abn} what="ABN" />. We run the site, match jobs to people, take payments and help when something goes wrong.</p>
       <p>Makers own the printers and do the printing. Designers draw the parts. They run their own work and are not our employees. When a maker accepts your order, or a designer starts your project, they agree with you to do that job well.</p>
     </> },
-    { id: "account", title: "Using the site", body: <p>You can order without an account. If you are under 18, a parent or guardian has to order for you. To sell printing or design work here you have to be 18 or older. Give us details that are true, keep your password to yourself, and tell us if you think somebody else is using your account.</p> },
+    { id: "account", title: "Using the site", body: <>
+      <p>You have to be 18 or older to make an account, to order or to sell here. If you are younger, a parent or guardian can order for you. You can order without an account.</p>
+      <p>Give us details that are true, keep your password to yourself, and tell us if you think somebody else is using your account. You can delete it yourself on your settings page once your orders and jobs are finished.</p>
+    </> },
     { id: "price", title: "Prices and paying", body: <>
       <p>Prices are in Australian dollars and include GST where the maker or designer is registered for it. You see the price of the work and the price of delivery separately, before you pay. You pay by card when you order.</p>
       <p>A price is good for {count(POLICY.quoteDays, "day")}, or until the maker behind it changes their rates or stops taking orders. You always see the current price before you pay.</p>

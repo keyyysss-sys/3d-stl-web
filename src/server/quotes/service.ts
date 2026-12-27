@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { POLICY } from "../../config";
@@ -107,6 +108,29 @@ export async function repeatQuote(viewer: Viewer, q: Quote, here: Destination | 
     ...(q.destLat !== null && q.destLng !== null && { destination: { suburb: q.destSuburb!, state: q.destState!, postcode: q.destPostcode!, lat: q.destLat, lng: q.destLng, precision: q.destPrecision ?? "locality" } }),
   });
   return id;
+}
+
+/**
+ * Deletes a price somebody no longer wants, with the suburb in it. The file they sent for it goes too, unless something else of
+ * theirs still needs it. A payment page that is open for it closes first.
+ */
+export async function removeQuote(viewer: Viewer, id: string): Promise<void> {
+  const q = await getQuote({ ...viewer, staff: false }, id);
+  if (q.status === "ordered") throw new Refused("You have ordered this, so it stays with your order.", 409);
+  await closeEarlierAttempts({ quoteIds: [id] });
+  await db.transaction(async (tx) => {
+    const [now] = await tx.select({ status: Q.status }).from(Q).where(eq(Q.id, id)).for("update");
+    if (!now) return;
+    if (now.status === "ordered") throw new Refused("You have ordered this, so it stays with your order.", 409);
+    const { rowCount } = await tx.delete(Q).where(and(eq(Q.id, id), sql`not exists (select 1 from orders o where o.quote_id = ${Q.id})`));
+    // A payment they backed out of still points at it until that is tidied up.
+    if (!rowCount) await tx.update(Q).set({ status: "expired", userId: null, visitorId: randomUUID(), baggedAt: null, destSuburb: null, destPostcode: null, destLat: null, destLng: null, askEmail: null, askNote: "" }).where(eq(Q.id, id));
+    // With nobody's name on it, the daily tidy-up deletes it as soon as nothing points at it.
+    await tx.execute(sql`update files f set owner_id = null, visitor_id = null where f.id = ${q.modelFileId} and f.purpose = 'model'
+      and ((f.owner_id is not null and f.owner_id = ${viewer.userId}) or (f.visitor_id is not null and f.visitor_id = ${viewer.visitorId}))
+      and not exists (select 1 from quotes o where o.model_file_id = f.id and o.id <> ${id}) and not exists (select 1 from designs where model_file_id = f.id)
+      and not exists (select 1 from design_request_files where file_id = f.id) and not exists (select 1 from message_files where file_id = f.id)`);
+  });
 }
 
 export type QuotePatch = Partial<Pick<Quote, "quantity" | "materialId" | "colour" | "quality" | "strength" | "supports" | "printerId" | "delivery" | "shippingRateId">> & { destination?: Destination };

@@ -8,13 +8,13 @@ import { enqueue, TooFast } from "../jobs/queue";
 import { spend } from "../limits";
 
 export type EmailKind =
-  | "verify-email" | "welcome" | "reset-password" | "move-email" | "email-moved"
+  | "verify-email" | "welcome" | "reset-password" | "move-email" | "email-moved" | "account-closed"
   | "order-paid" | "maker-new-order" | "order-accepted" | "order-reassigned" | "order-waitlisted" | "order-needs-decision"
   | "order-printing" | "order-dispatched" | "order-ready" | "order-delivered" | "order-cancelled" | "maker-order-withdrawn"
   | "refund-requested" | "refund-decided" | "refund-paid" | "provider-refunded" | "review-invite" | "payout-sent" | "payout-blocked" | "payout-failed"
   | "request-received" | "designer-invited" | "quote-received" | "quote-accepted" | "design-delivered" | "design-changes" | "design-approved" | "design-handed-back" | "brief-nobody"
   | "school-email" | "manual-quote-asked" | "manual-quote-answered" | "manual-quote-none" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder"
-  | "refund-bounced" | "staff-dispute" | "staff-refund" | "staff-payment" | "staff-balance" | "staff-disk";
+  | "refund-bounced" | "staff-dispute" | "staff-refund" | "staff-payment" | "staff-balance" | "staff-disk" | "staff-safety";
 
 /** Emails whose link is as good as a password. */
 export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email", "move-email", "school-email"]);
@@ -24,6 +24,11 @@ export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email", "m
  * to strangers in our name. So they carry no links but ours, and one address gets only so many a day.
  */
 const TO_TYPED = new Set<EmailKind>(["verify-email", "move-email", "request-received", "quote-received", "brief-nobody", "manual-quote-answered", "manual-quote-none", "waitlist-match", "bag-reminder", "school-email"]);
+
+/** Stands where an address used to be. */
+export const GONE = "closed@account.invalid";
+/** The last email somebody gets. After it there is no reason left to know where it went. */
+const LAST: EmailKind = "account-closed", FORGET = { toEmail: GONE, html: "", textBody: "Removed when the account was closed." };
 
 export type EmailContent = {
   kind: EmailKind;
@@ -99,13 +104,13 @@ export async function deliverEmail(emailId: string, fetcher: typeof fetch = fetc
   const reply = await r.text();
   if (r.ok) {
     // A link that signs someone in should not sit in a table staff can read.
-    const wipe = HOLDS_A_KEY.has(m.kind) ? { html: "", textBody: "Removed after sending because it held a private link." } : {};
+    const wipe = m.kind === LAST ? FORGET : HOLDS_A_KEY.has(m.kind) ? { html: "", textBody: "Removed after sending because it held a private link." } : {};
     await db.update(schema.emails).set({ ...wipe, status: "sent", providerId: (JSON.parse(reply) as { id: string }).id, sentAt: new Date(), lastError: null }).where(eq(schema.emails.id, emailId));
     return;
   }
   const lastError = `${r.status}: ${reply.slice(0, 500)}`;
   const retry = r.status === 429 || r.status >= 500 || r.status === 409;
-  await db.update(schema.emails).set({ lastError, ...(!retry && { status: "failed" as const }) }).where(eq(schema.emails.id, emailId));
+  await db.update(schema.emails).set({ lastError, ...(!retry && { status: "failed" as const, ...(m.kind === LAST && FORGET) }) }).where(eq(schema.emails.id, emailId));
   // On a busy day there are more emails than Resend takes in a second. Those behind this one wait as well.
   if (r.status === 429) throw new TooFast(`Resend ${lastError}`, Math.min(3600, Math.max(1, Number(r.headers.get("retry-after")) || 2)));
   if (retry) throw new Error(`Resend ${lastError}`);

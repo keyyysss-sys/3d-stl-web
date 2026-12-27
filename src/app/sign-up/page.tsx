@@ -35,7 +35,7 @@ async function Fields({ params }: { params: PageProps<"/sign-up">["searchParams"
         <Submit className="mt-1 w-full" busy="Creating it">Create account</Submit>
       </Form>
       <p className="mt-6 text-sm">Already have one? <Link className="link" href={`/sign-in?next=${encodeURIComponent(next)}`}>Sign in</Link></p>
-      <p className="mt-5 border-t border-line pt-5 text-sm text-ash">By creating an account you agree to the <Link className="link" href="/terms">terms</Link>. The <Link className="link" href="/privacy">privacy page</Link> says what we keep and who sees it.</p>
+      <p className="mt-5 border-t border-line pt-5 text-sm text-ash">By creating an account you say that you are 18 or older, and agree to the <Link className="link" href="/terms">terms</Link>. The <Link className="link" href="/privacy">privacy page</Link> says what we keep and who sees it.</p>
     </>
   );
 }

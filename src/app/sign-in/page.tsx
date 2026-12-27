@@ -22,6 +22,7 @@ async function Fields({ params }: { params: PageProps<"/sign-in">["searchParams"
   return (
     <>
       {one(p.reset) && <Notice className="mt-5">Your new password is set. Sign in with it now.</Notice>}
+      {one(p.deleted) && <Notice className="mt-5" title="Your account is deleted">Thank you for having been here. You can still buy without an account.</Notice>}
       {confirming && <Notice className="mt-5">Sign in to finish, so we know the account is yours. If you never made one here, somebody else typed your address: close this page and nothing happens.</Notice>}
       <Form action={signIn} className="mt-6 grid gap-4">
         <input type="hidden" name="next" value={next} />

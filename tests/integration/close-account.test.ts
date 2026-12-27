@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { uuidv7 } from "@/lib/ids";
 import { askToMove, moveAccount } from "@/server/auth/move";
 import { closeAccount } from "@/server/close-account";
+import { everythingAbout } from "@/server/my-data";
+import { getFile } from "@/server/files/service";
+import { removeQuote } from "@/server/quotes/service";
+import { forgetUnused } from "@/server/retention";
+import { checkoutQuotes } from "@/server/orders/checkout";
 import { db, schema } from "@/server/db";
 import { confirmReceived } from "@/server/orders/customer";
 import { orderView } from "@/server/orders/view";
@@ -10,7 +15,7 @@ import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { startPayoutSetup } from "@/server/payments/service";
 import { createRequest } from "@/server/requests/service";
 import { leaveReview } from "@/server/reviews/service";
-import { bought, openShop, order, priced } from "./shop";
+import { bought, home, openShop, order, priced } from "./shop";
 import { designer, drain, maker, user, visitor } from "./world";
 
 const stripe = openShop();
@@ -121,4 +126,81 @@ describe("closing an account", () => {
     const boss = await user("Alex Admin", "admin");
     expect((await closeAccount(boss.email, true)).stops.join()).toMatch(/They are staff/);
   });
+});
+
+describe("deleting your own account", () => {
+  const proven = async (name: string) => { const u = await user(name); await db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, u.id)); return u; };
+
+  it("speaks to its owner, and waits while the bank is still looking into a payment", async () => {
+    const m = await maker("Coburg Prints", "coburg vic"), sam = await proven("Sam Nguyen"), v = { ...visitor(), userId: sam.id };
+    const { o } = await bought(stripe, v);
+    expect((await closeAccount(sam.email, true, "owner")).stops).toEqual(["You have 1 unfinished order."]);
+    await acceptOrder(m.user.id, o.id);
+    await startPrinting(m.user.id, o.id);
+    await markPosted(m.user.id, o.id, { carrier: "Australia Post", trackingNumber: "ABC123" });
+    await confirmReceived(o.id, v);
+    const [p] = await db.select().from(schema.payments);
+    await db.insert(schema.disputes).values({ paymentId: p.id, providerDisputeId: "dp_1", status: "needs_response", reason: "fraudulent", amountCents: 100 });
+    expect((await closeAccount(sam.email, true, "owner")).stops).toEqual(["Your bank is still looking into 1 payment."]);
+    await db.update(schema.disputes).set({ status: "won" });
+    expect((await closeAccount(sam.email, true, "owner")).stops).toEqual([]);
+    expect(holding(await everything(), "Nguyen", "1 Test Street", sam.email)).toEqual([]);
+  });
+
+  it("does not let somebody who signed up with your address wipe what you ordered with it", async () => {
+    const m = await maker("Coburg Prints", "coburg vic");
+    const o = await finished(visitor(), m);
+    const [thief] = await db.insert(schema.users).values({ name: "Not Sam", email: "sam@example.test" }).returning();
+    const before = holding(await everything(), "1 Test Street").length, mail = (await db.select().from(schema.emails).where(eq(schema.emails.orderId, o.id))).length;
+    expect(JSON.stringify(await everythingAbout(thief.id))).not.toMatch(/1 Test Street|FET-|Sam Nguyen/);
+    expect((await closeAccount("sam@example.test", true, "owner")).stops).toEqual([]);
+    expect(holding(await everything(), "1 Test Street").length).toBe(before);
+    expect(await order()).toMatchObject({ customerName: "Sam Nguyen", email: "sam@example.test" });
+    expect((await db.select().from(schema.emails).where(eq(schema.emails.orderId, o.id))).filter((e) => e.toEmail !== "closed@account.invalid")).toHaveLength(mail);
+    expect(await db.select().from(schema.users).where(eq(schema.users.id, thief.id))).toEqual([]);
+  });
+
+  it("closes a payment page that is still open, so nobody pays for an order without a name", async () => {
+    await maker("Coburg Prints", "coburg vic");
+    const sam = await proven("Sam Nguyen"), v = { ...visitor(), userId: sam.id }, q = await priced(v);
+    await checkoutQuotes(v, { quoteIds: [q.id], contact: { name: "Sam Nguyen", email: sam.email }, shipTo: home, agreedTotalCents: q.price!.totalCents });
+    expect(await order()).toMatchObject({ status: "awaiting_payment" });
+    expect((await closeAccount(sam.email, true, "owner")).stops).toEqual([]);
+    expect(await order()).toMatchObject({ status: "cancelled", customerName: "Closed account" });
+    expect((await db.select().from(schema.checkouts))[0]).toMatchObject({ status: "expired", name: "Closed account" });
+  });
+});
+
+it("lets go of an unused price and its file, and only for the person whose it is", async () => {
+  await maker("Coburg Prints", "coburg vic");
+  const v = visitor(), a = await priced(v), fileId = a.modelFileId;
+  await expect(removeQuote(visitor(), a.id)).rejects.toThrow(/could not find/);
+  await removeQuote(v, a.id);
+  expect(await db.select().from(schema.quotes)).toEqual([]);
+  expect(await getFile(fileId)).toMatchObject({ ownerId: null, visitorId: null });
+  // A file that only just arrived stays for a day, then it goes, long before the 60 days an unused one usually has.
+  await forgetUnused();
+  expect(await getFile(fileId)).toBeDefined();
+  await forgetUnused(new Date(Date.now() + 25 * 3_600_000));
+  expect(await getFile(fileId)).toBeUndefined();
+
+  const { o } = await bought(stripe, v), [kept] = await db.select().from(schema.quotes);
+  await expect(removeQuote(v, kept.id)).rejects.toThrow(/stays with your order/);
+  expect((await order()).id).toBe(o.id);
+});
+
+it("gives somebody everything we hold about them, and nothing that opens a door or belongs to another person", async () => {
+  const m = await maker("Coburg Prints", "coburg vic"), sam = await user("Sam Nguyen"), v = { ...visitor(), userId: sam.id };
+  await db.update(schema.users).set({ emailVerified: true }).where(eq(schema.users.id, sam.id));
+  const o = await finished(v, m);
+  await db.insert(schema.sessions).values({ userId: sam.id, token: "a-secret-session", expiresAt: new Date(Date.now() + 1e6), ipAddress: "203.0.113.9" });
+  await askToMove(sam.id, "second@example.test");
+  const [mine, makers] = await Promise.all([everythingAbout(sam.id), everythingAbout(m.user.id)]), text = JSON.stringify(mine);
+  expect(mine).toMatchObject({ account: { email: sam.email }, orders: [{ code: o.code, customerName: "Sam Nguyen", shipTo: { line1: "1 Test Street" } }], signedInOn: [{ ipAddress: "203.0.113.9" }] });
+  expect(mine.files.length).toBeGreaterThan(0);
+  expect(text).not.toMatch(/a-secret-session|accessTokenHash|storageKey|"password"|token=/);
+  expect(text).not.toContain(m.user.email);
+  // The maker sees the job and what it paid, not who it was for.
+  expect(makers).toMatchObject({ workshop: { displayName: "Coburg Prints", jobs: [{ order: o.code }] } });
+  expect(JSON.stringify(makers)).not.toMatch(/Nguyen|1 Test Street|sam@example/);
 });

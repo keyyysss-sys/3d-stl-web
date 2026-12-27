@@ -8,7 +8,7 @@ import { Notice, Status } from "@/ui/bits";
 import { Block, Holding, Line } from "@/ui/hold";
 import { ResendButton } from "@/ui/resend-button";
 import { one } from "@/ui/searched";
-import { EmailForm, NameForm, PasswordForm } from "./forms";
+import { DeleteForm, EmailForm, NameForm, PasswordForm } from "./forms";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -35,7 +35,15 @@ async function Settings({ params }: { params: Props["searchParams"] }) {
         <EmailForm />
       </Row>
       <Row title="Password"><PasswordForm /></Row>
-      <Row title="Your information"><p>The <Link href="/privacy" className="link">privacy page</Link> says what we keep, who can see it, and how to ask for a copy or have it removed.</p></Row>
+      <Row title="Your information">
+        <p>One file with everything we hold about you: your details, orders, messages and the rest. The <Link href="/privacy" className="link">privacy page</Link> says who can see it and how long we keep it.</p>
+        <form action="/api/account/data" method="post" className="mt-4"><button className="btn btn-sm btn-plain">Download my information</button></form>
+      </Row>
+      <Row title="Delete your account">
+        <p>Your name, email, addresses, saved things and unused prices go straight away. Files that no order needs go within two days. Tax law makes us keep what was paid and when, without your name.</p>
+        <p className="mt-2 mb-4 text-sm text-ash">You can do this once your orders and jobs are finished and everybody is paid.</p>
+        <DeleteForm />
+      </Row>
       </div>
     </>
   );

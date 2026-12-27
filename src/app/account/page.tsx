@@ -16,6 +16,7 @@ import { Notice, Status } from "@/ui/bits";
 import { Holding, RowsHold } from "@/ui/hold";
 import { KeepFresh } from "@/ui/keep-fresh";
 import { Tile } from "@/ui/look";
+import { DeletePrice } from "./delete-price";
 import { ForgetMe } from "./forget-me";
 import { ResendButton } from "@/ui/resend-button";
 import { one } from "@/ui/searched";
@@ -155,7 +156,7 @@ function Prices({ list }: { list: UnusedPrice[] }) {
   const rows = (some: UnusedPrice[]) => some.map((p) => (
           <li key={p.id} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-center gap-x-4 border-b border-line py-3">
             <Tile look={p.look} />
-            <div className="min-w-0"><Link href={`/quote/${p.id}`} className="link font-bold break-words">{p.title}</Link><p className="figures text-sm text-ash">{p.quantity} × {plain(p.material)}{p.colour && `, ${p.colour.toLowerCase()}`}. {p.inBag ? "In your bag." : `Held until ${dayMonth(p.expiresAt)}.`}</p></div>
+            <div className="min-w-0"><Link href={`/quote/${p.id}`} className="link font-bold break-words">{p.title}</Link><p className="figures text-sm text-ash">{p.quantity} × {plain(p.material)}{p.colour && `, ${p.colour.toLowerCase()}`}. {p.inBag ? "In your bag." : `Held until ${dayMonth(p.expiresAt)}.`}</p><DeletePrice id={p.id} title={p.title} /></div>
             <p className="figures text-right font-bold">{p.totalCents !== null ? money(p.totalCents) : <span className="text-sm font-normal text-ash">{p.status === "manual_requested" ? "Asking makers" : "No price yet"}</span>}</p>
           </li>
   ));
