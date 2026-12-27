@@ -51,7 +51,7 @@ tests, e2e         see Testing
 
 ### A file becomes a price
 
-1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived and moves it to a place no address was ever given out for. The address for sending works for an hour, so without that a small part could be priced and then swapped for a big one.
+1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived and moves it to a place no address was ever given out for. The address for sending works for an hour, so without that a small part could be priced and then swapped for a big one. An upload never brings more bytes than it said it would, and one that nobody finishes is cleared away. Photos are recognised by their first bytes and turned away by their size in pixels before they are unpacked (`files/pictures.ts`), because 3 KB can unpack to gigabytes.
 2. `model.analyse` reads the file in a **separate process** with memory and time limits, because parsers meet hostile files. It records size, volume, gaps and pieces, and saves a clean copy.
 3. The quote picks the nearest printer that `canPrint` the part, then asks for a slicer run on **that printer's** machine, process and filament profiles.
 4. `slice.run` starts OrcaSlicer with no window, no secrets in its environment and a time limit. We read print time and grams from its output. If either is missing, the run failed. Nothing is ever estimated in its place.
@@ -63,7 +63,7 @@ If a file cannot be sliced, makers nearby are asked for a price by hand: three, 
 
 ### Paying
 
-One payment can cover several prints from different makers, each its own order. Prints that one maker will post together share a parcel, and its postage is charged once. The server works the total out again and refuses if it is not what the customer saw. An order is **only** marked paid by a signed Stripe webhook, or by asking Stripe directly when the customer comes back first. Every webhook is stored once by its Stripe id, then processed by a job, so repeats and late arrivals do no harm.
+One payment can cover several prints from different makers, each its own order. Prints that one maker will post together share a parcel, and its postage is charged once. The server works the total out again and refuses if it is not what the customer saw. An order is **only** marked paid by a signed Stripe webhook, or by asking Stripe directly when the customer comes back first. Every webhook is stored once by its Stripe id, then processed by a job, so repeats and late arrivals do no harm. When Stripe's messages do not arrive at all, the page the customer waits on asks Stripe itself, the worker asks again before it closes a payment page, and staff get an email that the messages are missing.
 
 Money follows Stripe's *separate charges and transfers*: the customer pays us, and we transfer the maker's share when the order finishes. This fits one payment for several makers, and a job that changes maker. The cost is that refunds, disputes and Stripe's fee fall on the platform first. It is **not** escrow, and the site never says it is.
 
@@ -123,6 +123,7 @@ A job that fails is tried again after 5 seconds, then 20, 80 and so on. After it
 - **Ordering again** makes a new price from the same file and choices. Nothing is ever charged at an old price.
 - **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`). The privacy page says exactly this, so change both together.
 - **Changing the email of an account** takes the password and a link sent to the new address (`server/auth/move.ts`). Orders and briefs under way follow, and the old address is told. A new password makes a waiting link useless, so somebody who got in once cannot finish it later.
+- **Links that confirm an address** do nothing by themselves. Whoever opens one has to be signed in to the account it belongs to (`server/auth/confirm.ts`). Otherwise somebody could make an account with your address, wait until you press the link out of habit, and find your orders in it.
 - **Closing an account** is a command for staff (`scripts/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest.
 
 ### When an answer does not come back
@@ -147,7 +148,8 @@ Each of these has tests.
 10. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
 11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts. A maker's places work the same way: whoever gives one away locks the maker, counts again and only then writes. An open payment page keeps its place for `placeKeptMinutes`, because otherwise everybody who pays at the same moment buys the same last place (`matching/query.ts`).
 12. **Nobody gets new work or new money after we suspend them,** and no customer is left waiting for somebody who is out. Who is still in is worked out each time from what happened and never stored. Money that arrives a moment too late goes back by itself.
-13. **What people are into never decides who gets a job.** Hobbies are there to find each other by. `findPrinters` reads them only to show them beside a price, and the privacy page promises it.
+13. **Nothing from outside is read without an end.** Bodies are read through `server/body.ts`, which stops at a limit. What one address may use up in an hour is counted by what it costs, and not only by how often: megabytes sent, seconds spent reading 3D files, places held with makers by unpaid payment pages. `limits.ts` counts them in the database, so the limits hold across every copy of the site.
+14. **What people are into never decides who gets a job.** Hobbies are there to find each other by. `findPrinters` reads them only to show them beside a price, and the privacy page promises it.
 
 ## Things that look odd but are on purpose
 

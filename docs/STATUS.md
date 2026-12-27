@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | A | Browse a permitted design and order it | **Works.** A visitor without an account buys one of our own designs |
 | B | Upload an STL, get a price that can be defended or one from a person | **Works.** OrcaSlicer slices the file with the profile of the chosen maker's printer, and the price keeps a link to that run. If it cannot, makers nearby are asked for a price, three at a time until somebody gives one, and the customer can pay it |
-| C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it |
+| C | Find and pick a nearby printer that can do the job | **Works.** The nearest one that can make the part is already chosen. The customer can change it, and sees for each maker how far away they are, how long the print takes, when it is posted and what the postage is |
 | D | A maker who is not available | **Works.** When a maker says no, does not answer, pauses or is suspended, the next one is asked and the customer is told. If nobody is left, the customer waits or has their money back |
 | E | Ask for a custom design | **Works.** Photos, sizes, what broke, budget and how urgent. Suitable designers are suggested, students first. It needs a first name, and an email only when somebody is hired. If nobody the customer asked can take it, they are told and can ask others without writing it again |
 | F | A designer quotes and delivers | **Works.** Quote, payment, files, a request for changes, approval |
@@ -28,14 +28,14 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 444 tests pass, in about 30 seconds. Eight runs in a row, four of them in a random order, without a failure |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 474 tests pass, in about 35 seconds |
 | The journeys above and every page, in Chrome's engine | 49 walks pass, three times in a row. The phone walks what a small screen can break: 14 of the 49. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
 | How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |
 | An earlier set of these walks with the files in an S3 server and the database behind a connection pooler, both on our own machine | 51 walks pass. The first try found that no upload would have worked with a real bucket. That is fixed |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in Firefox and in the engine Safari uses | No faults. This was Firefox 162 and WebKit, both on Linux and by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
-| The Docker images, on 27 December | Built, started with four copies of the site, two whole orders and a crowd of 100 through them, stopped cleanly in 0.3 seconds. On 26 December also a backup made and restored, HTTPS in front, and the worker started apart from the site |
+| The Docker images, on 27 December, before the last two rounds of fixes | Built, started with four copies of the site, two whole orders and a crowd of 100 through them, stopped cleanly in 0.3 seconds. On 26 December also a backup made and restored, HTTPS in front, and the worker started apart from the site |
 | Many people looking around at once, four copies of the site on one four-core machine that also ran the visitors | 10, 100 and 1,000 people, each opening the same four pages: 68,000 requests at the most, and none failed. With 1,000, half of the answers came within 0.02 seconds and the slowest twentieth took 0.6 or more. The version before was still not done after 280 seconds |
 | A mixed crowd of 10, 100 and 1,000: six in ten look around, three have done something here before, one uploads a 3D file | 4,000 requests with 1,000 people, and none failed. What slows down first is a page made for one person: half of them within 0.9 seconds, the slowest twentieth 2.6 to 3.4 |
 | A crowd ordering the same print, on the same machine: open it, get a price, give an address, pay with test payments | 100 people for the 39 jobs our demo makers have room for: 39 orders, every maker exactly full, and nobody else paid. Before, 25 of 48 people who paid were left without a maker. Five new buyers every second for 40 seconds: each step within 0.3 seconds for all but the slowest twentieth. 1,000 buyers within 20 seconds: nothing failed and no maker got too much, but half of the presses on **Pay** took over 14 seconds |
@@ -44,12 +44,44 @@
 | Twenty people sending a 100 MB file at once | The site used 411 MB at the most. Six used 1,619 MB before |
 | The first day, with nobody signed up yet | The site says so on every page, and lets customers wait for the first maker |
 
+## What was attacked
+
+On 27 December the site was attacked on this machine the way a stranger could, without its passwords. No site is safe from every attack, and nobody outside has looked at this one. These are the holes that were found, what they did, and what happens now. Each has a test.
+
+| The attack | Before | Now |
+| --- | --- | --- |
+| Two pictures of 3 KB each that unpack to gigabytes | The site used 2,966 MB of memory | Refused, 194 MB |
+| A 400 MB message to the address where Stripe writes | Read to the end, 1,943 MB of memory | Cut off after 6 MB |
+| 100 MB sent for a file that was said to be 684 bytes | All of it kept on the disk | Refused, nothing kept |
+| Somebody makes an account with your address, and you press "Confirm" in the email out of habit | Your past orders and address were in their account | The link works only for whoever is signed in to that account |
+| Wrong passwords for your account from somewhere else | You were locked out after 10 | You get in. Only they are stopped |
+| A sign-in link that ends on another site | It went there | It stays here |
+| Two designers hired at the same moment | One was paid, the other did the work | The second payment page is refused |
+| A maker who orders from themselves and reviews it | Five stars from their own hand | Refused when the account or the email is theirs |
+| A checked maker who changes their name to a bank's, or to ours | Nobody noticed | Ours is refused, and every change is in the staff log |
+| Payment pages opened and never paid | One browser could hold 800 places for ten minutes at a time. The demo makers have 39 between them | 60 for one internet address |
+| A suburb cookie with 15 KB of commas | 0.4 seconds of a processor for every page | Nothing you could measure |
+| A new cookie for each request | Reports for staff to read, saved things and counted visits had no limit | Limited by internet address too |
+| Our emails used to write to strangers, with a link in the title | Sent | The link is taken apart, and one address gets 40 a day at most |
+
+Ten people, from a stranger to an administrator, were also sent to every private page of a finished build, four ways each, and to all 224 stored files. Every private detail in the database carried a mark first. Nobody saw a mark of somebody else's.
+
+What was tried and did not work, before or after: opening somebody else's files, orders, briefs and staff pages, posting from another website, reading files off the server, making the site fetch other addresses, and leaving a poisoned page behind for the next visitor.
+
+What is still open:
+
+- **A flood from many addresses at once.** The limits stop one address, not ten thousand. That takes a service in front, such as Cloudflare.
+- **A maker with a second email** can still order from themselves, pay our commission and review themselves.
+- **Signing up says when an address already has an account.** Somebody can find out that way who is a member.
+- **Passwords** are stored scrambled with what the sign-in library brings. A stronger way needs one more package, `@node-rs/argon2`. It is written and waits for your yes.
+
 ## What was not checked
 
 - **Stripe, Resend, Australia Post and a cloud provider's own bucket.** The code is written and tested against stand-ins that check what we send. [INTEGRATIONS](INTEGRATIONS.md) says how to connect each one, and has a walk-through for Stripe that proves H and I.
 - **A printed object.** Our 18 designs are watertight, and the slicer took them in all 118 pairs of design and printer that the demo needs. Nobody has printed one. Their pictures are drawn from the slicer's own toolpath and say so.
 - **The site taking an order on Netlify.** It builds there. It cannot run there by itself, because Netlify has no place for the worker, the files and the database. [RUNBOOK](RUNBOOK.md#with-the-site-on-netlify) says what that means.
 - **Many people ordering parts of their own at once.** The crowd above ordered a listed design, whose price is known already. A new file has to go through the slicer, and one four-core machine manages about 20 runs a minute, so a rush means waiting, and more workers are the answer. [RUNBOOK](RUNBOOK.md#growing) has the numbers.
+- **Security by somebody else.** Everything under [What was attacked](#what-was-attacked) was done by the same hands that built the site. Have somebody independent try before serious money goes through it.
 - **Many people on a real server.** Every number above comes from one machine that did everything, visitors included.
 - **A real iPhone or Mac.** Safari's engine was tried on Linux, which is close and not the same. Buy something on an iPhone yourself before you open.
 - **The law.** The terms, privacy and prohibited-items pages are drafts and say so. [LEGAL-CHECKLIST](LEGAL-CHECKLIST.md) has the questions for a lawyer.
@@ -92,6 +124,7 @@ Overseas cards cost more, Stripe charges something for each maker's account as w
 
 - **MakerWorld and Thingiverse are not sources.** MakerWorld's terms bar automated copying and we found no public way in. Thingiverse's API terms bar selling. Creators can list their own work here, with a link back to the original.
 - **Nothing scans uploads** for weapons, copied designs or anything else. A maker can flag a file, which stops the job until staff look at it.
+- **A checked maker or designer can change what their page says** without a new check. Only a changed name is written down for staff.
 - **A maker can keep a copy.** To print a file they have to download it. The site closes it to them when the job ends and asks them to delete their copy, and your terms say so. Nothing can check.
 - **Suburb-level addresses.** Suburbs complete as people type. Street addresses rely on the browser's own autofill, because Google's terms do not fit our own map.
 - **Some models crash the slicer.** Those go to people for a price.
