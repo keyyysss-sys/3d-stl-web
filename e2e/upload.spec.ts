@@ -99,6 +99,21 @@ test("B: a file the slicer cannot price goes to people, and one of their prices 
   await c.sees("Waiting for a maker to accept");
 });
 
+test("a file chosen before the page's scripts have loaded is not lost", async ({ open }) => {
+  const c = await open("customer");
+  // The box has to come once. One that is replaced while the page still arrives takes the chosen file with it.
+  const boxes = async (path: string) => (await (await c.page.request.get(path)).text()).match(/<input[^>]*type="file"/g)?.length;
+  expect(await boxes("/upload")).toBe(1);
+  let go = () => {};
+  const chosen = new Promise<void>((r) => { go = r; });
+  await c.page.route(/\/_next\/static\/.*\.js/, async (r) => { await chosen; await r.continue(); });
+  await c.page.goto("/upload", { waitUntil: "commit" });
+  await c.page.locator('input[type="file"]').first().setInputFiles(box("early bird.stl", 21 + Math.random(), 17, 6));
+  go();
+  await c.page.waitForURL(/\/quote\//, { timeout: 60_000 });
+  await c.sees("early bird");
+});
+
 test("a file that is not a 3D model is refused with a reason", async ({ open }) => {
   const c = await open("customer");
   await c.goto("/upload");

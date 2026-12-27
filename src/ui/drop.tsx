@@ -121,7 +121,7 @@ export function DropAnywhere() {
 }
 
 /** The big target on the upload page: a space marked out on the mat, the size of nothing in particular. */
-export function ModelDrop({ most, children }: { /** The largest file in MB. Left out until it is known. */ most?: number; children?: ReactNode }) {
+export function ModelDrop({ limit, children }: { /** How large a file may be. */ limit?: ReactNode; children?: ReactNode }) {
   const { state, send, busy } = useModelUpload();
   const [over, setOver] = useState(false);
   const id = useId(), failed = state.step === "failed";
@@ -141,7 +141,7 @@ export function ModelDrop({ most, children }: { /** The largest file in MB. Left
         {busy || failed ? <div className={PAPER}><UploadState state={state} />{failed && choose}</div> : (
           <div className="max-w-md rounded-control bg-mat px-4 py-3">
             <p className="text-2xl font-extrabold tracking-tight"><span className="pointer-coarse:hidden">Drop your 3D file here</span><span className="hidden pointer-coarse:inline">Send your 3D file</span></p>
-            <p className="mt-2 text-print">STL, 3MF, OBJ or STEP{most && `, up to ${most} MB`}</p>
+            <p className="mt-2 text-print">STL, 3MF, OBJ or STEP{limit}</p>
             {choose}
           </div>
         )}
