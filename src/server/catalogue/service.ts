@@ -48,7 +48,7 @@ export async function categoryCounts() {
 
 /** Duplicate test for creators and for syncs: the same bytes are the same design. */
 export async function findDuplicate(sha: string, exceptId?: string) {
-  return (await db.select({ id: D.id, slug: D.slug, title: D.title, sourceId: D.sourceId }).from(D).where(and(eq(D.contentSha, sha), sql`${D.status} <> 'hidden'`, exceptId ? sql`${D.id} <> ${exceptId}` : undefined)))[0];
+  return (await db.select({ id: D.id, slug: D.slug, title: D.title, sourceId: D.sourceId, status: D.status }).from(D).where(and(eq(D.contentSha, sha), sql`${D.status} <> 'hidden'`, exceptId ? sql`${D.id} <> ${exceptId}` : undefined)))[0];
 }
 
 export type Submission = { title: string; summary: string; description: string; categoryId: string; licenceId: string; modelFileId: string; imageFileId: string; sourceUrl: string | null; creatorName: string; into?: string[]; confirmsRights: boolean };
@@ -62,7 +62,8 @@ export async function submitDesign(user: { id: string }, viewer: Viewer, i: Subm
   if (!model || model.status !== "stored" || !ownsFile(model, viewer) || !formatFromName(model.filename)) throw new Refused("Add the 3D file people will print.");
   if (!image || image.status !== "stored" || !ownsFile(image, viewer) || !image.contentType.startsWith("image/")) throw new Refused("Add a photo or render of the design.");
   const twin = await findDuplicate(model.sha256!);
-  if (twin) throw new Refused(`This exact file is already listed as ${twin.title}.`, 409);
+  // What is still waiting for its check is nobody else's business yet, its title included.
+  if (twin) throw new Refused(twin.status === "published" ? `This exact file is already listed as ${twin.title}.` : "Somebody has already sent us this exact file. If you made it, write to us.", 409);
   if (i.sourceUrl && !/^https?:$/.test(URL.parse(i.sourceUrl)?.protocol ?? "")) throw new Refused("That link is not a web address. It should start with https://");
   return db.transaction(async (tx) => {
     const slug = await freeSlug(D, i.title, tx);

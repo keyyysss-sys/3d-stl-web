@@ -13,9 +13,10 @@ const nextConfig: NextConfig = {
     // How long browsers keep a resized picture. A design that is taken down is gone from them all within the hour.
     minimumCacheTTL: 3600,
   },
-  // Page security headers, including the content policy, are set in src/proxy.ts because they depend on runtime settings.
+  // The rest of the content policy is set in src/proxy.ts, because it depends on runtime settings. An address that ends like a file does
+  // not go through there, and may still answer with a page, so no page anywhere may be shown inside another site.
   headers: async () => [
-    { source: "/:path*", headers: [{ key: "x-content-type-options", value: "nosniff" }, { key: "referrer-policy", value: "strict-origin-when-cross-origin" }] },
+    { source: "/:path*", headers: [{ key: "x-content-type-options", value: "nosniff" }, { key: "referrer-policy", value: "strict-origin-when-cross-origin" }, { key: "x-frame-options", value: "DENY" }] },
     { source: "/:dir(renders|img)/:path*", headers: [{ key: "cache-control", value: "public, max-age=604800, stale-while-revalidate=86400" }] },
   ],
   turbopack: {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { codeOf, noNul, oneLine, whole, withoutLinks } from "@/lib/typed";
+import { codeOf, looksTheSame, mixesAlphabets, noNul, oneLine, passesFor, whole, withoutHidden, withoutLinks } from "@/lib/typed";
+import { fromElsewhere } from "@/server/http";
 import { f, read } from "@/server/action";
 import { one } from "@/ui/searched";
 import { z } from "zod";
@@ -24,6 +25,31 @@ describe("the character NUL", () => {
     const form = new FormData();
     for (const [k, v] of [["name", "Sam\0"], ["empty", "\0"], ["ids", "a\0"], ["ids", "\0"], ["json", JSON.stringify([{ label: "Post\0" }])]]) form.append(k, v);
     expect(read(form, { name: f.text("your name"), empty: f.maybe(), ids: z.array(z.string()), json: f.json(z.array(z.object({ label: z.string() }))) })).toEqual({ name: "Sam", empty: null, ids: ["a"], json: [{ label: "Post" }] });
+  });
+});
+
+describe("a name somebody chose", () => {
+  it("cannot be ours, however it is spelled", () => {
+    for (const n of ["Fettle", "FETTLE", "Fettle Support", "the fettle team", "F e t t l e", "FettIe", "Fett1e", "F\u0435ttle", "F\u00e9ttle", "\u0192ettle", "Fet\u200btle", "\u{1d405}\u{1d41e}\u{1d42d}\u{1d42d}\u{1d425}\u{1d41e}", "Fettle-Payments"]) expect(passesFor(n, "Fettle"), n).toBe(true);
+    for (const n of ["Jeff Ettle", "Kettle Prints", "Coburg Prints", "Fetlar 3D", "Mira", ""]) expect(passesFor(n, "Fettle"), n).toBe(false);
+  });
+
+  it("is not half in another alphabet, and may be wholly in one", () => {
+    expect(["Coburg Pr\u0456nts", "C\u043eburg"].map(mixesAlphabets)).toEqual([true, true]);
+    expect(["Zo\u00eb", "Nguy\u1ec5n", "\u041c\u0430\u0440\u0438\u044f", "\u738b Prints", "\u041c\u0430\u0440\u0438\u044f Prints", "O'Brien & Co"].map(mixesAlphabets)).toEqual([false, false, false, false, false, false]);
+  });
+
+  it("is known again when only its look was kept", () => {
+    expect([looksTheSame("Dodgy Prints", "D0DGY  PRlNTS"), looksTheSame("Dodgy Prints", "DODGY PRINTS"), looksTheSame("Dodgy Prints", "Dodgy Printers")]).toEqual([true, true, false]);
+    expect(withoutHidden("Sam\u202e\u200b Lee")).toBe("Sam Lee");
+  });
+});
+
+describe("where a request came from", () => {
+  const from = (h: Record<string, string>) => fromElsewhere(new Request("http://localhost:3000/api/x", { headers: { host: "localhost:3000", ...h } }));
+  it("is what the browser says, or the site it names when it is too old to say", () => {
+    expect([from({ "sec-fetch-site": "same-origin" }), from({ "sec-fetch-site": "none" }), from({}), from({ origin: "http://localhost:3000" })]).toEqual([false, false, false, false]);
+    expect([from({ "sec-fetch-site": "cross-site" }), from({ "sec-fetch-site": "same-site" }), from({ origin: "https://evil.example" }), from({ origin: "null" })]).toEqual([true, true, true, true]);
   });
 });
 

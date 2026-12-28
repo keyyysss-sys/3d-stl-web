@@ -21,9 +21,16 @@ export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email", "m
 
 /**
  * Emails that go to an address before anything shows that whoever typed it can read it. Anybody could use these to write
- * to strangers in our name. So they carry no links but ours, and one address gets only so many a day.
+ * to strangers in our name, so one address gets only so many a day.
  */
 const TO_TYPED = new Set<EmailKind>(["verify-email", "move-email", "request-received", "quote-received", "brief-nobody", "manual-quote-answered", "manual-quote-none", "waitlist-match", "bag-reminder", "school-email"]);
+
+/**
+ * Nearly every email repeats something that somebody else typed: a name, a title, a message. It comes from us, so a link in it looks
+ * like ours, and it could go to a page that asks for a password. So the only links are the ones we put there ourselves. What staff
+ * write is ours, and the one about a school names it on purpose and has cleaned the rest already.
+ */
+const OURS = new Set<EmailKind>(["provider-reviewed", "listing-reviewed", "refund-decided", "school-email"]);
 
 /** Stands where an address used to be. */
 export const GONE = "closed@account.invalid";
@@ -65,12 +72,9 @@ export const emailLive = () => !!env().RESEND_API_KEY;
  * stored as "held": visible to staff, and never described as sent. Returns false if they have been told this before.
  */
 export async function sendEmail(conn: Conn, given: EmailContent): Promise<boolean> {
-  let c = { ...given, subject: oneLine(given.subject) };
-  if (TO_TYPED.has(c.kind)) {
-    // The one about a school names it on purpose, and has cleaned the rest already.
-    if (c.kind !== "school-email") c = { ...c, subject: withoutLinks(c.subject), body: c.body.map((b) => (typeof b === "string" ? withoutLinks(b) : b.map(([k, v]) => [k, withoutLinks(v)] as [string, string]))) };
-    if ((await spend(`mail-to:${c.to.toLowerCase()}`, 1, 86_400, conn)) > POLICY.mailsToTyped) return false;
-  }
+  const plain = OURS.has(given.kind) ? (s: string) => s : withoutLinks;
+  const c = { ...given, subject: plain(oneLine(given.subject)), body: given.body.map((b) => (typeof b === "string" ? plain(b) : b.map(([k, v]) => [k, plain(v)] as [string, string]))) };
+  if (TO_TYPED.has(c.kind) && (await spend(`mail-to:${c.to.toLowerCase()}`, 1, 86_400, conn)) > POLICY.mailsToTyped) return false;
   const { html, text } = render(c);
   const live = emailLive();
   const [row] = await conn.insert(schema.emails).values({

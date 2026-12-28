@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNotNull, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { BRAND } from "../config";
 import { NOT_PROVEN, waitingUnder } from "./auth/move";
 import { db, schema, type Conn } from "./db";
@@ -11,6 +11,8 @@ const { users: U, orders: O, checkouts: C, designRequests: R, quotes: Q, makers:
 const NOBODY = "Closed account", newId = sql`gen_random_uuid()::text`;
 const some = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 class JustLooking extends Error {}
+/** Something new came up between looking and doing. */
+class Stopped extends Error { constructor(readonly stops: string[]) { super(stops.join(" ")); } }
 
 /** Staff act on a request they have checked. An owner presses the button on their settings page. */
 type By = "staff" | "owner";
@@ -59,7 +61,12 @@ export async function closeAccount(email: string, go: boolean, by: By = "staff")
   const open = await db.select({ code: R.code, userId: R.userId, visitorId: R.visitorId }).from(R).where(and(theirs(R), eq(R.status, "open")));
   if (go) for (const r of open) await closeRequest(r, r.code);
 
-  await db.transaction(async (tx) => {
+  const found = await db.transaction(async (tx) => {
+    // A payment or a new job may have arrived since we looked. From here on nothing of theirs can change, so what we see now is how it stays.
+    await tx.select({ id: O.id }).from(O).where(theirs(O)).orderBy(O.id).for("update");
+    if (me) for (const t of [M, De]) await tx.select({ id: t.id }).from(t).where(eq(t.userId, me)).for("update");
+    const now = await unfinished(tx, me, theirs(O), owner);
+    if (now.length) throw new Stopped(now);
     // Everything that is under one of these is about them, whatever address it went to.
     const { rows: [{ ids }] } = await tx.execute<{ ids: string[] }>(sql`select coalesce(array_agg(x.id::text), '{}') as ids from (
       select ${me}::uuid as id where ${me}::uuid is not null union select ${O.id} from ${O} where ${theirs(O)} union select ${C.id} from ${C} where ${theirs(C)} union select ${R.id} from ${R} where ${theirs(R)}
@@ -99,9 +106,14 @@ export async function closeAccount(email: string, go: boolean, by: By = "staff")
       body: [`Your account on ${BRAND.name} is deleted, as you asked. This is the last message about it.`, "If you did not do this, somebody else got into your account. Answer this message straight away."],
     });
     if (!go) throw new JustLooking();
-  }).catch((e) => { if (!(e instanceof JustLooking)) throw e; });
-  return { stops, did };
+    return stops;
+  }).catch((e) => { if (e instanceof Stopped) return e.stops; if (e instanceof JustLooking) return stops; throw e; });
+  return found.length ? { stops: found, did: [] } : { stops, did };
 }
+
+/** Whoever we threw out stays thrown out. Otherwise the way back in would be to delete the account and start again. */
+const stillOut = <T extends typeof M | typeof De>(t: T) => sql<T["$inferSelect"]["status"]>`case when ${t.status} = 'suspended' then 'suspended' else 'draft' end::provider_status`;
+const KEPT = "Its name and ABN stay with us, because it was suspended";
 
 async function closeUser(tx: Conn, me: string, note: (n: number | null, say: (n: number) => string) => void) {
   const D = schema.designs;
@@ -110,18 +122,18 @@ async function closeUser(tx: Conn, me: string, note: (n: number | null, say: (n:
   const { rowCount: used } = await tx.update(D).set({ status: "hidden", featuredRank: null, creatorName: NOBODY, creatorUrl: null, description: "", search: "" }).where(eq(D.creatorId, me));
   note((unused ?? 0) + (used ?? 0), (n) => `Take down ${some(n, "design")} they listed`);
 
-  const [maker] = await tx.update(M).set({ status: "draft", bio: "", into: [], collectionNotes: "", addressLine1: null, lat: null, lng: null, precision: null, publicLat: null, publicLng: null }).where(eq(M.userId, me)).returning({ id: M.id });
+  const [maker] = await tx.update(M).set({ status: stillOut(M), bio: "", into: [], collectionNotes: "", addressLine1: null, lat: null, lng: null, precision: null, publicLat: null, publicLng: null }).where(eq(M.userId, me)).returning({ id: M.id, status: M.status });
   if (maker) {
     await tx.update(schema.printers).set({ status: "retired" }).where(eq(schema.printers.makerId, maker.id));
-    const { rowCount: never } = await tx.delete(M).where(and(eq(M.id, maker.id), sql`not exists (select 1 from orders o left join printers p on p.id = o.printer_id where ${maker.id} in (o.maker_id, p.maker_id)) and not exists (select 1 from assignments a where a.maker_id = ${maker.id})`));
-    note(1, () => (never ? "Delete their workshop and its address" : "Take down their workshop and forget its address. Its name and ABN stay with the jobs they were given"));
+    const { rowCount: never } = await tx.delete(M).where(and(eq(M.id, maker.id), ne(M.status, "suspended"), sql`not exists (select 1 from orders o left join printers p on p.id = o.printer_id where ${maker.id} in (o.maker_id, p.maker_id)) and not exists (select 1 from assignments a where a.maker_id = ${maker.id})`));
+    note(1, () => (never ? "Delete their workshop and its address" : `Take down their workshop and forget its address. ${maker.status === "suspended" ? KEPT : "Its name and ABN stay with the jobs they were given"}`));
   }
-  const [designer] = await tx.update(De).set({ status: "draft", headline: "", bio: "", company: null, into: [], links: [], course: null, school: null, schoolEmail: null, schoolConfirmedAt: null }).where(eq(De.userId, me)).returning({ id: De.id });
+  const [designer] = await tx.update(De).set({ status: stillOut(De), headline: "", bio: "", company: null, into: [], links: [], course: null, school: null, schoolEmail: null, schoolConfirmedAt: null }).where(eq(De.userId, me)).returning({ id: De.id, status: De.status });
   if (designer) {
     await tx.update(schema.designerServices).set({ active: false }).where(eq(schema.designerServices.designerId, designer.id));
     await tx.delete(schema.portfolioItems).where(eq(schema.portfolioItems.designerId, designer.id));
-    const { rowCount: never } = await tx.delete(De).where(and(eq(De.id, designer.id), sql`not exists (select 1 from orders o where o.designer_id = ${designer.id}) and not exists (select 1 from projects p where p.designer_id = ${designer.id})`));
-    note(1, () => (never ? "Delete their designer page and portfolio, and forget where they study" : "Take down their designer page and portfolio, and forget where they study. The name stays with the projects they were hired for"));
+    const { rowCount: never } = await tx.delete(De).where(and(eq(De.id, designer.id), ne(De.status, "suspended"), sql`not exists (select 1 from orders o where o.designer_id = ${designer.id}) and not exists (select 1 from projects p where p.designer_id = ${designer.id})`));
+    note(1, () => (never ? "Delete their designer page and portfolio, and forget where they study" : `Take down their designer page and portfolio, and forget where they study. ${designer.status === "suspended" ? "The name stays with us, because it was suspended" : "The name stays with the projects they were hired for"}`));
   }
 
   // What nothing else points at goes with the next daily tidy-up.

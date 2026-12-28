@@ -159,7 +159,7 @@ export async function pay(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const ships = form.get("ships") === "1";
     const i = read(form, {
-      quoteIds: f.ids(), name: f.text("your name", 80, 2), email: f.email(), remind: f.tick(), agreed: z.coerce.number().int().positive(),
+      quoteIds: f.ids(), name: f.name("your name", 80, 2), email: f.email(), remind: f.tick(), agreed: z.coerce.number().int().positive(),
       ...(ships && { line1: f.text("your street address", 120, 4), line2: f.maybe(120), place: f.text("your suburb", 80, 2) }),
     }) as { quoteIds: string[]; name: string; email: string; remind: boolean; agreed: number; line1?: string; line2?: string | null; place?: string };
     const v = await getViewer();

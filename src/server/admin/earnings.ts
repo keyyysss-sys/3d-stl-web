@@ -39,6 +39,6 @@ const HEAD: [keyof Row, string][] = [
   ["does", "Paid for"], ["quarter", "Quarter"], ["payments", "Payments"], ["gross", "Gross with GST and our fee (AUD)"], ["fee", "Our fee (AUD)"], ["name", "Name"], ["business", "Name on the site"], ["abn", "ABN"],
   ["email", "Email"], ["street", "Street"], ["suburb", "Suburb"], ["state", "State"], ["postcode", "Postcode"], ["stripe", "Stripe account"],
 ];
-/** People choose their own names. One that starts like a formula would run as one when somebody opens the file. */
-const cell = (v: unknown) => `"${String(v ?? "").replace(/^(?=[=+\-@\t\r])/, "'").replaceAll('"', '""')}"`;
+/** People choose their own names. One that starts like a formula would run as one when somebody opens the file, also behind a space and in the wide letters of other keyboards. */
+const cell = (v: unknown) => `"${String(v ?? "").replace(/^(?=[\s\p{Cc}\p{Cf}]*[=+\-@＝＋－＠])|^(?=[\t\r\n])/u, "'").replaceAll('"', '""')}"`;
 export const asCsv = (rows: Row[]) => [HEAD.map(([, h]) => cell(h)), ...rows.map((r) => HEAD.map(([k]) => cell(k === "gross" || k === "fee" ? (r[k] / 100).toFixed(2) : r[k])))].map((r) => r.join(",")).join("\r\n") + "\r\n";

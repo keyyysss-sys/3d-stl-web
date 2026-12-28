@@ -8,6 +8,7 @@ import { notify, sendEmail } from "../email/outbox";
 import { env } from "../env";
 import { Refused } from "../errors";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
+import { limit } from "../limits";
 import { formatFromName } from "../mesh/types";
 import { closeEarlierAttempts } from "../orders/attempts";
 import { CHANGED, openCheckout } from "../orders/checkout";
@@ -161,6 +162,8 @@ export async function submitProposal(userId: string, code: string, i: { priceCen
   const { designer, request: r } = await getRequestForDesigner(userId, code);
   if (r.status !== "open") throw new Refused(r.status === "closed" ? "The customer closed this brief, so there is nothing to answer." : "The customer has already chosen a designer for this.", 409);
   mustBeLive(designer);
+  // Each one is a notice and an email to the customer, who gets only so many emails a day.
+  await limit(`proposal:${designer.id}:${r.id}`, 10, 86_400, "You have changed your price for this brief many times today. Send them a message, or change it again tomorrow.");
   await db.transaction(async (tx) => {
     await notWhilePaying(tx, r.id, designer.id);
     await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), inArray(Prop.status, ["submitted", "accepted"])));
@@ -215,6 +218,9 @@ export async function acceptProposal(viewer: ReqViewer, code: string, proposalId
     line: { name: `Design work: ${r.title}`, detail: `By ${d.displayName}, ready in ${p.deliveryDays} days, ${p.revisions} rounds of changes`, amountCents: p.priceCents },
   }], `/requests/${r.code}`, [], async (tx) => {
     const [now] = await tx.select().from(Proj).where(eq(Proj.id, project.id)).for("update");
+    // Whoever closes their account or is suspended in this moment waits for us, or we for them.
+    const [able] = await tx.select({ status: D.status }).from(D).where(eq(D.id, p.designerId)).for("share");
+    if (able?.status !== "active") throw new Refused(`${d.displayName} has just stopped taking work here. You have not been charged.`, 409);
     if (now.proposalId !== p.id || now.stage !== "awaiting_payment" || (await tx.$count(O, and(eq(O.projectId, project.id), ne(O.status, "cancelled"))))) throw new Refused(CHANGED, 409);
   });
 }
