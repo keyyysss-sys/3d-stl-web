@@ -116,7 +116,9 @@ Emails written while Resend was off are kept as "held". Staff can send them one 
 
 4. Upload a file on the site. If it stops at "The upload was interrupted", the CORS rule is the usual reason.
 
-- **Tested so far:** every journey, with the files in Supabase's own storage program running on our machine, and before that in another S3 server. Both check each signature.
+The address we give a browser is signed for one file of one size, so nobody can fill your store with something bigger than they said.
+
+- **Tested so far:** every journey, with the files in Supabase's own storage program running on our machine, and before that in another S3 server. Both check each signature, and both refuse a file of another size than was signed.
 - **Not tested:** the storage of your Supabase project itself, AWS or Cloudflare. They could not be reached from where this was built. Upload one small and one big file, and look at both in 3D.
 
 ## Australia Post
