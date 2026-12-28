@@ -6,6 +6,7 @@ import { cache } from "react";
 import { visitorAddress } from "../../lib/address";
 import type { Viewer } from "../files/service";
 import { env } from "../env";
+import { keyFor } from "../keys";
 import { auth } from "./index";
 import { KEYS_COOKIE, VISITOR_COOKIE, parseKeys } from "./cookies";
 
@@ -23,7 +24,7 @@ export const getViewer = cache(async (): Promise<FullViewer> => {
   const session = await auth().api.getSession({ headers: asked });
   const u = session?.user;
   const user = u ? { id: u.id, name: u.name, email: u.email, emailVerified: u.emailVerified, role: ((u as { role?: string }).role ?? "member") as Role } : null;
-  return { userId: user?.id ?? null, visitorId: jar.get(VISITOR_COOKIE)?.value ?? null, orderKeys: parseKeys(jar.get(KEYS_COOKIE)?.value), staff: user?.role === "support" || user?.role === "admin", user };
+  return { userId: user?.id ?? null, visitorId: jar.get(VISITOR_COOKIE)?.value ?? null, orderKeys: parseKeys(jar.get(KEYS_COOKIE)?.value), staff: user?.role === "support" || user?.role === "admin", from: keyFor("address", await clientIp()), user };
 });
 
 /** For pages that only make sense with an account. Sends people back here after signing in. */

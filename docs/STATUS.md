@@ -28,14 +28,14 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 498 tests pass, in about 35 seconds |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 540 tests pass, in about 40 seconds |
 | The journeys above and every page, in Chrome's engine | 52 walks pass. The phone walks what a small screen can break: 15 of the 52. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
 | How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |
 | 51 of these walks on Supabase's own programs, on our machine: its database behind a connection pooler, and its file storage | All 51 pass. A server that only pretends to be Supabase is refused |
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in Firefox and in the engine Safari uses | No faults. This was Firefox 162 and WebKit, both on Linux and by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
-| The Docker images as they are now | Built, started the way the [runbook](RUNBOOK.md#the-first-deploy) says on Supabase's own programs, then somebody signed up, sent a file, downloaded what we hold and deleted their account. No faults. Earlier versions also took two whole orders and a crowd of 100 with four copies of the site, a backup made and restored, and HTTPS in front |
+| The Docker images as they are now | Built, started the way the [runbook](RUNBOOK.md#the-first-deploy) says on Supabase's own programs, then somebody signed up, sent a file, downloaded what we hold and deleted their account. No faults. Built again on 28 December without any special rights on the machine: both start, the worker slices a part, and it refuses the 17 MB one [below](#what-was-attacked). Earlier versions also took two whole orders and a crowd of 100 with four copies of the site, a backup made and restored, and HTTPS in front |
 | Many people looking around at once, four copies of the site on one four-core machine that also ran the visitors | 10, 100 and 1,000 people, each opening the same four pages: 68,000 requests at the most, and none failed. With 1,000, half of the answers came within 0.02 seconds and the slowest twentieth took 0.6 or more. The version before was still not done after 280 seconds |
 | A mixed crowd of 10, 100 and 1,000: six in ten look around, three have done something here before, one uploads a 3D file | 4,000 requests with 1,000 people, and none failed. What slows down first is a page made for one person: half of them within 0.9 seconds, the slowest twentieth 2.6 to 3.4 |
 | A crowd ordering the same print, on the same machine: open it, get a price, give an address, pay with test payments | 100 people for the 39 jobs our demo makers have room for: 39 orders, every maker exactly full, and nobody else paid. Before, 25 of 48 people who paid were left without a maker. Five new buyers every second for 40 seconds: each step within 0.3 seconds for all but the slowest twentieth. 1,000 buyers within 20 seconds: nothing failed and no maker got too much, but half of the presses on **Pay** took over 14 seconds |
@@ -46,7 +46,9 @@
 
 ## What was attacked
 
-On 27 December the site was attacked on this machine the way a stranger could, without its passwords. No site is safe from every attack, and nobody outside has looked at this one. These are the holes that were found, what they did, and what happens now. Each has a test.
+On 27 and 28 December the site was attacked on this machine, first the way a stranger could, then as somebody with an account, a workshop or a job on the staff. No site is safe from every attack, and nobody outside has looked at this one. These are the holes that were found, what they did, and what happens now. Each has a test.
+
+The first round, by strangers:
 
 | The attack | Before | Now |
 | --- | --- | --- |
@@ -63,6 +65,27 @@ On 27 December the site was attacked on this machine the way a stranger could, w
 | A suburb cookie with 15 KB of commas | 0.4 seconds of a processor for every page | Nothing you could measure |
 | A new cookie for each request | Reports for staff to read, saved things and counted visits had no limit | Limited by internet address too |
 | Our emails used to write to strangers, with a link in the title | Sent | The link is taken apart, and one address gets 40 a day at most |
+
+The second round, mostly by people with an account:
+
+| The attack | Before | Now |
+| --- | --- | --- |
+| **A 17 MB part made so that slicing it takes all the memory there is** | The slicer took 12.9 GB until Linux killed it. On your server that can take the site and the worker down as well, and anybody could send it, without an account | Stopped at 2.5 GB after 5 seconds. A person gives the price |
+| One part asked for in every setting there is | Up to three minutes of slicer for each, with everybody else waiting behind it | After 15 minutes in an hour, everybody else goes first |
+| A workshop or a designer called "FettIe" with a capital i, or with a Russian letter in it | Taken. Nothing at all was checked for the names of people | Refused, for people as well |
+| A web address in a brief or a message | It was a link in our own email to the designer or the customer | Taken apart in every email that carries words of a stranger |
+| A suspended maker deletes their account and joins again | Nothing told staff | The name and ABN are kept, and **Checks** warns |
+| Setting up a bank account under an email that was never confirmed | Allowed | Confirm the email first |
+| 60 changes of one quote | 39 emails to the customer, which used up what we send one address in a day. Their real news then waited | 10 a day for each quote |
+| A file far bigger than was said, sent straight to a bucket (Supabase, AWS) | Kept until it was looked at | The bucket refuses it |
+| One request that says a file has 20 GB | Nobody at that internet address could upload for an hour | Refused, and it counts for nothing |
+| A name that a spreadsheet runs as a formula, in the tax list | Six ways of writing it got through | None of them does |
+| Another website makes an administrator's browser fetch the tax list | It was made and sent to that browser. The other site could not read it | Refused |
+| Sending us a file that somebody else has already sent | It told them the title of a design that was still being checked | It says only that we have it |
+
+In the same round these turned out to be plain faults, and are mended: a password with a space at its end could not be changed or used to delete the account, an order could reach a maker in the moment they deleted their account, a damaged cookie broke the private links in our emails, and saving postage prices again and again left old rows behind.
+
+None of these let anybody read somebody else's files, take their money or get into their account.
 
 Ten people, from a stranger to an administrator, were also sent to every private page of a finished build, four ways each, and to all 224 stored files. Every private detail in the database carried a mark first. Nobody saw a mark of somebody else's.
 
@@ -126,7 +149,7 @@ Overseas cards cost more, Stripe charges something for each maker's account as w
 - **A checked maker or designer can change what their page says** without a new check. Only a changed name is written down for staff.
 - **A maker can keep a copy.** To print a file they have to download it. The site closes it to them when the job ends and asks them to delete their copy, and your terms say so. Nothing can check.
 - **Suburb-level addresses.** Suburbs complete as people type. Street addresses rely on the browser's own autofill, because Google's terms do not fit our own map.
-- **Some models crash the slicer.** Those go to people for a price.
+- **Some models crash the slicer, or need more than three minutes or 2.5 GB.** Those go to people for a price.
 - **A bank dispute covers a whole payment.** If it paid for prints from two makers, one staff decision applies to both.
 - **Before posting, cancelling gives everything back.** Part refunds are for after.
 - **You carry a refund until the maker's share comes back.** If they were already paid, Stripe can only take it back while there is money in their Stripe balance. The site keeps trying, and **Money** shows what is still out.

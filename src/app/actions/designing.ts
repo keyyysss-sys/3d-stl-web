@@ -3,7 +3,7 @@
 import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { MAT_IDS } from "@/lib/mats";
-import { attempt, f, hobbiesIn, read, type State } from "@/server/action";
+import { attempt, f, hobbiesIn, mustBeConfirmed, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
 import { submitDesign, withdrawDesign } from "@/server/catalogue/service";
 import { emailLive } from "@/server/email/outbox";
@@ -17,7 +17,9 @@ import { track } from "@/server/track";
 
 const act = (fn: (userId: string, form: FormData) => Promise<string | void>) => async (_: State, form: FormData): Promise<State> =>
   attempt(async () => {
-    const said = await fn((await requireUser("/designer")).userId, form);
+    const { userId } = await requireUser("/designer");
+    await limit(`work:${userId}`, 600, 3600);
+    const said = await fn(userId, form);
     refresh();
     return said;
   });
@@ -32,7 +34,7 @@ const show = (fn: Parameters<typeof act>[0]) => act(async (userId, form) => {
 const profile = show(async (userId, form) => {
   const studying = form.get("studying") === "yes";
   const { place, software, link1, link2, link3, bio, course, school, schoolEmail, ...i } = read(form, {
-    displayName: f.text("a name people can call you by", 60, 2), into: hobbiesIn(), mat: f.pick(MAT_IDS, "Pick a mat."), company: f.maybe(80), headline: f.text("one line about what you do", 100, 10), bio: f.maybe(2000), yearsExperience: f.whole("how many years", 0, 60), software: f.maybe(200),
+    displayName: f.name("a name people can call you by", 60, 2), into: hobbiesIn(), mat: f.pick(MAT_IDS, "Pick a mat."), company: f.maybeName(80), headline: f.text("one line about what you do", 100, 10), bio: f.maybe(2000), yearsExperience: f.whole("how many years", 0, 60), software: f.maybe(200),
     hourlyRateCents: f.maybeDollars("an hourly rate", 1000), minimumProjectCents: f.dollars("your smallest project", 10, 50_000), availability: f.pick(["now", "two_weeks", "booked"]), place: f.text("your suburb", 80, 2),
     link1: f.maybe(300), link2: f.maybe(300), link3: f.maybe(300), specialisationIds: f.list(12).min(1, "Choose at least one kind of work."),
     course: studying ? f.text("what you are studying", 80, 3) : f.maybe(80), school: studying ? f.text("where you study", 80, 2) : f.maybe(80), schoolEmail: studying ? f.email().refine((v) => AT_SCHOOL.test(v), NOT_A_SCHOOL) : f.maybe(254),
@@ -77,8 +79,7 @@ const work = show(async (userId, form) => {
 const dropWork = show(async (userId, form) => { await removePortfolioItem(userId, read(form, { id: f.id() }).id); });
 const submit = act(async (userId) => {
   const v = await getViewer();
-  // Everything about a job goes to this address, so it has to be one they can read.
-  if (!v.user?.emailVerified) throw new Refused("Confirm your email address first. Open the link we emailed you, then come back and press this again.");
+  mustBeConfirmed(v.user);
   await submitDesigner(userId);
   await track(v.visitorId, "sell_submitted", "offer");
   return "Sent. We look at every new designer by hand, and will email you when you are live.";
@@ -122,7 +123,7 @@ export async function listDesign(_: State, form: FormData): Promise<State> {
     const v = await requireUser("/sell-designs");
     await limit(`list:${v.userId}`, 20, 86_400);
     const { confirmsRights, sourceUrl, ...i } = read(form, {
-      title: f.text("a title", 80, 4), summary: f.text("one line about it", 160, 15), description: f.maybe(4000), categoryId: f.choice("a category"), licenceId: f.choice("a licence"), creatorName: f.text("the name to credit", 80, 2), into: hobbiesIn(),
+      title: f.text("a title", 80, 4), summary: f.text("one line about it", 160, 15), description: f.maybe(4000), categoryId: f.choice("a category"), licenceId: f.choice("a licence"), creatorName: f.name("the name to credit", 80, 2), into: hobbiesIn(),
       sourceUrl: f.maybe(300), modelFileId: f.id("Add the 3D file people will print."), imageFileId: f.id("Add a photo or render of the design."), confirmsRights: f.agreed("Tick this to confirm it is yours to list."),
     });
     await submitDesign({ id: v.userId }, await getViewer(), { ...i, description: i.description ?? "", sourceUrl, confirmsRights });

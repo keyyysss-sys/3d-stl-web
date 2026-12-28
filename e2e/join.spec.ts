@@ -52,16 +52,18 @@ test("H: a new printer owner joins, sets up payouts, is checked by staff, and sh
   await p.field("Slowest").fill("5");
   await p.button("Save and go on").click();
 
+  // Nobody says where the money goes, or goes live, with an address they have not shown to be theirs.
+  await expect(p.text("Confirm your email first")).toBeVisible();
+  await expect(p.button("Set up payouts")).toHaveCount(0);
+  await p.goto(await emailedLink(email, /Confirm your email/));
+  await p.page.waitForURL(/\/account/);
+  await p.goto("/sell/start?step=payouts");
   await p.button("Set up payouts").click();
   await p.page.waitForURL(/simulated-onboarding/);
   await p.page.getByRole("main").getByRole("button").filter({ visible: true }).last().click();
   await p.page.waitForURL(/\/sell\/start/);
   await expect(p.text("Ready to send?")).toBeVisible();
 
-  // Nobody goes live with an address we cannot reach.
-  await p.goto(await emailedLink(email, /Confirm your email/));
-  await p.page.waitForURL(/\/account/);
-  await p.goto("/sell/start?step=check");
   await p.button("Send for checking").click();
   await expect(p.text("We are checking").first()).toBeVisible();
 

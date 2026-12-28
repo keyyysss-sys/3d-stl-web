@@ -1,13 +1,13 @@
 import { and, arrayContains, eq, getTableName, inArray, isNull, ne, sql } from "drizzle-orm";
 import { km } from "../../lib/format";
 import { uuidv7 } from "../../lib/ids";
-import { BRAND } from "../../config";
 import { db, schema, type Conn } from "../db";
 import type { State } from "../delivery/calendar";
 import { Refused } from "../errors";
 import { distanceKm, publicPoint, suburbPoint, type Point } from "../geo";
 import { lookAtWaiting, withdrawOffers } from "../orders/assign";
 import { makerForUser } from "../orders/core";
+import { wrongName } from "./names";
 
 const { makers: M, printers: P, printerMaterials: PM } = schema;
 export type Maker = typeof M.$inferSelect;
@@ -26,7 +26,8 @@ export async function freeSlug(table: typeof M | typeof schema.designers | typeo
 /** The name on a page is what customers go by. Nobody may sound like us, and once we have checked a page we write down what it was called before. */
 export async function rename(tx: Conn, userId: string, was: { displayName: string; status: Maker["status"] } | undefined, name: string): Promise<void> {
   if (was?.displayName === name) return;
-  if (name.toLowerCase().replace(/[^a-z]/g, "").includes(BRAND.name.toLowerCase())) throw new Refused(`Choose a name without “${BRAND.name}” in it, so nobody takes you for us.`);
+  const wrong = wrongName(name);
+  if (wrong) throw new Refused(wrong);
   if (was && was.status !== "draft") await tx.insert(schema.auditLog).values({ actorUserId: userId, action: "page.renamed", target: name, detail: `It was ${was.displayName}` });
 }
 
@@ -119,8 +120,10 @@ export async function saveShippingRates(userId: string, rates: RateInput[]): Pro
   if (!maker) throw new Refused("Fill in your maker profile first.");
   for (const r of rates) if (r.transitDaysMax < r.transitDaysMin) throw new Refused(`${r.label}: the slowest delivery cannot be faster than the quickest.`);
   await db.transaction(async (tx) => {
-    // Rates already in a customer's quote stay on record as inactive.
-    await tx.update(schema.makerShippingRates).set({ active: false }).where(eq(schema.makerShippingRates.makerId, maker.id));
+    const R = schema.makerShippingRates;
+    // Rates already in a customer's quote stay on record as inactive. The others have no reason to stay.
+    await tx.update(R).set({ active: false }).where(eq(R.makerId, maker.id));
+    await tx.delete(R).where(and(eq(R.makerId, maker.id), sql`not exists (select 1 from quotes q where q.shipping_rate_id = ${R.id}::text)`));
     if (rates.length) await tx.insert(schema.makerShippingRates).values(rates.map((r) => ({ ...r, makerId: maker.id })));
   });
 }

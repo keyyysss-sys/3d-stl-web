@@ -54,7 +54,7 @@ tests, e2e         see Testing
 1. The browser asks for an upload slot, sends the bytes straight to storage, then says it is done. The server checks what really arrived and moves it to a place no address was ever given out for. The address for sending works for an hour, so without that a small part could be priced and then swapped for a big one. An upload never brings more bytes than it said it would, and one that nobody finishes is cleared away. Photos are recognised by their first bytes and turned away by their size in pixels before they are unpacked (`files/pictures.ts`), because 3 KB can unpack to gigabytes.
 2. `model.analyse` reads the file in a **separate process** with memory and time limits, because parsers meet hostile files. It records size, volume, gaps and pieces, and saves a clean copy.
 3. The quote picks the nearest printer that `canPrint` the part, then asks for a slicer run on **that printer's** machine, process and filament profiles.
-4. `slice.run` starts OrcaSlicer with no window, no secrets in its environment and a time limit. We read print time and grams from its output. If either is missing, the run failed. Nothing is ever estimated in its place.
+4. `slice.run` starts OrcaSlicer with no window, no secrets in its environment, and a limit on time and memory. We read print time and grams from its output. If either is missing, the run failed. Nothing is ever estimated in its place.
 5. The price is grams × the maker's price per kilogram, plus hours × their hourly rate, plus their set-up fee, up to their minimum. Postage is its own line.
 
 A run is stored under the contents of the mesh and the exact profiles and settings, so the same part on the same printer is sliced once. Each profile is stored by content hash and never changed, and each price keeps its slicer run, so any price can be traced to the settings that made it.
@@ -111,6 +111,8 @@ Designers who are not picked lose access to the files, and the one who is picked
 
 - **Work somebody is waiting for goes first.** Pricing the catalogue ahead of time, importing designs and the daily tidy-up are marked `background` and wait behind everything else. If a customer asks for a price that is already queued in the background, it moves to the front.
 - **Slow work cannot block quick work.** A worker reads and slices `WORKER_CONCURRENCY` files at once, and has one more lane for the rest: payments, offers, emails. One of the slow lanes leaves background work alone, so a customer's file starts at once.
+- **Nobody can keep the slicer to themselves.** Every second of reading and slicing counts for the internet address it was asked from. After 15 minutes of it in an hour (`workerSecondsAnHour` in `src/config.ts`), that address waits while anybody else has work in the queue. Work for a paid order never waits.
+- **One file cannot use up the machine.** `src/server/capped.ts` starts the slicer and the file reader with a memory limit that Linux itself keeps, `FILE_MEMORY_MB`. A part that needs more goes to people for a price. Before, a 17 MB file made to do harm took 12.9 GB, and Linux began to kill programs to stay alive. The most an honest part took in our tests was 1.6 GB, for 408,000 triangles.
 
 With 114 catalogue prices waiting, an upload had its price 1.3 seconds after the file arrived. Before these rules it took 65 seconds with half as many. (One small part, on four processor cores.)
 

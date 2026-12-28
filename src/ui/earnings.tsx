@@ -4,6 +4,7 @@ import { date, day, money, when } from "@/lib/format";
 import type { earnings } from "@/server/orders/maker-view";
 import { paymentMode } from "@/server/payments/driver";
 import { Notice, Status, type Tone } from "./bits";
+import { ConfirmFirst } from "./confirm-first";
 import { PayoutButton } from "./payout-button";
 
 type Data = Awaited<ReturnType<typeof earnings>>;
@@ -15,7 +16,7 @@ const isReady = (a: Data["account"]) => !!a?.transfersActive && a.provider === p
 export function PayoutSetup({ e, page, back, again }: { e: Data; page: "maker" | "designer" | "sell" | "offer"; back: boolean; again: boolean }) {
   const mode = paymentMode(), a = e.account;
   const due = [...new Set((a?.requirementsDue ?? []).map((r) => Object.entries(NEEDS).find(([k]) => r.includes(k))?.[1] ?? "a few more details"))];
-  return (mode === "off" ? <Notice title="You cannot set this up yet">Customers cannot order or pay yet, so there is nothing to send you. Finish the rest of your set-up, and come back here when orders open.</Notice> : isReady(a) ? (
+  return (mode === "off" ? <Notice title="You cannot set this up yet">Customers cannot order or pay yet, so there is nothing to send you. Finish the rest of your set-up, and come back here when orders open.</Notice> : e.toConfirm && !isReady(a) ? <Notice title="Confirm your email first"><ConfirmFirst email={e.toConfirm} /></Notice> : isReady(a) ? (
             <div className="border-[3px] border-ink p-5"><h2 className="text-lg">Payouts are set up</h2><p className="mt-2 text-sm">{a.payoutsActive ? "Money goes to your balance when a job finishes, then to your bank." : "Money goes to your balance when a job finishes. Your bank transfers are still being switched on."}</p>{mode === "simulated" ? <p className="mt-2 text-sm">This is a test site, so these payouts are simulated and no money moves.</p> : <div className="mt-3"><PayoutButton page={page} look="quiet">Change your details with Stripe</PayoutButton></div>}</div>
           ) : (
             <div className="sheet sheet-flush p-6">

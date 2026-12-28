@@ -9,11 +9,16 @@ import { limit } from "./limits";
 import { orderToken, tokenMatches } from "./orders/core";
 import { linkedQuotes } from "./quotes/service";
 
+/** The cookie as it was sent. A damaged one opens nothing, and must not stop a good link from working. */
+function keysOf(req: Request): string | undefined {
+  const raw = /(?:^|;\s*)fettle_orders=([^;]*)/.exec(req.headers.get("cookie") ?? "")?.[1];
+  try { return raw && decodeURIComponent(raw); } catch { return undefined; }
+}
+
 /** Goes on to the page with these keys in a cookie, so they do not stay in the address bar to be shared by accident. */
 function letIn(req: Request, to: string, keys: [string, string][]): NextResponse {
   const res = new NextResponse(null, { status: 303, headers: { location: `${to}${new URL(req.url).search}`, "referrer-policy": "no-referrer", "cache-control": "no-store" } });
-  const raw = /(?:^|;\s*)fettle_orders=([^;]*)/.exec(req.headers.get("cookie") ?? "")?.[1];
-  if (keys.length) res.cookies.set(KEYS_COOKIE, keys.reduce<string | undefined>((all, [what, key]) => addKey(all, what, key), raw && decodeURIComponent(raw))!, cookieOptions(180));
+  if (keys.length) res.cookies.set(KEYS_COOKIE, keys.reduce<string | undefined>((all, [what, key]) => addKey(all, what, key), keysOf(req))!, cookieOptions(180));
   return res;
 }
 

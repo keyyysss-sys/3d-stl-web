@@ -141,7 +141,7 @@ async function buy(viewer: Viewer, i: Buy): Promise<{ url: string }> {
     // Keep the printer they chose. The full address may still change postage or dates.
     const to = q.delivery === "ship" && i.shipTo ? { destSuburb: i.shipTo.suburb, destState: i.shipTo.state as State, destPostcode: i.shipTo.postcode, ...(point && { destLat: point.lat, destLng: point.lng, destPrecision: "locality" as const }) } : {};
     await db.update(schema.quotes).set({ ...to, printerPinned: true, userId: q.userId ?? viewer.userId }).where(eq(schema.quotes.id, q.id));
-    quotes.push(await refreshQuote(q.id));
+    quotes.push(await refreshQuote(q.id, viewer.from));
   }
   const stuck = quotes.find((q) => q.status !== "priced");
   if (stuck) throw new Refused(`${stuck.title}: ${stuck.problem ?? "we are still working out the price."}`, 409);

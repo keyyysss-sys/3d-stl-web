@@ -34,7 +34,7 @@ export async function profilesFor(conn: Conn, c: Pick<SliceConfig, "modelId" | "
  * Finds the slice for this exact part and setup, or queues it. The key covers the mesh and all three
  * profiles by content, so a changed profile can never reuse an old result.
  */
-export async function ensureSlice(conn: Conn, c: SliceConfig, o: { /** Nobody is waiting. */ background?: boolean; /** Only to compare with, so after every price that somebody waits for. */ compare?: boolean } = {}): Promise<Slice | null> {
+export async function ensureSlice(conn: Conn, c: SliceConfig, o: { /** Nobody is waiting. */ background?: boolean; /** Only to compare with, so after every price that somebody waits for. */ compare?: boolean; /** Stands for the address of whoever is asking. */ from?: string } = {}): Promise<Slice | null> {
   const [profiles, mesh] = [await profilesFor(conn, c), await getFile(c.meshFileId, conn)];
   if (!profiles || !mesh?.sha256) return null;
   const settings = overridesFor({ strength: c.strength, supports: c.supports });
@@ -42,14 +42,14 @@ export async function ensureSlice(conn: Conn, c: SliceConfig, o: { /** Nobody is
   const [found] = await conn.select().from(schema.slices).where(eq(schema.slices.key, key));
   if (found) {
     if (found.status === "queued" && o.compare) await soon(conn, [`slice:${found.id}`]);
-    else if (found.status === "queued" && !o.background) await hurry(conn, `slice:${found.id}`);
+    else if (found.status === "queued" && !o.background) await hurry(conn, `slice:${found.id}`, o.from);
     return found;
   }
   const [created] = await conn.insert(schema.slices).values({
     key, meshSha256: mesh.sha256, meshFileId: mesh.id, machineProfileId: profiles.machine.id, processProfileId: profiles.process.id, filamentProfileId: profiles.filament.id,
     strength: c.strength, supports: c.supports, autoOrient: c.autoOrient, settings,
   }).onConflictDoNothing().returning();
-  if (created) await enqueue(conn, "slice.run", { sliceId: created.id }, { dedupeKey: `slice:${created.id}`, maxAttempts: 3, background: o.background, soon: o.compare });
+  if (created) await enqueue(conn, "slice.run", { sliceId: created.id, from: o.from }, { dedupeKey: `slice:${created.id}`, maxAttempts: 3, background: o.background, soon: o.compare });
   return created ?? (await conn.select().from(schema.slices).where(eq(schema.slices.key, key)))[0];
 }
 

@@ -22,7 +22,8 @@ export interface Storage {
   /** Only where files are on our own disk: takes a file in, or hands one out, bit by bit, so that a big one is never in memory as a whole. */
   disk?: { take(key: string, from: AsyncIterable<Uint8Array>, most: number): Promise<number>; give(key: string): ReadableStream<Uint8Array>; /** How many bytes still fit. */ room(): Promise<number> };
   remove(key: string): Promise<void>;
-  uploadTarget(fileId: string, key: string, contentType: string): Promise<UploadTarget>;
+  /** Good for one file of this kind and exactly this size. */
+  uploadTarget(fileId: string, key: string, contentType: string, bytes: number): Promise<UploadTarget>;
   /** An address that hands this one file over for a minute, or null where files are on our own disk. */
   link(key: string, as: { contentType: string; disposition: string }): Promise<string | null>;
 }
@@ -135,8 +136,10 @@ function s3(): Storage {
     async remove(key) {
       await ok(await send("DELETE", key), "delete");
     },
-    async uploadTarget(_id, key, contentType) {
-      const signed = await client.sign(`${url(key)}?X-Amz-Expires=${UPLOAD_MINUTES * 60}`, { method: "PUT", headers: { "content-type": contentType }, aws: { signQuery: true, allHeaders: true } });
+    async uploadTarget(_id, key, contentType, bytes) {
+      // The browser sends the length itself. Because it is signed, the store turns away a file of any other size, and nobody can fill it with files they said were small.
+      const headers = { "content-type": contentType, "content-length": String(bytes) };
+      const signed = await client.sign(`${url(key)}?X-Amz-Expires=${UPLOAD_MINUTES * 60}`, { method: "PUT", headers, aws: { signQuery: true, allHeaders: true } });
       return { url: signed.url, method: "PUT", headers: { "content-type": contentType } };
     },
     async link(key, as) {

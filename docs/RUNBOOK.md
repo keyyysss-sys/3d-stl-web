@@ -6,7 +6,7 @@ To look at the marketplace before putting it anywhere, start the demo in the [RE
 
 ## The first deploy
 
-You need a [Supabase](https://supabase.com) project for the database and the files, a machine that runs Docker for the site and the worker, and a domain. Supabase does not run the site itself. For the machine, four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores in our tests, and the worker does two at once. Have at least 20 GB of disk free for the program and the slicer.
+You need a [Supabase](https://supabase.com) project for the database and the files, a machine that runs Docker for the site and the worker, and a domain. Supabase does not run the site itself. For the machine, four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores for ordinary parts, up to 1.6 GB for a very detailed one, and is stopped at 2.5 GB (`FILE_MEMORY_MB`). The worker does two at once, so with less than 8 GB set `WORKER_CONCURRENCY` to 1. Have at least 20 GB of disk free for the program and the slicer.
 
 1. **Set up Supabase**, in Sydney (`ap-southeast-2`). In its dashboard:
    - **Database → Settings:** reset the database password and keep it somewhere safe. Switch on "Enforce SSL".
@@ -211,7 +211,7 @@ Most people never have to ask. Under **Settings** they download everything we ho
 docker compose exec worker node dist/close-account.js person@example.com
 ```
 
-Add `--yes` to do it. There is no way back. It refuses while an order, refund, bank dispute or payment to them is open. Amounts, dates and order codes stay, because tax records have to be kept for five years, and so do the business name and ABN of someone you paid. Tell the person that.
+Add `--yes` to do it. There is no way back. It refuses while an order, refund, bank dispute or payment to them is open. Amounts, dates and order codes stay, because tax records have to be kept for five years, and so do the business name and ABN of someone you paid. The same goes for the name and ABN of a maker or designer you suspended: when somebody joins again under either, **Checks** says so. Tell the person that.
 
 **I never gave you an email.** Then there is nothing to find them by. Somebody who only asked for a price or sent a brief is known by a cookie in their browser. Under **Your things** they can delete a price with its file, take back a brief, and clear the list. What is left is deleted once it has been quiet for 60 days.
 

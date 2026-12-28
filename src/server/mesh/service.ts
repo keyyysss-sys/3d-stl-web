@@ -4,14 +4,15 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
+import { capped } from "../capped";
 import { db, schema } from "../db";
+import { env } from "../env";
 import { getFile, storeDerived } from "../files/service";
 import { storage } from "../storage";
 import { describeIssues } from "./analyse";
 import type { MeshReport } from "./types";
 
 const TIMEOUT_MS = 90_000;
-const MEMORY_MB = 3072;
 
 type ChildResult = { report: MeshReport } | { rejected: { code: string; message: string } };
 
@@ -23,7 +24,7 @@ function childCommand(): string[] {
 
 function runChild(input: string, format: string, output: string): Promise<ChildResult> {
   return new Promise((resolve, reject) => {
-    execFile(process.execPath, [`--max-old-space-size=${MEMORY_MB}`, ...childCommand(), input, format, output], {
+    execFile(...capped(process.execPath, [`--max-old-space-size=${Math.floor(env().FILE_MEMORY_MB * 0.8)}`, ...childCommand(), input, format, output]), {
       timeout: TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 1024 * 1024,
       env: { PATH: process.env.PATH ?? "", NODE_ENV: process.env.NODE_ENV } as NodeJS.ProcessEnv,
     }, (err, stdout, stderr) => {

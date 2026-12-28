@@ -14,27 +14,34 @@ import { giveUpOnSlice, runSlice } from "../slicing/service";
 import { spend } from "../limits";
 import { POLICY } from "../../config";
 import { storage } from "../storage";
-import { NotYet, type Job, type JobKind, type JobPayloads } from "./queue";
+import { NotYet, othersWait, type Job, type JobKind, type JobPayloads } from "./queue";
 
 type Handler<K extends JobKind> = { run: (p: JobPayloads[K]) => Promise<unknown>; /** Runs once when retries are used up. */ dead?: (p: JobPayloads[K], error: string) => Promise<void> };
 
-async function quotesAfterSlice(sliceId: string) {
+async function quotesAfterSlice(sliceId: string, from?: string) {
   const [s] = await db.select({ mesh: schema.slices.meshSha256 }).from(schema.slices).where(eq(schema.slices.id, sliceId));
-  if (s) await refreshWaitingQuotes({ meshSha256: s.mesh });
+  if (s) await refreshWaitingQuotes({ meshSha256: s.mesh }, from);
+}
+
+/**
+ * A file can be made to take as long as we allow, and one part can be asked for in hundreds of ways. Whoever has had their share of the
+ * hour lets everybody else go first, and gets theirs when nobody is waiting.
+ */
+async function inTurn(from: string | undefined, work: () => Promise<void>): Promise<void> {
+  const key = `worker:${from}`, started = Date.now();
+  if (from && (await spend(key, 0, 3600)) > POLICY.workerSecondsAnHour && (await othersWait(from))) throw new NotYet("Whoever sent this has had their share of the hour, and others are waiting", 30);
+  try {
+    await work();
+  } finally {
+    if (from) await spend(key, Math.round((Date.now() - started) / 1000), 3600);
+  }
 }
 
 export const HANDLERS: { [K in JobKind]: Handler<K> } = {
   "model.analyse": {
     run: async ({ fileId, from }) => {
-      const key = `analyse:${from}`, started = Date.now();
-      // A file can be made to take as long as we allow. Whoever sends many of those waits, and everybody else's go first.
-      if (from && (await spend(key, 0, 3600)) > POLICY.readingSecondsAnHour) throw new NotYet("Files from this address have already had their share of this hour", 600);
-      try {
-        await analyseFile(fileId);
-      } finally {
-        if (from) await spend(key, Math.round((Date.now() - started) / 1000), 3600);
-      }
-      await refreshWaitingQuotes({ fileId });
+      await inTurn(from, () => analyseFile(fileId));
+      await refreshWaitingQuotes({ fileId }, from);
     },
     dead: async ({ fileId }) => {
       // A later step may be what failed. A file we did read stays read.
@@ -43,13 +50,13 @@ export const HANDLERS: { [K in JobKind]: Handler<K> } = {
     },
   },
   "slice.run": {
-    run: async ({ sliceId }) => {
-      await runSlice(sliceId);
-      await quotesAfterSlice(sliceId);
+    run: async ({ sliceId, from }) => {
+      await inTurn(from, () => runSlice(sliceId));
+      await quotesAfterSlice(sliceId, from);
     },
-    dead: async ({ sliceId }, error) => {
+    dead: async ({ sliceId, from }, error) => {
       await giveUpOnSlice(sliceId, error);
-      await quotesAfterSlice(sliceId);
+      await quotesAfterSlice(sliceId, from);
     },
   },
   "order.offer": { run: ({ orderId }) => offerOrder(orderId) },

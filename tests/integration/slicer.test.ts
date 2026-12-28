@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -30,6 +30,7 @@ function weighsNothing() {
 }
 afterEach(() => {
   delete process.env.ORCA_BIN;
+  delete process.env.FILE_MEMORY_MB;
   resetEnvForTests();
 });
 
@@ -60,6 +61,19 @@ describe("when the slicer crashes", () => {
     expect(s.error).toContain("SIGSEGV");
     expect((await getQuote(v, id)).status).toBe("needs_manual");
   });
+});
+
+it("stops a part that wants more memory than one file may have, before the whole machine runs out", async () => {
+  // Stands in for a part made to need 13 GB, which is what a 17 MB file got the real slicer to take.
+  const dir = mkdtempSync(join(tmpdir(), "slicer-")), bin = join(dir, "orca");
+  writeFileSync(bin, `#!/bin/sh\nexec ${process.execPath} -e 'require("fs").writeFileSync("${dir}/began", ""); Buffer.alloc(1.5e9, 1); require("fs").writeFileSync("${dir}/got-it", "")'\n`);
+  chmodSync(bin, 0o755);
+  Object.assign(process.env, { ORCA_BIN: bin, FILE_MEMORY_MB: "1000" });
+  resetEnvForTests();
+  const { v, id } = await quoteFor("sponge.stl");
+  await drain({ hurry: ["slice.run"], expectFailures: true });
+  expect([existsSync(join(dir, "began")), existsSync(join(dir, "got-it"))]).toEqual([true, false]);
+  expect((await getQuote(v, id)).status).toBe("needs_manual");
 });
 
 describe("when the slicer answers without usable figures", () => {

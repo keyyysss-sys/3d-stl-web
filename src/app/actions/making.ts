@@ -4,7 +4,7 @@ import { refresh, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { MAT_IDS } from "@/lib/mats";
-import { attempt, f, hobbiesIn, read, type State } from "@/server/action";
+import { attempt, f, hobbiesIn, mustBeConfirmed, read, type State } from "@/server/action";
 import { getViewer, requireUser } from "@/server/auth/viewer";
 import { Refused } from "@/server/errors";
 import { searchPlaces } from "@/server/geo";
@@ -19,7 +19,9 @@ import { track } from "@/server/track";
 /** Every action here runs as the signed-in maker. The services check they own what they touch. */
 const act = (fn: (userId: string, form: FormData) => Promise<string | void>) => async (_: State, form: FormData): Promise<State> =>
   attempt(async () => {
-    const said = await fn((await requireUser("/maker")).userId, form);
+    const { userId } = await requireUser("/maker");
+    await limit(`work:${userId}`, 600, 3600);
+    const said = await fn(userId, form);
     refresh();
     return said;
   });
@@ -42,7 +44,7 @@ const spotOf = (s: string | null) => {
 
 const profile = show(async (userId, form) => {
   const { place, spot, workdays, abn, ...i } = read(form, {
-    displayName: f.text("a name people can call you by", 60, 2), into: hobbiesIn(), mat: f.pick(MAT_IDS, "Pick a mat."), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2), spot: f.maybe(40),
+    displayName: f.name("a name people can call you by", 60, 2), into: hobbiesIn(), mat: f.pick(MAT_IDS, "Pick a mat."), bio: f.text("a short description", 1200, 20), addressLine1: f.text("your street address", 120, 4), place: f.text("your suburb", 80, 2), spot: f.maybe(40),
     dailyPrintHours: f.whole("hours", 1, 24), maxOpenJobs: f.whole("a number of jobs", 1, 100), handlingDays: f.whole("how many days", 0, 14), cutoffHour: f.whole("an hour", 0, 23), workdays: z.array(z.coerce.number().int().min(0).max(6)),
     offersShipping: f.tick(), offersCollection: f.tick(), collectionNotes: f.maybe(500), abn: f.maybe(20), gstRegistered: f.tick(),
   });
@@ -85,8 +87,7 @@ export async function saveRates(s: State, form: FormData) {
 
 const submit = act(async (userId) => {
   const v = await getViewer();
-  // Everything about a job goes to this address, so it has to be one they can read.
-  if (!v.user?.emailVerified) throw new Refused("Confirm your email address first. Open the link we emailed you, then come back and press this again.");
+  mustBeConfirmed(v.user);
   await submitMaker(userId);
   await track(v.visitorId, "sell_submitted", "sell");
   return "Sent. We check every new maker and printer by hand, and will email you when you are live.";
@@ -152,6 +153,7 @@ export async function setUpPayouts(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const page = PAYOUT_PAGES[read(form, { page: f.pick(["maker", "designer", "sell", "offer"]) }).page];
     const { user } = await requireUser(page);
+    mustBeConfirmed(user);
     await limit(`payouts:${user.id}`, 20, 3600);
     redirect(await startPayoutSetup(user, page));
   });

@@ -86,13 +86,13 @@ export async function createQuote(viewer: Viewer, from: Start, dest: Destination
   }
   const [q] = await db.transaction(async (tx) => {
     const file = await getFile(base.modelFileId, tx);
-    await startAnalysis(tx, file!);
+    await startAnalysis(tx, file!, { from: viewer.from });
     return tx.insert(Q).values({
       ...base, visitorId: viewer.visitorId!, userId: viewer.userId, ...(printerId && { printerId, printerPinned: true }), expiresAt: heldUntil(),
       ...(dest && { destSuburb: dest.suburb, destState: dest.state, destPostcode: dest.postcode, destLat: dest.lat, destLng: dest.lng, destPrecision: dest.precision }),
     }).returning({ id: Q.id });
   });
-  await refreshQuote(q.id);
+  await refreshQuote(q.id, viewer.from);
   return q.id;
 }
 
@@ -178,7 +178,7 @@ export async function updateQuote(viewer: Viewer, id: string, patch: QuotePatch,
     ...(d && { destSuburb: d.suburb, destState: d.state, destPostcode: d.postcode, destLat: d.lat, destLng: d.lng, destPrecision: d.precision, shippingRateId: null }),
     basis: null, price: null, timing: null, sliceId: null, status: "slicing", problem: null, expiresAt: heldUntil(),
   }, async (tx) => { if (another) await tx.delete(schema.manualQuotes).where(eq(schema.manualQuotes.quoteId, id)); });
-  return refreshQuote(id);
+  return refreshQuote(id, viewer.from);
 }
 
 /** Reads an uploaded file in another unit, then prices it again. Listed designs and finished projects already have a known size. */
@@ -209,7 +209,7 @@ export async function couldPrice(q: Quote, notAgain: string[] = [], conn: Conn =
 }
 
 /** The slice for this part on this printer model. If the slicer's own orientation fails, tries the part as uploaded. */
-export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candidate, "modelId" | "usable">, o: { compare?: boolean } = {}): Promise<Slice | null> {
+export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candidate, "modelId" | "usable">, o: { compare?: boolean; from?: string } = {}): Promise<Slice | null> {
   const config = { meshFileId: a.meshFileId!, modelId: c.modelId, materialId: q.materialId, quality: q.quality, strength: q.strength, supports: q.supports };
   const slice = await ensureSlice(conn, { ...config, autoOrient: q.autoOrient }, o);
   return slice?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? ensureSlice(conn, { ...config, autoOrient: false }, o) : slice;
@@ -219,7 +219,7 @@ export async function sliceFor(conn: Conn, q: Quote, a: Analysis, c: Pick<Candid
  * `sliceFor` for many parts in a fixed number of queries. It works out the key `ensureSlice` files each run under and reads them all
  * together. A run that is not there yet is left to `sliceFor`, which starts it.
  */
-export async function slicesFor(parts: { q: Quote; a: Analysis; c: Pick<Candidate, "modelId" | "usable">; /** One to compare with, and not the one they are waiting for. */ compare?: boolean }[]): Promise<(Slice | null)[]> {
+export async function slicesFor(parts: { q: Quote; a: Analysis; c: Pick<Candidate, "modelId" | "usable">; /** One to compare with, and not the one they are waiting for. */ compare?: boolean }[], from?: string): Promise<(Slice | null)[]> {
   if (!parts.length) return [];
   const P = schema.slicerProfiles, F = schema.files, S = schema.slices;
   const [profiles, meshes] = await Promise.all([
@@ -236,11 +236,11 @@ export async function slicesFor(parts: { q: Quote; a: Analysis; c: Pick<Candidat
   const slices = await Promise.all(parts.map(async ({ q, a, c, compare }, n) => {
     if (!keys[n].first) return null;
     const first = found.find((s) => s.key === keys[n].first);
-    return (first?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? found.find((s) => s.key === keys[n].flat) : first) ?? sliceFor(db, q, a, c, { compare });
+    return (first?.status === "failed" && q.autoOrient && fits(sizeOf(a), c.usable, false) ? found.find((s) => s.key === keys[n].flat) : first) ?? sliceFor(db, q, a, c, { compare, from });
   }));
   const queued = (compare: boolean) => slices.flatMap((s, n) => (s?.status === "queued" && !!parts[n].compare === compare ? `slice:${s.id}` : []));
   const first = queued(false);
-  if (first.length) await hurry(db, first);
+  if (first.length) await hurry(db, first, from);
   await soon(db, queued(true).filter((k) => !first.includes(k)));
   return slices;
 }
@@ -298,12 +298,12 @@ type Outcome = Partial<Quote> & { status: Quote["status"] };
  * Works out where a quote stands and moves it forward one step. Safe to call at any time from the
  * web server or a worker. If the customer changed something meanwhile, the stale answer is dropped.
  */
-export async function refreshQuote(id: string): Promise<Quote> {
+export async function refreshQuote(id: string, /** Stands for the address of whoever is asking. */ from?: string): Promise<Quote> {
   for (let attempt = 0; ; attempt++) {
     const [q] = await db.select().from(Q).where(eq(Q.id, id));
     if (!q) throw new Refused("We could not find that quote.", 404);
     if (["ordered", "expired", "manual_requested"].includes(q.status) || q.basis === "manual") return q;
-    const next = await evaluate(q);
+    const next = await evaluate(q, from);
     const [saved] = await db.update(Q).set(next).where(and(eq(Q.id, id), ne(Q.status, "ordered"), sql`date_trunc('milliseconds', ${Q.updatedAt}) = ${q.updatedAt.toISOString()}::timestamptz`)).returning();
     if (saved) {
       if (saved.status === "priced" && q.status !== "priced") await track(saved.visitorId, "quote_priced", journeyOf(saved), saved.id);
@@ -314,7 +314,7 @@ export async function refreshQuote(id: string): Promise<Quote> {
 }
 
 /** What the slicer and the makers' own rates make of it right now. Saves nothing. */
-export async function evaluate(q: Quote): Promise<Outcome> {
+export async function evaluate(q: Quote, from?: string): Promise<Outcome> {
   const [a] = await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, q.modelFileId));
   if (!a || a.status === "queued" || a.status === "running") return { status: "analysing" };
   if (a.status === "failed") return { status: "needs_manual", problem: a.error ?? PROBLEMS.unreadable };
@@ -337,7 +337,7 @@ export async function evaluate(q: Quote): Promise<Outcome> {
   const colourFrom = (c: Candidate) => c.colours.find((x) => x.name === q.colour) ?? (design?.shown ? closest(c.colours, design.shown) : null) ?? c.colours[0];
   let problem: string = PROBLEMS.notSliced;
   for (const c of nearest) {
-    const slice = await sliceFor(db, q, a, c);
+    const slice = await sliceFor(db, q, a, c, { from });
     const printer = { printerId: c.printerId, printerPinned: !!chosen, colour: colourFrom(c)?.name ?? null };
     if (slice && (slice.status === "queued" || slice.status === "running")) return { status: "slicing", ...printer, problem: null };
     if (!slice || slice.status === "failed") continue;
@@ -352,10 +352,10 @@ export async function evaluate(q: Quote): Promise<Outcome> {
 }
 
 /** After a slice or an analysis finishes, every quote waiting on it moves on. Two people with the same file share one slicer run, so that is matched by contents. */
-export async function refreshWaitingQuotes(where: { fileId: string } | { meshSha256: string }): Promise<void> {
+export async function refreshWaitingQuotes(where: { fileId: string } | { meshSha256: string }, from?: string): Promise<void> {
   const rows = "fileId" in where
     ? await db.select({ id: Q.id }).from(Q).where(and(eq(Q.modelFileId, where.fileId), inArray(Q.status, ["analysing", "slicing"])))
     : await db.select({ id: Q.id }).from(Q).innerJoin(schema.modelAnalyses, eq(schema.modelAnalyses.fileId, Q.modelFileId)).innerJoin(schema.files, eq(schema.files.id, schema.modelAnalyses.meshFileId))
         .where(and(eq(schema.files.sha256, where.meshSha256), eq(Q.status, "slicing"))).orderBy(desc(Q.updatedAt)).limit(200);
-  for (const r of rows) await refreshQuote(r.id);
+  for (const r of rows) await refreshQuote(r.id, from);
 }

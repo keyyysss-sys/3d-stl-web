@@ -30,7 +30,7 @@ async function keepWork(userId: string) {
 
 export async function signUp(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const i = read(form, { name: f.text("your name", 80), email: f.email(), password: password() });
+    const i = read(form, { name: f.name("your name", 80), email: f.email(), password: password() });
     await limit(`signup:${await clientIp()}`, 200, 3600);
     try {
       const r = await auth().api.signUpEmail({ body: i, headers: await headers() });
@@ -45,7 +45,7 @@ export async function signUp(_: State, form: FormData): Promise<State> {
 
 export async function signIn(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
-    const i = read(form, { email: f.email(), password: z.preprocess((v) => v ?? "", z.string().min(1, "Enter your password.").max(128)) });
+    const i = read(form, { email: f.email(), password: f.secret() });
     const from = await clientIp();
     await limit(`signin:${from}`, 300, 900);
     // Few tries from one place. The limit for the account as a whole is far higher, or anybody could keep its owner out by getting the password wrong ten times.
@@ -127,7 +127,7 @@ export async function confirmEmail(_: State, form: FormData): Promise<State> {
 export async function changePassword(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { user } = await requireUser("/account/settings");
-    const i = read(form, { current: f.text("your current password", 128), password: password("a new password") });
+    const i = read(form, { current: f.secret("your current password"), password: password("a new password") });
     await limit(`password:${user.id}`, 6, 3600);
     try {
       await auth().api.changePassword({ body: { currentPassword: i.current, newPassword: i.password, revokeOtherSessions: true }, headers: await headers() });
@@ -154,7 +154,7 @@ async function mustKnowPassword(userId: string, current: string): Promise<void> 
 export async function changeEmail(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { user } = await requireUser("/account/settings");
-    const i = read(form, { email: f.email(), current: f.text("your password", 128) });
+    const i = read(form, { email: f.email(), current: f.secret() });
     await mustKnowPassword(user.id, i.current);
     await askToMove(user.id, i.email);
     return emailLive() ? `We sent a link to ${i.email}. Open it and press the button there, and you are done.` : "Written, but this test site does not send email. Someone with staff access can open it for you.";
@@ -175,7 +175,7 @@ export async function takeNewEmail(_: State, form: FormData): Promise<State> {
 export async function saveName(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { user } = await requireUser("/account/settings");
-    const { name } = read(form, { name: f.text("your name", 80) });
+    const { name } = read(form, { name: f.name("your name", 80) });
     await db.update(schema.users).set({ name }).where(eq(schema.users.id, user.id));
     refresh();
     return "Saved.";
@@ -186,7 +186,7 @@ export async function saveName(_: State, form: FormData): Promise<State> {
 export async function deleteAccount(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { user } = await requireUser("/account/settings");
-    const i = read(form, { current: f.text("your password", 128) });
+    const i = read(form, { current: f.secret() });
     await mustKnowPassword(user.id, i.current);
     const { stops } = await closeAccount(user.email, true, "owner");
     if (stops.length) throw new Refused(`Not yet. ${stops.join(" ")} You can delete your account once that is done.`, 409);

@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
-import { codeOf } from "../../lib/typed";
+import { codeOf, looksTheSame } from "../../lib/typed";
 import { db, schema } from "../db";
 import { HOLDS_A_KEY } from "../email/outbox";
 import { env } from "../env";
@@ -32,8 +32,17 @@ function changes(p: { nozzleHardened: boolean; hasEnclosure: boolean; hasFiltrat
   ].filter((x): x is string => !!x);
 }
 
+/** Who we suspended before under the same ABN, or under a name that looks the same. Closing an account and starting again does not hide that. */
+async function suspendedBefore() {
+  const out = <T extends typeof M | typeof De>(t: T) => eq(t.status, "suspended");
+  const [makers, designers] = await Promise.all([db.select({ name: M.displayName, abn: M.abn }).from(M).where(out(M)), db.select({ name: De.displayName }).from(De).where(out(De))]);
+  const all = [...makers, ...designers.map((d) => ({ ...d, abn: null }))];
+  return (name: string, abn: string | null = null) => [...new Set(all.filter((x) => (abn && x.abn === abn) || looksTheSame(x.name, name)).map((x) => x.name))];
+}
+
 export async function providersToCheck() {
-  const [makers, lone, designers, models] = await Promise.all([
+  const [before, makers, lone, designers, models] = await Promise.all([
+    suspendedBefore(),
     db.select({ m: M, person: U.name, email: U.email, confirmed: U.emailVerified, payouts: sql<boolean>`exists (select 1 from payout_accounts a where a.user_id = ${U.id} and a.transfers_active)` }).from(M).innerJoin(U, eq(U.id, M.userId)).where(eq(M.status, "pending_review")).orderBy(asc(M.updatedAt)).limit(PAGE),
     db.selectDistinct({ id: M.id, name: M.displayName, suburb: M.suburb, state: M.state, isDemo: M.isDemo }).from(M).innerJoin(schema.printers, eq(schema.printers.makerId, M.id)).where(and(eq(M.status, "active"), eq(schema.printers.verification, "pending"), ne(schema.printers.status, "retired"))).limit(PAGE),
     db.select({ d: De, person: U.name, email: U.email, confirmed: U.emailVerified, payouts: sql<boolean>`exists (select 1 from payout_accounts a where a.user_id = ${U.id} and a.transfers_active)` }).from(De).innerJoin(U, eq(U.id, De.userId)).where(eq(De.status, "pending_review")).orderBy(asc(De.updatedAt)).limit(PAGE),
@@ -42,9 +51,9 @@ export async function providersToCheck() {
   const printers = (await printersOf([...makers.map((x) => x.m.id), ...lone.map((x) => x.id)], false)).map((p) => ({ ...p, changes: changes(p, p.model), unusual: p.materials.filter((x) => !models.find((m) => m.id === p.modelId)?.materials.some((y) => y.id === x.materialId)).map((x) => x.name) }));
   const [rates, { specs, services, portfolio }] = await Promise.all([ratesFor(makers.map((x) => x.m.id)), detailsOf(designers.map((x) => x.d.id))]);
   return {
-    makers: makers.map((x) => ({ ...x, rates: (rates.get(x.m.id) ?? []).filter((r) => r.active).sort((a, b) => a.priceCents - b.priceCents), printers: printers.filter((p) => p.makerId === x.m.id) })),
+    makers: makers.map((x) => ({ ...x, before: before(x.m.displayName, x.m.abn), rates: (rates.get(x.m.id) ?? []).filter((r) => r.active).sort((a, b) => a.priceCents - b.priceCents), printers: printers.filter((p) => p.makerId === x.m.id) })),
     printers: lone.map((m) => ({ ...m, printers: printers.filter((p) => p.makerId === m.id && p.verification === "pending") })),
-    designers: designers.map((x) => ({ ...x, specs: specs.filter((s) => s.designerId === x.d.id).map((s) => s.name), services: services.filter((s) => s.designerId === x.d.id), work: portfolio.filter((w) => w.designerId === x.d.id) })),
+    designers: designers.map((x) => ({ ...x, before: before(x.d.displayName), specs: specs.filter((s) => s.designerId === x.d.id).map((s) => s.name), services: services.filter((s) => s.designerId === x.d.id), work: portfolio.filter((w) => w.designerId === x.d.id) })),
   };
 }
 export type PrinterToCheck = Awaited<ReturnType<typeof providersToCheck>>["printers"][number]["printers"][number];

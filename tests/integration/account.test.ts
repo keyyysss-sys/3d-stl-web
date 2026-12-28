@@ -123,7 +123,7 @@ describe("listing a design", () => {
     const id = await send(ana);
     await drain();
     expect((await listingsBy(ana.id))[0]).toMatchObject({ id, status: "pending_review", reading: "ready", printed: 0, note: null });
-    await expect(send(other)).rejects.toThrow(/already listed/);
+    await expect(send(other)).rejects.toThrow(/already sent us this exact file/);
 
     await expect(withdrawDesign(other.id, id)).rejects.toThrow(/not listed/);
     await withdrawDesign(ana.id, id);

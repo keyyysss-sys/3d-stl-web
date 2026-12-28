@@ -7,7 +7,7 @@ import { count, date, money, size } from "@/lib/format";
 import { providersToCheck, type PrinterToCheck } from "@/server/admin/desk";
 import { requireStaff } from "@/server/auth/viewer";
 import { studentOf } from "@/server/people/students";
-import { DemoTag, Prose, Specs, Status } from "@/ui/bits";
+import { DemoTag, Notice, Prose, Specs, Status } from "@/ui/bits";
 import { AVAILABLE, plain, WEEK } from "@/ui/words";
 import { Act } from "../act";
 import { Actions, None, Title } from "../parts";
@@ -19,6 +19,11 @@ export default function Page() {
 
 const BACK = { kind: "note", name: "note", label: "What needs to change?", hint: "They see these words, so say what to fix and how." } as const;
 
+/** Somebody we suspended may be trying again under a new account. */
+const Before = ({ names, what }: { names: string[]; what: "workshop" | "page" }) => names.length > 0 && (
+  <Notice className="mt-4" title="We suspended somebody like this before">{names.join(", ")} had the same {what === "workshop" ? "ABN or " : ""}name. <Link href={`/admin/people?q=${encodeURIComponent(names[0])}`} className="link">Read why</Link> before you approve this {what}.</Notice>
+);
+
 async function Checks() {
   await requireStaff();
   const { makers, printers, designers } = await providersToCheck();
@@ -29,11 +34,12 @@ async function Checks() {
         <h2 id="h-makers" className="mb-3 text-xl">Makers</h2>
         {!makers.length && <None>No new makers are waiting.</None>}
         <ul className={cx(makers.length > 0 && "border-t-2 border-ink")}>
-          {makers.map(({ m, person, email, confirmed, payouts, rates, printers: owned }, i) => (
+          {makers.map(({ m, person, email, confirmed, payouts, before, rates, printers: owned }, i) => (
             <li key={m.id} className="grid gap-x-12 gap-y-6 border-b-2 border-ink py-7 lg:grid-cols-[1fr_22rem]">
               <div>
                 <h3 className="flex flex-wrap items-center gap-x-3 text-lg">{m.displayName}{m.isDemo && <DemoTag />}</h3>
                 <p className="text-sm text-ash"><Link href={`/admin/people/${m.userId}`} className="link">{person}</Link>, {email}{!confirmed && ", not confirmed"}</p>
+                <Before names={before} what="workshop" />
                 <Prose text={m.bio || "Nothing written about themselves."} className="mt-3 max-w-2xl" />
                 <h4 className="mt-6 text-base">{count(owned.length, "printer")}</h4>
                 <ul className="mt-2 border-t border-line">{owned.map((p) => <Printer key={p.id} p={p} />)}</ul>
@@ -73,11 +79,12 @@ async function Checks() {
         <h2 id="h-designers" className="mb-3 text-xl">Designers</h2>
         {!designers.length && <None>No new designers are waiting.</None>}
         <ul className={cx(designers.length > 0 && "border-t-2 border-ink")}>
-          {designers.map(({ d, person, email, confirmed, payouts, specs, services, work }, i) => (
+          {designers.map(({ d, person, email, confirmed, payouts, before, specs, services, work }, i) => (
             <li key={d.id} className="grid gap-x-12 gap-y-6 border-b-2 border-ink py-7 lg:grid-cols-[1fr_22rem]">
               <div>
                 <h3 className="flex flex-wrap items-center gap-x-3 text-lg">{d.displayName}{d.isDemo && <DemoTag />}</h3>
                 <p className="text-sm text-ash"><Link href={`/admin/people/${d.userId}`} className="link">{person}</Link>, {email}{!confirmed && ", not confirmed"}</p>
+                <Before names={before} what="page" />
                 <p className="mt-3 font-bold">{d.headline}</p>
                 <Prose text={d.bio || "Nothing written about themselves."} className="mt-2 max-w-2xl" />
                 <h4 className="mt-6 text-base">Work they have shown</h4>

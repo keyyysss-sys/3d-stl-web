@@ -13,7 +13,7 @@ export async function sendBrief(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const v = await getViewer();
     const { again, ...i } = read(form, {
-      again: f.tick(), kind: f.pick(["design", "modify", "repair", "reverse_engineer"]), specialisationId: f.choice("the kind of work"), title: f.text("a short title", 90, 4), description: f.text("a description", 6000, 20), name: f.text("your first name", 80),
+      again: f.tick(), kind: f.pick(["design", "modify", "repair", "reverse_engineer"]), specialisationId: f.choice("the kind of work"), title: f.text("a short title", 90, 4), description: f.text("a description", 6000, 20), name: f.name("your first name", 80),
       whatBroke: f.maybe(2000), productModel: f.maybe(160), measurements: f.maybe(1000), budgetCents: f.maybeDollars("a budget", 100_000), urgency: f.pick(["flexible", "month", "week", "urgent"], "Choose when you need it."), fileIds: f.ids(), designerIds: f.ids(),
     });
     await limit(`brief:${v.visitorId ?? v.userId}`, 12, 86_400);

@@ -7,7 +7,7 @@ import { Refused } from "@/server/errors";
 import { limit, spend } from "@/server/limits";
 import { track } from "@/server/track";
 
-const Body = z.object({ filename: z.string().min(1).max(255), bytes: z.number().int().positive(), purpose: z.enum(["model", "photo", "attachment", "portfolio", "delivery"]) });
+const Body = z.object({ filename: z.string().min(1).max(255), bytes: z.number().int().positive().max(1024 ** 3), purpose: z.enum(["model", "photo", "attachment", "portfolio", "delivery"]) });
 
 export const POST = (req: Request) => endpoint(req, async () => {
   const body = Body.parse(await jsonOf(req));

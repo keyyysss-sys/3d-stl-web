@@ -175,6 +175,9 @@ describe("design library", () => {
     await expect(submitDesign(u, v, submission({ ...base, confirmsRights: false }))).rejects.toThrow(/confirm/);
     await submitDesign(u, v, submission(base));
     expect((await listDesigns({})).total).toBe(0);
+    // Until it is public, its name is not given away to somebody else who has the file.
+    const other = await user("Ben"), o = { userId: other.id, visitorId: null }, [copy, picture] = [await upload(o, binaryStl(boxTris(20, 10, 5)), "x.stl"), await upload(o, PNG, "x.png", "photo")];
+    await expect(submitDesign(other, o, submission({ ...base, title: "Mine", modelFileId: copy.id, imageFileId: picture.id }))).rejects.toThrow(/^Somebody has already sent us this exact file/);
     await db.update(schema.designs).set({ status: "published", publishedAt: new Date() });
     expect((await listDesigns({ q: "cable" })).items.map((d) => d.title)).toEqual(["Cable clip"]);
     expect((await listDesigns({ q: "teapot" })).total).toBe(0);
