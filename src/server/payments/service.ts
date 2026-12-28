@@ -4,6 +4,7 @@ import { POLICY } from "../../config";
 import { db, schema, type Conn } from "../db";
 import { notify, sendEmail, tellStaff } from "../email/outbox";
 import { describeError } from "../../lib/describe-error";
+import { addDays, localClock } from "../delivery/calendar";
 import { env } from "../env";
 import { Refused } from "../errors";
 import { formatFromName } from "../mesh/types";
@@ -94,9 +95,11 @@ export async function askIfPaid(checkoutId: string): Promise<"paid" | "open"> {
 
 /** Closes the brief to everyone who was not hired, and starts the clock on delivery. */
 async function openProject(tx: Conn, projectId: string): Promise<void> {
-  const { projects: Proj, proposals: Prop, designRequests: Req } = schema;
-  const [row] = await tx.select({ proj: Proj, prop: Prop }).from(Proj).innerJoin(Prop, eq(Prop.id, Proj.proposalId)).where(eq(Proj.id, projectId));
-  await tx.update(Proj).set({ stage: "in_progress", dueOn: new Date(Date.now() + row.prop.deliveryDays * 86_400_000).toISOString().slice(0, 10) }).where(eq(Proj.id, projectId));
+  const { projects: Proj, proposals: Prop, designRequests: Req, designers: De } = schema;
+  const [row] = await tx.select({ proj: Proj, prop: Prop, state: De.state }).from(Proj).innerJoin(Prop, eq(Prop.id, Proj.proposalId)).innerJoin(De, eq(De.id, Proj.designerId)).where(eq(Proj.id, projectId));
+  // Counted from the day it is where they work. Until ten in the morning in Sydney it is still yesterday in UTC.
+  const dueOn = addDays(localClock(new Date(), row.state).day, row.prop.deliveryDays);
+  await tx.update(Proj).set({ stage: "in_progress", dueOn }).where(eq(Proj.id, projectId));
   await tx.update(Req).set({ status: "hired" }).where(eq(Req.id, row.proj.requestId));
   await tx.update(Prop).set({ status: "declined" }).where(and(eq(Prop.requestId, row.proj.requestId), eq(Prop.status, "submitted")));
 }
