@@ -86,7 +86,7 @@ export async function quoteView(viewer: Viewer, id: string, others = 5): Promise
     ]);
     stock = made;
     const list = [...same, ...near.filter((c) => c.printerId !== q.printerId)].slice(0, others + 1);
-    const [rates, slices] = await Promise.all([ratesFor(list.map((c) => c.makerId)), manual ? [] : slicesFor(list.map((c) => ({ q, a, c, compare: c.printerId !== q.printerId })))]);
+    const [rates, slices] = await Promise.all([ratesFor(list.map((c) => c.makerId)), manual ? [] : slicesFor(list.map((c) => ({ q, a, c, compare: c.printerId !== q.printerId })), viewer.from)]);
     const priced = await Promise.all(list.map(async (c, n) => {
       const slice = slices[n];
       if (slice?.status === "failed") return null;

@@ -52,7 +52,7 @@ export async function bagView(v: Viewer): Promise<{ parcels: BagParcel[]; stuck:
   // Where the maker is out, the slicer starts on the next nearest one's printer now, so that paying does not have to wait for it.
   const without = sliced.filter((r) => !makers.has(r.q.id)), next = await findPrintersEach(without.map((r) => ({ need: need(r), from: destOf(r.q), excludeUserId: r.q.userId, quoteIds: rows.map((x) => x.q.id), method: r.q.delivery, limit: 1 })));
   const parts = sliced.flatMap((r) => { const c = makers.get(r.q.id) ?? next[without.indexOf(r)]?.[0]; return c ? [{ ...r, c }] : []; });
-  const [slices, rates] = await Promise.all([slicesFor(parts), ratesFor([...makers.values()].map((c) => c.makerId))]);
+  const [slices, rates] = await Promise.all([slicesFor(parts, v.from), ratesFor([...makers.values()].map((c) => c.makerId))]);
   await Promise.all(parts.map(async ({ q, size, c }, n) => {
     const slice = slices[n];
     if (slice?.status === "failed" || (slice?.status === "done" && makers.has(q.id) && !(await offerFrom({ candidate: c, slice, size, quantity: q.quantity, method: q.delivery, shippingId: q.shippingRateId, dest: destOf(q), rates: rates.get(c.makerId) ?? [] })))) makers.delete(q.id);

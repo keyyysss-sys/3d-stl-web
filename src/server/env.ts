@@ -47,6 +47,8 @@ const schema = z.object({
   ORCA_LIB_DIR: z.string().default("/opt/orcaslicer/lib/orca-runtime:/opt/orcaslicer/bin"),
   /** A job that has been running for 15 minutes counts as lost and starts again, so this stays well below that. */
   SLICE_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(600).default(180),
+  /** The most memory that reading or slicing one file may take. Times WORKER_CONCURRENCY, it has to fit in the machine. */
+  FILE_MEMORY_MB: z.coerce.number().int().min(1000).default(2500),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(2),
 
   /** How long a maker has to answer an order before it moves on. */

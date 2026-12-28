@@ -26,7 +26,9 @@ import { confirmReceived } from "@/server/orders/customer";
 import { acceptOrder, markPosted, startPrinting } from "@/server/orders/maker";
 import { saveDesignerProfile } from "@/server/people/designers";
 import { saveMakerProfile } from "@/server/people/makers";
-import { designer, drain, maker, profileOf, visitor } from "./world";
+import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
+import { binaryStl, boxTris } from "../shapes";
+import { designer, drain, maker, place, profileOf, upload, visitor } from "./world";
 
 /** Where a visitor is, and the number in their cookie. A program can send another number with every request. */
 const browser = vi.hoisted(() => ({ id: undefined as string | undefined, address: "203.0.113.5" }));
@@ -107,13 +109,34 @@ describe("files made to hurt", () => {
     await startUpload(visitor(), { filename: "clip.stl", bytes: 10, purpose: "model" });
   });
 
+  it("one part asked for in every way there is lets everybody else go first", async () => {
+    await maker("Coburg Prints", "coburg vic");
+    const ask = async (from: string, size: number) => {
+      const v = { ...visitor(), from }, f = await upload(v, binaryStl(boxTris(size, 20, 10)), `${from}.stl`);
+      const id = await createQuote(v, { fileId: f.id }, await place("brunswick vic"));
+      return { v, id, state: async () => (await getQuote(v, id)).status };
+    };
+    const slow = await ask("bad", 30);
+    await drain();
+    expect(await slow.state()).toBe("priced");
+    await spend("worker:bad", POLICY.workerSecondsAnHour + 1, 3600);
+    await updateQuote(slow.v, slow.id, { quality: "fine" });
+    const other = await ask("good", 31);
+    await drain({ expectFailures: true });
+    expect([await slow.state(), await other.state()]).toEqual(["slicing", "priced"]);
+    expect((await db.select().from(schema.jobs).where(sql`kind = 'slice.run' and status = 'queued'`))[0].attempts).toBe(0);
+    // Nobody else is waiting now, so there is no reason to let the machine stand still.
+    await drain({ hurry: ["slice.run"] });
+    expect(await slow.state()).toBe("priced");
+  });
+
   it("models that take as long as they can only hold up whoever sent them", async () => {
     const send = async (from: string) => {
-      const v = visitor(), { id } = await startUpload(v, { filename: `${from}.stl`, bytes: part.length, purpose: "model" }), [row] = await db.select().from(schema.files).where(eq(schema.files.id, id));
+      const v = { ...visitor(), from }, { id } = await startUpload(v, { filename: `${from}.stl`, bytes: part.length, purpose: "model" }), [row] = await db.select().from(schema.files).where(eq(schema.files.id, id));
       await storage().put(row.storageKey, part, row.contentType);
-      return (await completeUpload(v, id, from)).id;
+      return (await completeUpload(v, id)).id;
     };
-    await spend("analyse:bad", POLICY.readingSecondsAnHour + 1, 3600);
+    await spend("worker:bad", POLICY.workerSecondsAnHour + 1, 3600);
     const slow = await send("bad"), other = await send("good");
     await drain({ expectFailures: true });
     const state = async (id: string) => (await db.select().from(schema.modelAnalyses).where(eq(schema.modelAnalyses.fileId, id)))[0].status;

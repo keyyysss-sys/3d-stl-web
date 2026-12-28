@@ -2,7 +2,8 @@ import { strFromU8, unzipSync } from "fflate";
 import { MeshError, type Mesh, type ModelFormat } from "./types";
 
 export const MAX_TRIANGLES = 3_000_000;
-const MAX_UNZIPPED = 600 * 1024 * 1024;
+/** Below the longest text that Node can hold, which is 512 MB. */
+const MAX_UNZIPPED = 500 * 1024 * 1024;
 
 export async function readMesh(data: Uint8Array, format: ModelFormat): Promise<Mesh> {
   const mesh =

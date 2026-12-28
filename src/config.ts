@@ -30,8 +30,8 @@ export const POLICY = {
   placesAtOnce: 60,
   /** Basket payments left open this long are closed. */
   checkoutMinutes: 60,
-  /** How long the worker spends reading 3D files from one internet address in an hour before the rest of them wait. An ordinary file takes a second or two. */
-  readingSecondsAnHour: 1200,
+  /** How long the worker reads and slices files for one internet address in an hour before everybody else's go first. An ordinary part takes a few seconds. */
+  workerSecondsAnHour: 900,
   /** How many emails a day go to one address that somebody typed and nobody has shown to be theirs. */
   mailsToTyped: 40,
   /** Uploads, prices and unfinished payments nobody came back to are deleted after this. */

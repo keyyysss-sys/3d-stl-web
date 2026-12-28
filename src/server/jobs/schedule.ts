@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNotNull, lt } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, lt, sql } from "drizzle-orm";
 import { describeError } from "../../lib/describe-error";
 import { db, schema } from "../db";
 import { tellStaff } from "../email/outbox";
@@ -72,6 +72,10 @@ export async function tick(now = new Date()): Promise<void> {
     if (!today) await enqueue(db, kind, {}, { dedupeKey: `daily:${kind}`, maxAttempts: 3, background: true });
   }
 
-  // Finished jobs are only useful for a while.
-  if (now.getMinutes() === 7) await db.delete(schema.jobs).where(and(inArray(schema.jobs.status, ["done"]), lt(schema.jobs.finishedAt, new Date(now.getTime() - 14 * day))));
+  if (now.getMinutes() === 7) {
+    const old = new Date(now.getTime() - 14 * day), J = schema.jobs;
+    // Finished jobs are only useful for a while. One that failed for good stays for staff to look at, but not whose address it was for.
+    await db.delete(J).where(and(eq(J.status, "done"), lt(J.finishedAt, old)));
+    await db.update(J).set({ payload: sql`${J.payload} - 'from'` }).where(and(eq(J.status, "dead"), sql`${J.payload} ? 'from'`, lt(J.finishedAt, old)));
+  }
 }

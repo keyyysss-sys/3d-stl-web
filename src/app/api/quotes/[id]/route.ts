@@ -11,7 +11,7 @@ export const GET = (req: Request, { params }: RouteContext<"/api/quotes/[id]">) 
   const view = await quoteView(v, id);
   // A quote that is waiting may be ready to move on even if the worker's nudge was missed.
   if (["analysing", "slicing"].includes(view.status)) {
-    await refreshQuote(id);
+    await refreshQuote(id, v.from);
     return quoteView(v, id);
   }
   return view;

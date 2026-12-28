@@ -1,5 +1,5 @@
 import { describeError } from "../../lib/describe-error";
-import { and, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 
 /** Somebody we asked says that we ask too often. That is no fault of the job, so it does not count as a try. */
@@ -15,8 +15,8 @@ const resting = new Map<JobKind, number>();
 
 /** Every background job and what it needs. */
 export type JobPayloads = {
-  "model.analyse": { fileId: string; /** Stands for the address it was sent from. */ from?: string };
-  "slice.run": { sliceId: string };
+  "model.analyse": { fileId: string; /** Stands for the address of whoever waits for it. */ from?: string };
+  "slice.run": { sliceId: string; from?: string };
   "order.offer": { orderId: string };
   "order.offer-expired": { assignmentId: string };
   "order.auto-complete": { orderId: string };
@@ -46,10 +46,20 @@ export async function enqueue<K extends JobKind>(conn: Conn, kind: K, payload: J
   await conn.insert(schema.jobs).values({ kind, payload, runAt: o.soon ? new Date(Date.now() - AHEAD) : o.runAt, dedupeKey: o.dedupeKey, maxAttempts: o.maxAttempts, background: o.background || o.soon }).onConflictDoNothing();
 }
 
-/** Somebody is waiting for this after all. */
-export async function hurry(conn: Conn, dedupeKey: string | string[]): Promise<void> {
-  const J = schema.jobs;
-  await conn.update(J).set({ background: false }).where(and(inArray(J.dedupeKey, [dedupeKey].flat()), eq(J.status, "queued"), eq(J.background, true)));
+/** Somebody is waiting for this after all. From now on it is their share of the worker that it comes out of. */
+export async function hurry(conn: Conn, dedupeKey: string | string[], from?: string): Promise<void> {
+  const J = schema.jobs, theirs = sql`${J.payload} ->> 'from'`;
+  await conn.update(J).set({ background: false, ...(from && { payload: sql`${J.payload} || jsonb_build_object('from', ${from}::text)` }) })
+    .where(and(inArray(J.dedupeKey, [dedupeKey].flat()), eq(J.status, "queued"), or(eq(J.background, true), from ? sql`${theirs} is distinct from ${from}` : undefined)));
+}
+
+/** The two kinds that keep a processor busy. */
+export const SLOW: JobKind[] = ["model.analyse", "slice.run"];
+
+/** Whether anybody else is waiting for a file to be read or sliced right now. */
+export async function othersWait(from: string): Promise<boolean> {
+  const { rows } = await db.execute(sql`select 1 from jobs where status = 'queued' and not background and run_at <= now() and kind in (${list(SLOW)}) and payload ->> 'from' is distinct from ${from} limit 1`);
+  return rows.length > 0;
 }
 
 /** Nobody waits for this, but somebody would like to see it. */

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { capped } from "../capped";
 import { env } from "../env";
 import { summariseGcode, type GcodeSummary } from "./gcode";
 import { STRENGTH_SETTINGS } from "./manifest";
@@ -39,7 +40,7 @@ export function overridesFor(i: Pick<SliceInput, "strength" | "supports" | "over
 }
 
 /**
- * Runs OrcaSlicer headless in a private temp directory with a hard time limit.
+ * Runs OrcaSlicer headless in a private temp directory, with a hard limit on its time and its memory.
  * The process gets no secrets: its environment is built from scratch.
  */
 export async function runOrca(input: SliceInput): Promise<SliceOutput> {
@@ -95,7 +96,7 @@ function figures(gcode: string): GcodeSummary {
 
 function run(bin: string, args: string[], cwd: string, childEnv: Record<string, string>, timeoutMs: number) {
   return new Promise<{ code: number | null; signal: string | null; timedOut: boolean; log: string }>((resolve, reject) => {
-    const child = spawn(bin, args, { cwd, env: childEnv as NodeJS.ProcessEnv, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(...capped(bin, args), { cwd, env: childEnv as NodeJS.ProcessEnv, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     let timedOut = false;
     const keep = (b: Buffer) => { log = (log + b.toString("utf8")).slice(-4000); };

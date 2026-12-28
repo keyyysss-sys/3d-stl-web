@@ -14,7 +14,7 @@ import { cleanPhoto } from "./pictures";
 export type FileRow = typeof schema.files.$inferSelect;
 export type Purpose = FileRow["purpose"];
 /** Who is asking: a signed-in person, an anonymous browser, or both. */
-export type Viewer = { userId: string | null; visitorId: string | null; staff?: boolean; /** Keys from private links this browser has followed, by order or brief code, or by the id of a price. */ orderKeys?: Record<string, string> };
+export type Viewer = { userId: string | null; visitorId: string | null; staff?: boolean; /** Stands for the address they are at. */ from?: string; /** Keys from private links this browser has followed, by order or brief code, or by the id of a price. */ orderKeys?: Record<string, string> };
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"];
 const IMAGE_LIMIT_MB = 25;
@@ -67,7 +67,7 @@ export async function startUpload(viewer: Viewer, i: { filename: string; bytes: 
     // Cleared once the address has run out, whether they finished or walked away half way.
     await enqueue(tx, "storage.remove", { key: storageKey }, { runAt: new Date(Date.now() + (UPLOAD_MINUTES + 5) * 60_000), maxAttempts: 10, background: true });
   });
-  return { id, upload: await storage().uploadTarget(id, storageKey, contentType) };
+  return { id, upload: await storage().uploadTarget(id, storageKey, contentType, i.bytes) };
 }
 
 export async function getFile(id: string, conn: Conn = db): Promise<FileRow | undefined> {
@@ -95,8 +95,8 @@ function inTurn<T>(bytes: number, look: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-/** Step two: check what actually arrived, clean photos, and start analysing models. `from` stands for the address it was sent from. */
-export async function completeUpload(viewer: Viewer, id: string, from?: string): Promise<FileRow> {
+/** Step two: check what actually arrived, clean photos, and start analysing models. */
+export async function completeUpload(viewer: Viewer, id: string): Promise<FileRow> {
   const file = await getFile(id);
   if (!file || !ownsFile(file, viewer)) throw new Refused("We could not find that upload.", 404);
   if (file.status === "stored") return file;
@@ -131,13 +131,13 @@ export async function completeUpload(viewer: Viewer, id: string, from?: string):
   const stored = await db.transaction(async (tx) => {
     const [row] = await tx.update(schema.files).set({ status: "stored", storageKey, ...checked }).where(pending).returning();
     if (!row) return null;
-    if (formatFromName(row.filename)) await startAnalysis(tx, row, { from });
+    if (formatFromName(row.filename)) await startAnalysis(tx, row, { from: viewer.from });
     return row;
   });
   if (stored) return stored;
   // Two "finished" messages can arrive together. The first one decides, and the other leaves nothing behind.
   if ((await getFile(id))?.storageKey !== storageKey) await storage().remove(storageKey);
-  return completeUpload(viewer, id, from);
+  return completeUpload(viewer, id);
 }
 
 /** Queues geometry analysis once per file. */
