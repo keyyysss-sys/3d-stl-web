@@ -28,7 +28,8 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 548 tests pass, in about 40 seconds |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 556 tests pass, in about 40 seconds |
+| 125 rows that must never exist, such as a refund larger than the order, written straight into the database past the site | All 125 are refused. On the version before, a database from an earlier test run took 77 of them, refused 37, and had nothing to try the other 11 on. See [ARCHITECTURE](ARCHITECTURE.md#what-the-database-refuses) |
 | The journeys above and every page, in Chrome's engine | 52 walks pass. The phone walks what a small screen can break: 15 of the 52. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
 | How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |
@@ -107,7 +108,7 @@ Tried on 28 December on a copy of the shop on this machine. Each has a test.
 | The file store is broken, or its key is wrong | The customer heard that their upload did not finish, and nothing was in the log | They hear that it is our side, and the log says what the store answered |
 | The file store takes a request and never answers | The customer waited. We stopped watching after 40 seconds | They hear within 15 seconds |
 | More than 1,000 people in a day leave their payment page | Only 1,000 were forgotten each day. The rest of the names and addresses piled up, past the 60 days we promise | All of them go: 2,000 in 1.6 seconds |
-| 3,000 old prices in a shop with 100,000 orders | The daily deletion took too long, was cut off, and deleted nothing at all | All of them go, in 58 seconds |
+| 3,000 old prices in a shop with 100,000 orders | The daily deletion took too long, was cut off, and deleted nothing at all | All of them go, in 1.5 seconds |
 | Something breaks while somebody uses a form | "Something went wrong", and no way to find which line in the log was theirs | The message has a code, and the log has the same one |
 
 ## What was not checked

@@ -125,8 +125,8 @@ describe("staff on an order", () => {
     const { o } = await bought(stripe);
     // Six offers nobody answered, all more than a day ago.
     for (let i = 0; i < 6; i++) {
-      if (i) await db.insert(schema.assignments).values({ orderId: o.id, makerId: a.id, printerId: a.printerId, attempt: i + 1, earningsCents: 1, respondBy: new Date(), status: "expired" });
-      else await db.update(schema.assignments).set({ status: "expired" });
+      if (i) await db.insert(schema.assignments).values({ orderId: o.id, makerId: a.id, printerId: a.printerId, attempt: i + 1, earningsCents: 1, respondBy: new Date(), respondedAt: new Date(), status: "expired" });
+      else await db.update(schema.assignments).set({ status: "expired", respondedAt: new Date() });
     }
     await db.execute(sql`update assignments set created_at = created_at - interval '3 days'`);
     await db.update(schema.orders).set({ status: "waitlisted" });

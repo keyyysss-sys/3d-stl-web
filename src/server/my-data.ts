@@ -25,7 +25,6 @@ export async function everythingAbout(userId: string) {
 
   const customer = await Promise.all([
     db.select().from(schema.sessions).where(eq(schema.sessions.userId, userId)),
-    db.select().from(schema.addresses).where(eq(schema.addresses.userId, userId)),
     db.select({
       code: O.code, kind: O.kind, status: O.status, title: O.title, email: O.email, customerName: O.customerName, totalCents: O.totalCents, delivery: O.delivery, shipTo: O.shipTo, destLat: O.destLat, destLng: O.destLng,
       carrier: O.carrier, trackingNumber: O.trackingNumber, createdAt: O.createdAt, placedAt: O.placedAt, dispatchedAt: O.dispatchedAt, deliveredAt: O.deliveredAt, completedAt: O.completedAt,
@@ -47,7 +46,7 @@ export async function everythingAbout(userId: string) {
     db.select({ id: F.id, filename: F.filename, purpose: F.purpose, contentType: F.contentType, bytes: F.bytes, createdAt: F.createdAt }).from(F).where(and(eq(F.ownerId, userId), eq(F.status, "stored"))),
     db.select({ address: schema.auditLog.target, changedAt: schema.auditLog.createdAt }).from(schema.auditLog).where(and(eq(schema.auditLog.actorUserId, userId), eq(schema.auditLog.action, "user.email"))),
   ]);
-  const [sessions, addresses, bought, checkouts, refunds, requests, prices, messages, reviews, reports, saved, notices, emails, files, oldEmails] = customer;
+  const [sessions, bought, checkouts, refunds, requests, prices, messages, reviews, reports, saved, notices, emails, files, oldEmails] = customer;
 
   const [rates, machines, stock, jobs, services, skills, portfolio, proposals, projects, designs, reviewsOfThem, payouts, transfers] = await Promise.all([
     maker ? db.select().from(schema.makerShippingRates).where(eq(schema.makerShippingRates.makerId, maker.id)) : none,
@@ -75,7 +74,7 @@ export async function everythingAbout(userId: string) {
         "Notes our staff wrote while they looked into a problem are not in here. Write to us if you want to know about those.",
       ],
     },
-    account: plain([me])[0], signedInOn: plain(sessions), earlierEmails: oldEmails, addresses: plain(addresses),
+    account: plain([me])[0], signedInOn: plain(sessions), earlierEmails: oldEmails,
     orders: plain(bought), paymentPages: plain(checkouts), refunds: plain(refunds), briefs: plain(requests), prices: plain(prices), messages: plain(messages),
     reviewsYouWrote: plain(reviews), reportsYouSent: plain(reports), saved: plain(saved), notices: plain(notices),
     emails: plain(emails.map((e) => (HOLDS_A_KEY.has(e.kind) ? { ...e, text: "Left out because it held a private link." } : e))),

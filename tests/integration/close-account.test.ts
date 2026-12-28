@@ -105,7 +105,7 @@ describe("closing an account", () => {
     await finished({ ...visitor(), userId: null }, m);
     expect((await closeAccount(m.user.email, true)).stops).toEqual(["We still owe them for 1 job."]);
     await startPayoutSetup(m.user, "/maker/payouts");
-    await db.update(schema.transfers).set({ status: "paid" });
+    await db.update(schema.transfers).set({ status: "paid", providerTransferId: "tr_1", paidAt: new Date() });
 
     expect((await closeAccount(m.user.email, true)).stops).toEqual([]);
     expect(holding(await everything(), "Private Street", "in the shed", m.user.email)).toEqual([]);

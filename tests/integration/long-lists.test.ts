@@ -17,7 +17,7 @@ import { designer as designerPage, hobbies, listedPages, maker as makerPage } fr
 import { designerBrief, designerProject, designerWork } from "@/server/requests/designer-view";
 import { createRequest, designerForUser, getRequestFor } from "@/server/requests/service";
 import { requestView } from "@/server/requests/view";
-import { bought, openShop } from "./shop";
+import { bought, openShop, ordersLike } from "./shop";
 import { designer, maker, profileOf, user, visitor } from "./world";
 
 // Outside Next there is nothing to keep an answer in.
@@ -120,7 +120,7 @@ describe("a site with many people on it", () => {
     await acceptOrder(m.user.id, o.id);
     const [row] = await db.select().from(O).where(eq(O.id, o.id)), [a] = await db.select().from(schema.assignments).where(eq(schema.assignments.orderId, o.id)), later = new Date(Date.now() + 60_000);
     const quotes = await db.insert(schema.quotes).values(Array.from({ length: 305 }, () => ({ ...q, id: randomUUID() }))).returning({ id: schema.quotes.id });
-    const done = await db.insert(O).values(quotes.map((x, i) => ({ ...row, id: randomUUID(), code: `P-${1000 + i}`, quoteId: x.id, status: "completed" as const, updatedAt: later }))).returning({ id: O.id });
+    const done = await ordersLike(row, quotes.map((x) => ({ quoteId: x.id, status: "completed", updatedAt: later })));
     await db.insert(schema.assignments).values(done.map((x) => ({ ...a, id: randomUUID(), orderId: x.id, status: "fulfilled" as const })));
     const jobs = await makerJobs((await db.select().from(schema.makers).where(eq(schema.makers.id, m.id)))[0]);
     expect([jobs.toMake.map((j) => j.code), jobs.done.length]).toEqual([[o.code], 25]);
@@ -131,7 +131,7 @@ describe("a site with many people on it", () => {
     const { v, o, q } = await bought(stripe);
     await db.update(schema.orders).set({ status: "needs_customer", arriveFrom: null, arriveTo: null }).where(eq(schema.orders.id, o.id));
     const quotes = await db.insert(schema.quotes).values(Array.from({ length: 65 }, () => ({ ...q, id: randomUUID() }))).returning({ id: schema.quotes.id });
-    await db.insert(schema.orders).values(quotes.map((x, i) => ({ ...o, id: randomUUID(), code: `P-${1000 + i}`, quoteId: x.id, status: "waitlisted" as const, arriveTo: "2030-01-01" })));
+    await ordersLike(o, quotes.map((x) => ({ quoteId: x.id, status: "waitlisted", arriveTo: "2030-01-01" })));
     const coming = await printsUnderWay(v);
     expect([coming.length, coming[0].code]).toEqual([60, o.code]);
     expect(await printsUnderWay(v, 500)).toHaveLength(66);
@@ -161,7 +161,7 @@ describe("a site with many people on it", () => {
     const offers = await db.insert(schema.proposals).values(requests.map((r) => ({ requestId: r.id, designerId: d.id, priceCents: 9000, deliveryDays: 4, scope: "Model the gear.", revisions: 1, status: "accepted" as const }))).returning({ id: schema.proposals.id });
     // The one still being drawn is due last.
     const projects = await db.insert(schema.projects).values(requests.map((r, i) => ({ requestId: r.id, designerId: d.id, proposalId: offers[i].id, approvedAt: new Date(), stage: i === open ? "in_progress" as const : "settled" as const, dueOn: i === open ? "2031-01-01" : "2026-01-01" }))).returning({ id: schema.projects.id });
-    await db.insert(schema.orders).values(projects.map((p, i) => ({ ...o, id: randomUUID(), code: `D-${1000 + i}`, kind: "design" as const, delivery: null, shipTo: null, makerId: null, printerId: null, quoteId: null, designerId: d.id, projectId: p.id, status: i === open ? "in_progress" as const : "completed" as const, updatedAt: new Date(Date.now() + i * 1000) })));
+    await ordersLike(o, projects.map((p, i) => ({ code: `D-${1000 + i}`, kind: "design", delivery: null, shipTo: null, makerId: null, printerId: null, quoteId: null, designerId: d.id, projectId: p.id, status: i === open ? "in_progress" : "completed", updatedAt: new Date(Date.now() + i * 1000) })));
     const work = await designerWork((await designerForUser(d.user.id))!);
     expect([work.active.map((p) => p.code), work.done.length, work.done[0].code]).toEqual([["D-1205"], 199, "D-1204"]);
   });

@@ -143,7 +143,7 @@ describe("the order work is done in", () => {
     await drain();
     // Three listings of different sizes, so that each needs a run of its own.
     const strengths = ["display", "strong", "everyday"] as const, rank = [null, 2, 1];
-    await db.insert(schema.designs).values(files.map((f, i) => ({ slug: `part-${i}`, title: `Part ${i}`, summary: "A part.", categoryId: "workshop", licenceId: "original", sourceId: "originals", sourceRef: `part-${i}`, creatorName: "Us", modelFileId: f.id, status: "published" as const, defaultStrength: strengths[i], featuredRank: rank[i] })));
+    await db.insert(schema.designs).values(files.map((f, i) => ({ slug: `part-${i}`, title: `Part ${i}`, summary: "A part.", categoryId: "workshop", licenceId: "original", sourceId: "originals", sourceRef: `part-${i}`, creatorName: "Us", modelFileId: f.id, status: "published" as const, publishedAt: new Date(), defaultStrength: strengths[i], featuredRank: rank[i] })));
     expect(await sliceAhead()).toBe(3);
     const { rows } = await db.execute<{ strength: string; background: boolean }>(sql`select s.strength, j.background from jobs j join slices s on j.dedupe_key = 'slice:' || s.id where j.status = 'queued' order by j.run_at`);
     expect(rows).toEqual(["everyday", "strong", "display"].map((strength) => ({ strength, background: true })));

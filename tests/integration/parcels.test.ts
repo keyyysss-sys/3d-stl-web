@@ -15,7 +15,8 @@ import { startPayoutSetup } from "@/server/payments/service";
 import { acceptStripeEvent } from "@/server/payments/webhooks";
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
 import { intoParcels } from "@/server/quotes/parcels";
-import { createQuote, getQuote, updateQuote, type QuotePatch } from "@/server/quotes/service";
+import { saveShippingRates } from "@/server/people/makers";
+import { createQuote, evaluate, getQuote, updateQuote, type QuotePatch } from "@/server/quotes/service";
 import { binaryStl, boxTris } from "../shapes";
 import { refundEvent } from "./fake-stripe";
 import { contact, emails, history, home, monthLater, openShop, part } from "./shop";
@@ -284,6 +285,20 @@ describe("prints that do not share a parcel", () => {
     const [express] = await db.insert(schema.makerShippingRates).values({ ...POST, makerId: a.id, label: "Express", priceCents: 1500, transitDaysMin: 1, transitDaysMax: 2 }).returning();
     const [parcel] = await intoParcels(await bag(visitor(), [{}, { shippingRateId: `maker:${express.id}` }]));
     expect(parcel.prints.map((x) => [x.price.shippingCents, x.price.shippingLabel])).toEqual([[1500, "Express"], [0, "Same parcel as bracket"]]);
+  });
+
+  it("keeps the service somebody chose when the maker saves their prices again", async () => {
+    const a = await maker("Coburg Prints", "coburg vic"), express = { ...POST, label: "Express", priceCents: 1500, transitDaysMin: 1, transitDaysMax: 2 }, letter = { ...POST, label: "Letter", priceCents: 300, maxGrams: 1 };
+    await saveShippingRates(a.user.id, [POST, express, letter]);
+    const rates = async () => (await db.select().from(schema.makerShippingRates).orderBy(schema.makerShippingRates.priceCents)).map((r) => [r.label, r.priceCents]);
+    const [chosen] = await db.select().from(schema.makerShippingRates).where(eq(schema.makerShippingRates.label, "Express"));
+    const quotes = await bag(visitor(), [{ shippingRateId: `maker:${chosen.id}` }]);
+    await saveShippingRates(a.user.id, [{ ...express, priceCents: 1700 }, POST]);
+    expect(await rates()).toEqual([["Tracked post", 990], ["Express", 1700]]);
+    expect((await evaluate(quotes[0])).price).toMatchObject({ shippingLabel: "Express", shippingCents: 1700 });
+    // Two of the same name are two prices, however often they are saved.
+    for (let i = 0; i < 2; i++) await saveShippingRates(a.user.id, [POST, POST]);
+    expect(await rates()).toEqual([["Tracked post", 990], ["Tracked post", 990]]);
   });
 
   it("leaves collections, different makers and different places alone", async () => {

@@ -26,7 +26,7 @@ import { requestView } from "@/server/requests/view";
 import { quoteView } from "@/server/quotes/view";
 import { forgetUnused } from "@/server/retention";
 import { binaryStl, boxTris } from "../shapes";
-import { bought, history, openShop, order } from "./shop";
+import { bought, history, openShop, order, ordersLike } from "./shop";
 import { designer, drain, maker, pay, place, upload, user, visitor } from "./world";
 
 const stripe = openShop();
@@ -76,7 +76,7 @@ describe("an order that is waiting for a maker", () => {
     await drain();
     // Has the printer and the plastic, and no postage price that reaches the customer.
     const b = await maker("Geelong Prints", "geelong vic");
-    await db.update(schema.makerShippingRates).set({ active: false }).where(eq(schema.makerShippingRates.makerId, b.id));
+    await db.delete(schema.makerShippingRates).where(eq(schema.makerShippingRates.makerId, b.id));
     await hourly(3);
     expect((await order()).status).toBe("waitlisted");
     expect(await told("order-waitlisted")).toHaveLength(1);
@@ -100,11 +100,9 @@ describe("an order that is waiting for a maker", () => {
     await declineOrder(a.user.id, o.id, "Too busy right now");
     await drain();
     // Thirty others in front that nobody can ever make.
-    const { id: _q, ...quote } = (await db.select().from(schema.quotes).where(eq(schema.quotes.id, o.quoteId!)))[0], { id: _o, ...copy } = await order();
-    for (let i = 0; i < 30; i++) {
-      const [q] = await db.insert(schema.quotes).values(quote).returning();
-      await db.insert(schema.orders).values({ ...copy, code: `P-OLD${i}`, quoteId: q.id, delivery: "collect", shipTo: null, placedAt: new Date(Date.now() - 3 * 86_400_000) });
-    }
+    const { id: _q, ...quote } = (await db.select().from(schema.quotes).where(eq(schema.quotes.id, o.quoteId!)))[0];
+    const quotes = await db.insert(schema.quotes).values(Array.from({ length: 30 }, () => quote)).returning({ id: schema.quotes.id });
+    await ordersLike(await order(), quotes.map((q) => ({ quoteId: q.id, delivery: "collect", shipTo: null, placedAt: new Date(Date.now() - 3 * 86_400_000) })));
     await maker("Geelong Prints", "geelong vic");
     await hourly();
     expect((await db.select({ status: schema.orders.status }).from(schema.orders).where(eq(schema.orders.id, o.id)))[0].status).toBe("finding_maker");

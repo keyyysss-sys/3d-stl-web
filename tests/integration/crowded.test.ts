@@ -24,7 +24,7 @@ import { env, resetEnvForTests } from "@/server/env";
 import { completeUpload, startUpload } from "@/server/files/service";
 import { POLICY } from "@/config";
 import { uuidv7 } from "@/lib/ids";
-import { bought, contact, home, openShop, priced } from "./shop";
+import { bought, contact, home, openShop, ordersLike, priced } from "./shop";
 import { designer, drain, maker, pay, place, profileOf, upload, user, visitor } from "./world";
 
 /** What goes wrong only when many people are here at once, or when somebody presses a button twice. */
@@ -44,7 +44,7 @@ async function alsoPaid({ o, q }: { o: typeof schema.orders.$inferSelect; q: typ
   const quotes = await db.insert(schema.quotes).values(Array.from({ length: n }, () => ({ ...q, id: uuidv7() }))).returning({ id: schema.quotes.id });
   // Whoever paid first is served first, and that goes by id.
   const ids = quotes.map(() => uuidv7()).sort();
-  return db.insert(schema.orders).values(quotes.map((x, i) => ({ ...o, id: ids[i], code: `P-${1000 + i}`, quoteId: x.id }))).returning();
+  return ordersLike(o, quotes.map((x, i) => ({ id: ids[i], quoteId: x.id })));
 }
 
 it("never offers a maker more jobs than they said they can have, however many are paid at the same moment", async () => {
@@ -73,17 +73,19 @@ it("takes no more payments for a maker than they have places, however many peopl
   const late = buyers.filter((_, i) => said[i].status === "rejected"), dearer = said.flatMap((x) => (x.status === "rejected" ? [x.reason] : []));
   expect(dearer.every((e) => e instanceof PriceChanged)).toBe(true);
   expect(dearer[0].message).toBe("Coburg Prints cannot take this any more. This is now the price from Geelong Prints in Geelong. Please check it and confirm again.");
+  // A page that was opened and left lets go of its place after a while.
+  const opened = (minutes: number) => db.update(O).set({ createdAt: new Date(Date.now() - minutes * 60_000) }).where(eq(O.status, "awaiting_payment"));
+  const nearest = async () => (await evaluate((await db.select().from(schema.quotes).where(eq(schema.quotes.id, late[1].q.id)))[0])).printerId;
+  expect(await nearest()).not.toBe(first.printerId);
+  await opened(POLICY.placeKeptMinutes + 1);
+  expect(await nearest()).toBe(first.printerId);
+  await opened(0);
   await press(late[0], (await getQuote(late[0].v, late[0].q.id)).price!.totalCents);
 
   for (const o of await db.select().from(O).where(eq(O.status, "awaiting_payment"))) await pay(stripe, o.checkoutId);
   await drain();
   expect(await db.$count(schema.assignments, eq(schema.assignments.status, "offered"))).toBe(3);
   expect(await db.$count(O, inArray(O.status, ["needs_customer", "waitlisted"]))).toBe(0);
-
-  // A page that was opened and left lets go of its place after a while.
-  await db.update(O).set({ status: "awaiting_payment", createdAt: new Date(Date.now() - (POLICY.placeKeptMinutes + 1) * 60_000) });
-  await db.update(schema.assignments).set({ status: "withdrawn" });
-  expect((await evaluate((await db.select().from(schema.quotes).where(eq(schema.quotes.id, late[1].q.id)))[0])).printerId).toBe(first.printerId);
 });
 
 it("asks again when the print moves to another maker, even for the same price, and says so when everybody is busy", async () => {
@@ -219,7 +221,7 @@ it("works out the price somebody waits for before the prices others compare it w
     return () => quoteView(v, id);
   };
   await enqueue(db, "slice.run", { sliceId: "00000000-0000-0000-0000-000000000000" }, { dedupeKey: "slice:catalogue", background: true });
-  await db.update(schema.jobs).set({ status: "done" }).where(ne(schema.jobs.dedupeKey, "slice:catalogue"));
+  await db.update(schema.jobs).set({ status: "done", finishedAt: new Date() }).where(ne(schema.jobs.dedupeKey, "slice:catalogue"));
   const looking = [await model(21), await model(22)];
   for (const look of looking) await look();
   const J = schema.jobs, waiting = await db.select({ key: J.dedupeKey, background: J.background }).from(J).where(and(eq(J.kind, "slice.run"), eq(J.status, "queued"))).orderBy(J.background, J.runAt);

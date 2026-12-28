@@ -90,7 +90,9 @@ docker compose build && docker compose up -d
 
 The release step runs first, and every part of it is safe to repeat. Orders being priced or emailed carry on, because work waits in the database.
 
-To go back, start the images from before. That works as long as the new version's migrations only added things. Keep to that: stop using a column in one release and drop it in a later one.
+To go back, start the images from before. That works as long as the new version's migrations only added things. Keep to that: stop using a column in one release and drop it in a later one. `0019_rules_the_database_keeps.sql` is the one exception: it drops a column and an empty table, because nobody was running the site yet. So a version from before it does not run on a database from after it.
+
+That migration also checks each row that is there by itself. If one breaks a rule, it stops with the name of the rule and changes nothing. The rules about several rows, such as a refund and its order, only look at what is written from then on.
 
 ## Growing
 

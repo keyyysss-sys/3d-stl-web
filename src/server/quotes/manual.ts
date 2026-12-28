@@ -171,7 +171,7 @@ export async function chooseManualQuote(viewer: Viewer, quoteId: string, manualI
   await mustBeAble(q, row.mq.printerId);
   const { mq, maker } = row;
   const plan = dispatchDay(new Date(), { state: maker.state, workdays: maker.workdays, cutoffHour: maker.cutoffHour, handlingDays: maker.handlingDays, dailyPrintHours: maker.dailyPrintHours }, { productionDays: mq.productionDays! });
-  const [rate] = await db.select().from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, maker.id), eq(schema.makerShippingRates.active, true))).orderBy(sql`${schema.makerShippingRates.transitDaysMax} desc`).limit(1);
+  const [rate] = await db.select().from(schema.makerShippingRates).where(eq(schema.makerShippingRates.makerId, maker.id)).orderBy(sql`${schema.makerShippingRates.transitDaysMax} desc`).limit(1);
   const arrive = q.delivery === "ship" && rate && q.destState ? arrivalWindow(plan.day, { min: rate.transitDaysMin, max: rate.transitDaysMax }, q.destState) : null;
   const [shelf] = await db.select({ colours: schema.printerMaterials.colours }).from(schema.printerMaterials).where(and(eq(schema.printerMaterials.printerId, mq.printerId), eq(schema.printerMaterials.materialId, q.materialId)));
   await change(q.id, {

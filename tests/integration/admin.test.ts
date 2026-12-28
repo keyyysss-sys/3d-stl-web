@@ -36,7 +36,7 @@ describe("staff permissions", () => {
   it("says first of all that the worker has stopped, because no email can", async () => {
     await maker("Coburg Prints", "coburg vic");
     await db.update(schema.makers).set({ status: "pending_review" });
-    await db.update(schema.jobs).set({ status: "done" });
+    await db.update(schema.jobs).set({ status: "done", finishedAt: new Date() });
     const waiting = async () => (await workload()).filter((w) => w.n).map((w) => [w.kind, w.n, w.hours]);
     expect(await waiting()).toEqual([["makers", 1, 0]]);
     await enqueue(db, "email.send", { emailId: "a" }, { runAt: new Date(Date.now() - 5 * 3_600_000) });

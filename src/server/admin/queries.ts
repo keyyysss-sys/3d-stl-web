@@ -18,7 +18,7 @@ export async function workload() {
     union all select 'disputes', count(*)::int, min(created_at) from disputes where status not in ${settled} and decision is null
     union all select 'refunds', count(*)::int, min(r.updated_at) from refunds r where ${refundNeedsUs("r")}
     union all select 'held', count(*)::int, min(r.created_at) from reports r where r.status = 'open' and r.order_id is not null
-    union all select 'late', count(*)::int, min(dispatch_by::timestamptz) from orders where status in ('accepted', 'printing') and dispatch_by < to_char(now() at time zone 'Australia/Sydney', 'YYYY-MM-DD')
+    union all select 'late', count(*)::int, min(dispatch_by::timestamptz) from orders where status in ('accepted', 'printing') and dispatch_by < (now() at time zone 'Australia/Sydney')::date
     union all select 'stuck', count(*)::int, min(o.updated_at) from orders o where (o.status in ('waitlisted', 'needs_customer') or (o.status = 'finding_maker' and o.updated_at < now() - interval '2 days')) and not exists (select 1 from reports r where r.order_id = o.id and r.status = 'open')
     union all select 'makers', count(*)::int, min(updated_at) from makers where status = 'pending_review'
     union all select 'printers', count(*)::int, min(p.updated_at) from printers p join makers m on m.id = p.maker_id where p.verification = 'pending' and p.status <> 'retired' and m.status = 'active'

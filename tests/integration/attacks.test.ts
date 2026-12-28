@@ -222,7 +222,8 @@ describe("a maker's good name", () => {
     await startPrinting(m.user.id, b.o.id);
     await markPosted(m.user.id, b.o.id, { carrier: "Sendle", trackingNumber: null });
     await confirmReceived(b.o.id, b.v);
-    await db.update(schema.users).set({ email: "Sam@example.test" }).where(eq(schema.users.id, m.user.id)); // the address the guest gave
+    await db.update(schema.users).set({ email: "sam@example.test" }).where(eq(schema.users.id, m.user.id)); // the address the guest gave, who wrote it with a capital
+    await db.update(schema.orders).set({ email: "Sam@Example.test" });
     await expect(leaveReview(b.v, b.o.code, { rating: 5, body: "Best maker ever." })).rejects.toThrow(/your own work/);
     await db.update(schema.users).set({ email: "coburg@example.test" }).where(eq(schema.users.id, m.user.id));
     await leaveReview(b.v, b.o.code, { rating: 5, body: "Fits well." });

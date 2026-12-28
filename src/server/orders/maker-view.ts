@@ -136,7 +136,7 @@ export async function setupOf(maker: MakerRow | undefined, userId: string) {
   if (!maker) return { profile: false, printers: 0, rates: 0, needsRates: true, payouts: false };
   const [[p], [r], [acct]] = await Promise.all([
     db.select({ n: sql<number>`count(*)::int` }).from(schema.printers).where(and(eq(schema.printers.makerId, maker.id), sql`${schema.printers.status} <> 'retired'`)),
-    db.select({ n: sql<number>`count(*)::int` }).from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, maker.id), eq(schema.makerShippingRates.active, true))),
+    db.select({ n: sql<number>`count(*)::int` }).from(schema.makerShippingRates).where(eq(schema.makerShippingRates.makerId, maker.id)),
     db.select().from(schema.payoutAccounts).where(eq(schema.payoutAccounts.userId, userId)),
   ]);
   return { profile: true, printers: p.n, rates: r.n, needsRates: maker.offersShipping, payouts: !!acct?.transfersActive };
@@ -152,7 +152,7 @@ export async function staffNote(userId: string, title: string, href: string): Pr
 export const askedToChange = (userId: string, kind: keyof typeof SETUP_PAGE) => staffNote(userId, SENT_BACK, SETUP_PAGE[kind]);
 export const whySuspended = (userId: string, kind: keyof typeof SUSPENDED) => staffNote(userId, SUSPENDED[kind], WORK_PAGE[kind]);
 
-export const ratesOf = (makerId: string) => db.select().from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, makerId), eq(schema.makerShippingRates.active, true))).orderBy(asc(schema.makerShippingRates.priceCents));
+export const ratesOf = (makerId: string) => db.select().from(schema.makerShippingRates).where(eq(schema.makerShippingRates.makerId, makerId)).orderBy(asc(schema.makerShippingRates.priceCents));
 
 /** Which materials each printer model can take, for the printer form. */
 export async function modelChoices() {

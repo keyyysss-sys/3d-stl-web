@@ -142,19 +142,43 @@ A form that is sent again after a lost answer carries `again`. Then the server l
 Each of these has tests.
 
 1. **`canPrint` is the only rule for "can this printer make this part".** Quotes, listings and reassignment all use it. Size, material, stock, nozzle, enclosure and filtration all have to pass.
-2. **Orders move only along `orders/state.ts`.** Each move names who may make it. The database refuses impossible rows too: `0001_rules.sql` holds the constraints.
-3. **Money is whole cents.** No floating point, and every rounding happens once.
-4. **A maker's street address never leaves the server** except to a customer who is collecting an accepted, paid order. Everyone else gets a point moved 300 to 700 metres in a fixed direction, and the suburb. The direction is keyed to a secret, so it cannot be undone by averaging.
-5. **A customer's name and address** reach a maker only after they accept, and only while they need it. **Their files** open with the offer and close when the job ends or moves on. They open again while a reported problem is being settled. `needsFiles` in `src/server/orders/core.ts` decides, and the privacy page promises it.
-6. **A listing decides about everything that hangs off it.** The picture and 3D file of a listed design are open to everybody, and so are the pictures of designers we list. No file is marked as public: `src/server/files/listed.ts` asks the listing every time. So taking a design down closes its files, stops anybody from ordering it at a price they already have, and takes its picture off old orders.
-7. **Closed means closed for browsers too.** Private files are sent with `private, no-cache`, so a browser that still has one must ask again before it shows it. Public pictures may be kept for an hour. The image resizer cannot drop its own copies, so `src/proxy.ts` asks the same question before it answers. It asks through `/api/files/[id]/open`, because some hosts run the proxy where the database driver does not load. Nothing the proxy imports may reach the database.
-8. **An answer that hands out a visitor id says `no-store`.** The id is the key to a person's uploads and bag. A CDN that kept such a page would give everybody the same one.
-9. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
-10. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
-11. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts. A maker's places work the same way: whoever gives one away locks the maker, counts again and only then writes. An open payment page keeps its place for `placeKeptMinutes`, because otherwise everybody who pays at the same moment buys the same last place (`matching/query.ts`).
-12. **Nobody gets new work or new money after we suspend them,** and no customer is left waiting for somebody who is out. Who is still in is worked out each time from what happened and never stored. Money that arrives a moment too late goes back by itself.
-13. **Nothing from outside is read without an end.** Bodies are read through `server/body.ts`, which stops at a limit. What one address may use up in an hour is counted by what it costs, and not only by how often: megabytes sent, seconds spent reading 3D files, places held with makers by unpaid payment pages. `limits.ts` counts them in the database, so the limits hold across every copy of the site.
-14. **What people are into never decides who gets a job.** Hobbies are there to find each other by. `findPrinters` reads them only to show them beside a price, and the privacy page promises it.
+2. **Orders move only along `orders/state.ts`.** Each move names who may make it. The database knows the same moves (`order_may_move`), and a test compares the two.
+3. **What must never be true, the database refuses,** whoever asks. See [below](#what-the-database-refuses).
+4. **Money is whole cents.** No floating point, and every rounding happens once.
+5. **A maker's street address never leaves the server** except to a customer who is collecting an accepted, paid order. Everyone else gets a point moved 300 to 700 metres in a fixed direction, and the suburb. The direction is keyed to a secret, so it cannot be undone by averaging.
+6. **A customer's name and address** reach a maker only after they accept, and only while they need it. **Their files** open with the offer and close when the job ends or moves on. They open again while a reported problem is being settled. `needsFiles` in `src/server/orders/core.ts` decides, and the privacy page promises it.
+7. **A listing decides about everything that hangs off it.** The picture and 3D file of a listed design are open to everybody, and so are the pictures of designers we list. No file is marked as public: `src/server/files/listed.ts` asks the listing every time. So taking a design down closes its files, stops anybody from ordering it at a price they already have, and takes its picture off old orders.
+8. **Closed means closed for browsers too.** Private files are sent with `private, no-cache`, so a browser that still has one must ask again before it shows it. Public pictures may be kept for an hour. The image resizer cannot drop its own copies, so `src/proxy.ts` asks the same question before it answers. It asks through `/api/files/[id]/open`, because some hosts run the proxy where the database driver does not load. Nothing the proxy imports may reach the database.
+9. **An answer that hands out a visitor id says `no-store`.** The id is the key to a person's uploads and bag. A CDN that kept such a page would give everybody the same one.
+10. **No claim without a source.** Printer facts carry a URL and a date. Demo people are labelled everywhere and have no ratings. Ratings come from finished orders only.
+11. **Switched off means it says so.** Without a Resend key, emails are `held`, and no page says "we sent you an email".
+12. **Lock first, then read.** Anything that changes an order calls `lockOrder` before it looks at it. That locks the whole parcel, always in the same order, so two people acting at once cannot block each other for good or act on old facts. A maker's places work the same way: whoever gives one away locks the maker, counts again and only then writes. An open payment page keeps its place for `placeKeptMinutes`, because otherwise everybody who pays at the same moment buys the same last place (`matching/query.ts`).
+13. **Nobody gets new work or new money after we suspend them,** and no customer is left waiting for somebody who is out. Who is still in is worked out each time from what happened and never stored. Money that arrives a moment too late goes back by itself.
+14. **Nothing from outside is read without an end.** Bodies are read through `server/body.ts`, which stops at a limit. What one address may use up in an hour is counted by what it costs, and not only by how often: megabytes sent, seconds spent reading 3D files, places held with makers by unpaid payment pages. `limits.ts` counts them in the database, so the limits hold across every copy of the site.
+15. **What people are into never decides who gets a job.** Hobbies are there to find each other by. `findPrinters` reads them only to show them beside a price, and the privacy page promises it.
+
+### What the database refuses
+
+A rule that is only in our code holds until somebody writes a second piece of code. So the tables say no themselves:
+
+- **One row by itself:** `rule()` in `db/schema.ts`. Use it instead of `check()`. Postgres lets a row through when a check comes out as neither true nor false, which is what comparing with nothing does, so `rule()` asks whether it *is true*. For the same reason sizes and weights are compared with `Infinity`: to Postgres, "not a number" is larger than any number.
+- **More than one row:** the functions at the end of `0019_rules_the_database_keeps.sql`. An order starts unpaid, moves only as allowed, and starts work only once its payment has arrived. What is on a payment page adds up to its total. A refund comes out of its own payment, and never comes to more than the order cost. A transfer goes to whoever finished the job. Once an order is posted, its price and its maker stay.
+- **The list to try them with:** `tests/integration/bad-rows.ts` has a row for everything that must never exist. A test builds a small shop through the site, tries every row on it, and expects the rule that is there for it to refuse. It fails when a check has no row that tries it.
+
+**Adding a table or a column?** Write down what must never be in it, add the rule, and add the row that breaks it.
+
+**One kind of thing is always written down:** what Stripe tells us has already happened, such as a refund somebody made in its dashboard. Refusing that would not bring the money back, and Stripe would send the message again and again.
+
+**These are left to our code, on purpose:**
+
+| What | Why |
+| --- | --- |
+| The names of jobs, emails, funnel steps and entries in the staff log | They name pieces of code. TypeScript checks them, and in the database each new one would need a migration |
+| Stripe's words for a dispute and its reason, and the amounts it pays out | They are Stripe's. A new word must not make us lose the message |
+| Which postage was chosen on a price | It can also be a service of Australia Post, which has no row here. The order keeps its own copy of the name and the price |
+| Hobbies and mat colours | One we no longer know is left out, or shown in green |
+| That each move of an order has a line in its history | `move()` in `orders/core.ts` writes both, and is the only one that does |
+| That an accepted order has an accepted offer, and a project the stage that goes with its order | They change one after the other in the same transaction. Pay and refunds go by the order alone |
 
 ## Things that look odd but are on purpose
 

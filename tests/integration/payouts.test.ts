@@ -118,7 +118,7 @@ describe("paying a maker", () => {
     const [looking] = await db.update(schema.jobs).set({ status: "running", lockedAt: new Date() }).where(sql`kind = 'payment.transfer'`).returning();
     await syncPayoutAccount(acct.providerAccountId);
     await db.update(schema.transfers).set({ status: "blocked", blockedReason: "Payout details are not finished." });
-    await db.update(schema.jobs).set({ status: "done" }).where(sql`id = ${looking.id}`);
+    await db.update(schema.jobs).set({ status: "done", finishedAt: new Date() }).where(sql`id = ${looking.id}`);
     await drain();
     expect(await transfer()).toMatchObject({ orderId: o.id, status: "paid", sentCents: share });
     expect(stripe.transfers.size).toBe(1);
