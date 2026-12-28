@@ -11,6 +11,8 @@ import { Refused } from "../errors";
 
 export type UploadTarget = { url: string; method: "PUT"; headers: Record<string, string> };
 
+/** How long the file store may take, in seconds: to answer a question, and to take in or hand over a whole file. */
+const QUICK = 15, WHOLE_FILE = 120;
 const TOO_LARGE = "Storage read refused: the file is larger than it was a moment ago";
 
 /** Two drivers with one shape. The browser always PUTs to whatever URL it is given. */
@@ -106,7 +108,10 @@ function s3(): Storage {
   const send = async (method: string, key: string, headers: Record<string, string> = {}, body?: Buffer<ArrayBuffer>) => {
     for (let tries = 1; ; tries++) {
       const signed = await client.sign(url(key), { method, headers, body });
-      const r = await fetch(url(key), { method, headers: signed.headers, body, cache: "no-store" });
+      const seconds = method === "GET" || method === "PUT" ? WHOLE_FILE : QUICK;
+      const r = await fetch(url(key), { method, headers: signed.headers, body, cache: "no-store", signal: AbortSignal.timeout(seconds * 1000) }).catch((e: Error) => {
+        throw e.name === "TimeoutError" ? new Error(`Storage gave no answer to ${method} in ${seconds} seconds`) : e;
+      });
       // A bucket that is too busy says so, and is worth asking again.
       if (tries === 5 || (r.status < 500 && r.status !== 429)) return r;
       await r.body?.cancel();
@@ -131,7 +136,8 @@ function s3(): Storage {
     },
     async size(key) {
       const r = await send("HEAD", key);
-      return r.ok ? Number(r.headers.get("content-length")) : null;
+      // Only this means that the file is not there. Anything else is our trouble, and nobody should hear that their upload did not finish.
+      return r.status === 404 ? null : Number((await ok(r, "look")).headers.get("content-length"));
     },
     async remove(key) {
       await ok(await send("DELETE", key), "delete");

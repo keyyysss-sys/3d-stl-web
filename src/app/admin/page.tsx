@@ -13,6 +13,7 @@ import { viewOf, Views } from "./parts";
 
 /** What each kind of waiting work is called, in the order it should be dealt with. */
 const WORK: Record<WorkKind, { one: string; many: string; why: string; href: string }> = {
+  worker: { one: "background task nobody is doing", many: "background tasks nobody is doing", why: "The worker has stopped or cannot keep up. Emails, payments and offers to makers wait for it.", href: "/admin/system#tasks" },
   disputes: { one: "card dispute", many: "card disputes", why: "Nobody is paid for these until they are settled.", href: "/admin/money#disputes" },
   refunds: { one: "refund to sort out", many: "refunds to sort out", why: "The customer and the maker are both waiting.", href: "/admin/money#refunds" },
   held: { one: "file a maker would not print", many: "files makers would not print", why: "The order is on hold until you decide.", href: "/admin/reports#open" },

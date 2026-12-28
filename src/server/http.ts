@@ -1,9 +1,9 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { describeError } from "../lib/describe-error";
 import { env } from "./env";
 import { Refused } from "./errors";
+import { noted } from "./trouble";
 
 /** Runs an endpoint that another company sends messages to. `take` says whether the message really came from them. Anything but a 200 makes them send it again. */
 export async function endpointOutside(take: () => Promise<boolean>): Promise<Response> {
@@ -31,7 +31,6 @@ export async function endpoint<T>(req: Request, fn: () => Promise<T>): Promise<N
   } catch (e) {
     if (e instanceof Refused) return NextResponse.json({ error: e.message }, { status: e.status });
     if (e instanceof z.ZodError) return NextResponse.json({ error: "That request was not in the expected form." }, { status: 400 });
-    console.error(JSON.stringify({ level: "error", msg: "endpoint failed", path: new URL(req.url).pathname, error: describeError(e, true) }));
-    return NextResponse.json({ error: "Something went wrong on our side. Please try again." }, { status: 500 });
+    return NextResponse.json({ error: `Something went wrong on our side. Please try again. ${noted("endpoint failed", e, { path: new URL(req.url).pathname })}` }, { status: 500 });
   }
 }

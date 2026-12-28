@@ -33,6 +33,20 @@ describe("deleting what nobody needs", () => {
     expect(await db.select().from(schema.orders)).toEqual([]);
   });
 
+  it("does not stop halfway because there is more than fits in one step", async () => {
+    await maker("Coburg Prints", "coburg vic");
+    const { o } = await bought(stripe);
+    for (let n = 0; n < 3; n++) {
+      const v = visitor(), q = await priced(v);
+      await checkoutQuotes(v, { quoteIds: [q.id], contact, shipTo: home, agreedTotalCents: q.price!.totalCents });
+      await priced(v);
+    }
+    await db.update(schema.checkouts).set({ status: "expired" }).where(eq(schema.checkouts.status, "open"));
+    expect(await forgetUnused(later(POLICY.keepUnusedDays + 1), 1)).toMatchObject({ checkouts: 3, quotes: 6 });
+    expect((await db.select().from(schema.orders)).map((x) => x.id)).toEqual([o.id]);
+    expect((await db.select().from(schema.quotes)).map((x) => x.id)).toEqual([o.quoteId]);
+  });
+
   it("keeps an ordered part and what its price came from, even when someone else abandoned the same file", async () => {
     await maker("Coburg Prints", "coburg vic");
     const { o } = await bought(stripe);

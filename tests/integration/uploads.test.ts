@@ -119,6 +119,32 @@ describe.each(["s3", "local"])("an upload kept in %s storage", (driver) => {
 
 const s3 = () => configure({ ...S3, S3_ENDPOINT: `http://127.0.0.1:${(bucket.address() as AddressInfo).port}` });
 
+it("does not tell somebody that their upload did not finish when it is our store that is broken", async () => {
+  s3();
+  const v = visitor(), { id, upload } = await startUpload(v, { filename: "clip.stl", bytes: small.length, purpose: "model" });
+  await expect(completeUpload(v, id)).rejects.toThrow("The upload did not finish. Please try again."); // nothing was sent
+  await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Uint8Array(small) });
+  configure({ ...S3, S3_ENDPOINT: process.env.S3_ENDPOINT, S3_ACCESS_KEY_ID: "wrong" });
+  await expect(completeUpload(v, id)).rejects.toThrow("Storage look failed with 403");
+
+  // One that takes the call and never answers must not keep anybody, or the worker, waiting for it.
+  const silent = createServer(() => {}), soon = AbortSignal.timeout.bind(AbortSignal), limits: number[] = [];
+  const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => { limits.push(ms); return soon(50); });
+  try {
+    await new Promise<void>((up) => silent.listen(0, "127.0.0.1", up));
+    configure({ ...S3, S3_ENDPOINT: `http://127.0.0.1:${(silent.address() as AddressInfo).port}` });
+    await expect(completeUpload(v, id)).rejects.toThrow("Storage gave no answer to HEAD in 15 seconds");
+    await expect(storage().get("x")).rejects.toThrow("Storage gave no answer to GET in 120 seconds");
+    expect(limits).toEqual([15_000, 120_000]);
+  } finally {
+    spy.mockRestore();
+    silent.closeAllConnections();
+    silent.close();
+  }
+  s3();
+  expect((await completeUpload(v, id)).status).toBe("stored");
+});
+
 it("leaves nothing behind when two versions arrive at once", async () => {
   s3();
   const v = visitor(), { id, upload } = await startUpload(v, { filename: "clip.stl", bytes: 684, purpose: "model" });

@@ -151,16 +151,19 @@ To use it, on this machine or a new one, change `fettle` at the end of `DATABASE
 | Ask | Good answer |
 | --- | --- |
 | `GET /api/health` on the site | `200`. It can reach its database |
-| `GET :3001/` on the worker | `200`. It has done something in the last ten minutes |
+| `GET /api/health/worker` on the site | `200`. Nothing that should start within seconds has waited more than ten minutes. `503` means that the worker has stopped or cannot keep up, or that the database is away |
+| `GET :3001/` on the worker | `200`. It has read its queue in the last ten minutes |
 | The first staff page | Nothing overdue. It lists everything that needs a person, and how long the oldest has waited |
 
-Point an uptime checker at the first. Compose does not open the worker's port to the outside, so on the machine itself `docker compose ps` says whether each part is healthy. The app's own log lines are one line of JSON each, without email addresses or keys. Next.js prints its own in plain text.
+**Point an uptime checker at the first two, and have it reach you by text message or by an email of its own.** The worker sends all our emails, so when it stops, no email from the site can tell you. A load balancer should look only at the first: a stopped worker is no reason to take the site away. Compose does not open the worker's port to the outside, so on the machine itself `docker compose ps` says whether each part is healthy. The app's own log lines are one line of JSON each, without email addresses or keys. Next.js prints its own in plain text.
 
 ## When something is wrong
 
 | What you see | Likely reason | What to do |
 | --- | --- | --- |
 | Prices stay on "Working out your price" | No worker is running, or it has too much to do | Check the worker's health and **System → Everything the worker does**. Add a worker |
+| "Background tasks nobody is doing" on the first staff page | The worker has stopped, or has far too much to do. Customers can still pay, but no email, offer to a maker or payment goes out | `docker compose ps` and `docker compose logs worker` on the server. Start it again, and it catches up by itself |
+| Somebody mentions a code like E-7K3M9Q | Something broke on our side while they used the site | Search the site's log for the code. That line says what happened |
 | Every part needs a price by hand | No slicer profiles, or no live printer that suits | **System** says how many profiles there are. If none, run the release step again |
 | An email says Stripe's messages are not reaching us, or one could not be handled | The address or a secret in Stripe is wrong. Orders are still marked paid, because the site asks Stripe itself, but slower. Refunds, disputes and payouts that change in Stripe are not noticed | Stripe's dashboard shows failed deliveries, and **System** shows any we refused. Usually a wrong `STRIPE_WEBHOOK_SECRETS`. Fix it and have Stripe send them again |
 | Somebody who paid is told to wait | The worker is stopped, or Stripe is not answering | Check the worker. The order catches up by itself |

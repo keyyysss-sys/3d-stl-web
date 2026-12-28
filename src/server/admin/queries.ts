@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db";
 import { env } from "../env";
+import { LEFT_LYING } from "../jobs/queue";
 import { refundNeedsUs } from "../payments/split";
 
 const rows = async <T extends Record<string, unknown>>(q: ReturnType<typeof sql>) => (await db.execute<T>(q)).rows;
@@ -13,7 +14,8 @@ export const tooOld = sql.raw("orders.placed_at < now() - interval '75 days' and
 export async function workload() {
   const settled = sql.raw("('won', 'warning_closed', 'prevented')");
   const list = await rows<{ kind: string; n: number; since: Date | string | null }>(sql`
-    select 'disputes' as kind, count(*)::int as n, min(created_at) as since from disputes where status not in ${settled} and decision is null
+    select 'worker' as kind, count(*)::int as n, min(run_at) as since from jobs where ${LEFT_LYING}
+    union all select 'disputes', count(*)::int, min(created_at) from disputes where status not in ${settled} and decision is null
     union all select 'refunds', count(*)::int, min(r.updated_at) from refunds r where ${refundNeedsUs("r")}
     union all select 'held', count(*)::int, min(r.created_at) from reports r where r.status = 'open' and r.order_id is not null
     union all select 'late', count(*)::int, min(dispatch_by::timestamptz) from orders where status in ('accepted', 'printing') and dispatch_by < to_char(now() at time zone 'Australia/Sydney', 'YYYY-MM-DD')
@@ -32,7 +34,7 @@ export async function workload() {
     union all select 'payouts', count(*)::int, min(p.created_at) from payouts p where p.status = 'failed' and not exists (select 1 from payouts l where l.payout_account_id = p.payout_account_id and l.status = 'paid' and l.created_at > p.created_at)`);
   return list.map((r) => ({ kind: r.kind as WorkKind, n: r.n, hours: r.since ? Math.max(0, Math.floor((Date.now() - new Date(r.since).getTime()) / 3_600_000)) : null }));
 }
-export type WorkKind = "disputes" | "refunds" | "held" | "late" | "stuck" | "makers" | "printers" | "designers" | "designs" | "reports" | "transfers" | "takebacks" | "old" | "jobs" | "emails" | "unpaid" | "payouts";
+export type WorkKind = "worker" | "disputes" | "refunds" | "held" | "late" | "stuck" | "makers" | "printers" | "designers" | "designs" | "reports" | "transfers" | "takebacks" | "old" | "jobs" | "emails" | "unpaid" | "payouts";
 
 /** Money over a period, from settled records only. Simulated payments are counted apart from real ones. */
 export const takings = (days: number) => one<{ paid: string; refunded: string; commission: string; orders: string; simulated: string }>(sql`

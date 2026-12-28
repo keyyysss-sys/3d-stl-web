@@ -7,6 +7,7 @@ import { badHooks, deadJobs, findEmails, MAIL_VIEWS, readEmail, slicerInUse, sta
 import { jobHealth } from "@/server/admin/queries";
 import { requireStaff } from "@/server/auth/viewer";
 import { emailLive } from "@/server/email/outbox";
+import { workerKeepsUp } from "@/server/jobs/queue";
 import { Notice, Status, type Tone } from "@/ui/bits";
 import { one } from "@/ui/searched";
 import { Act } from "../act";
@@ -23,12 +24,13 @@ const TASK: Record<string, string> = { "design.sync": "Import designs", "model.a
 async function System({ searchParams }: PageProps<"/admin/system">) {
   const { user } = await requireStaff();
   const s = await searchParams, view = viewOf(MAIL_VIEWS, one(s.show), "all"), q = one(s.q, 80), page = pageOf(one(s.page)), logPage = pageOf(one(s.log)), openId = one(s.email, 40);
-  const [emails, shown, dead, hooks, slicer, health, log] = await Promise.all([findEmails({ view, q, page }), openId && /^[0-9a-f-]{36}$/i.test(openId) ? readEmail(openId) : null, deadJobs(), badHooks(), slicerInUse(), jobHealth(), staffLog(logPage)]);
+  const [emails, shown, dead, hooks, slicer, health, log, keepsUp] = await Promise.all([findEmails({ view, q, page }), openId && /^[0-9a-f-]{36}$/i.test(openId) ? readEmail(openId) : null, deadJobs(), badHooks(), slicerInUse(), jobHealth(), staffLog(logPage), workerKeepsUp()]);
   const keep = { show: view, ...(q && { q }), ...(page > 1 && { page: String(page) }) };
   return (
     <>
       <Title>Email and system</Title>
       <section id="tasks" aria-labelledby="h-tasks" className="scroll-mt-6">
+        {!keepsUp && <Notice tone="problem" className="mb-8" title="The worker has stopped or cannot keep up">Something that should start within seconds has waited more than ten minutes. Emails, payments and offers to makers wait too. See on the server that the worker runs. Once it does, everything catches up by itself.</Notice>}
         <h2 id="h-tasks" className="mb-3 text-xl">Background tasks that gave up</h2>
         {dead.length ? (
           <ul className="border-t-2 border-ink">
@@ -41,7 +43,7 @@ async function System({ searchParams }: PageProps<"/admin/system">) {
             ))}
           </ul>
         ) : <None>None. Anything that fails is tried again by itself first.</None>}
-        <details className="mt-6 text-sm">
+        <details className="mt-6 text-sm" open={!keepsUp}>
           <summary className="link cursor-pointer font-bold">Everything the worker does</summary>
           <Table label="Task queue" min="min-w-[32rem]"><thead><tr><th>Task</th><th className="text-right!">Waiting</th><th className="text-right!">Running</th><th className="text-right!">Gave up</th><th>Oldest one due</th></tr></thead><tbody>{health.map((h) => <tr key={h.kind}><td>{TASK[h.kind] ?? h.kind}</td><td className="figures text-right">{h.queued}</td><td className="figures text-right">{h.running}</td><td className="figures text-right">{h.dead}</td><td className="figures">{h.oldest ? when(h.oldest) : "None"}</td></tr>)}</tbody></Table>
         </details>

@@ -1,12 +1,12 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
-import { describeError } from "../lib/describe-error";
 import { HOBBY_IDS, MOST_HOBBIES } from "../lib/hobbies";
 import { noNul, withoutHidden } from "../lib/typed";
 import { Refused } from "./errors";
 import { NotAllowed } from "./orders/state";
 import { wrongName } from "./people/names";
+import { noted } from "./trouble";
 
 /** What a form gets back. `at` changes on every success, so the same message can be shown twice. */
 export type State = { error?: string; fields?: Record<string, string>; done?: string; at?: number };
@@ -37,8 +37,7 @@ export function explain(e: unknown): State {
     for (const i of e.issues) fields[String(i.path[0] ?? "form")] ??= i.message;
     return { error: Object.keys(fields).length > 1 ? "Some answers need another look." : Object.values(fields)[0], fields };
   }
-  console.error(JSON.stringify({ level: "error", msg: "action failed", error: describeError(e, true) }));
-  return { error: "Something went wrong on our side and nothing was changed. Please try again." };
+  return { error: `Something went wrong on our side and nothing was changed. Please try again. ${noted("action failed", e)}` };
 }
 
 const tidy = (v: unknown) => (typeof v === "string" ? noNul(v) : v);

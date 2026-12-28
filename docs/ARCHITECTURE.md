@@ -118,12 +118,14 @@ With 114 catalogue prices waiting, an upload had its price 1.3 seconds after the
 
 A job that fails is tried again after 5 seconds, then 20, 80 and so on. After its last try it is on the staff pages with its error and a button to run it again. If a worker dies in the middle of one, it goes back in the queue after 15 minutes. `jobs/lanes.ts` holds the lanes, and `jobs/schedule.ts` what happens every minute.
 
+**When the worker stops, the site has to say so**, because the worker sends the emails. `LEFT_LYING` in `jobs/queue.ts` finds work that should have started within seconds and has waited ten minutes. The first staff page puts it above everything else, and `GET /api/health/worker` answers `503` for an uptime checker. A long line at the slicer does not count, as long as the slicer is working on it. `GET /api/health` stays apart: it is for load balancers, and a stopped worker is no reason to take the site away.
+
 ### When somebody leaves halfway
 
 - **Uploads, prices and the bag** live in the database, under a random id in a cookie or under the account. They are still there when the browser is closed and opened again.
 - **An unfinished payment** has a private link that puts the same prints back in front of them on any device. We email it only to people who ticked the box, once, 3 to 24 hours later, with a link that stops it.
 - **Ordering again** makes a new price from the same file and choices. Nothing is ever charged at an old price.
-- **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`). The privacy page says exactly this, so change both together.
+- **After 60 days** uploads, prices and unfinished payments that nobody used are deleted (`server/retention.ts`), a hundred at a time until none is left. The privacy page says exactly this, so change both together.
 - **Changing the email of an account** takes the password and a link sent to the new address (`server/auth/move.ts`). Orders and briefs under way follow, and the old address is told. A new password makes a waiting link useless, so somebody who got in once cannot finish it later.
 - **Links that confirm an address** do nothing by themselves. Whoever opens one has to be signed in to the account it belongs to (`server/auth/confirm.ts`). Otherwise somebody could make an account with your address, wait until you press the link out of habit, and find your orders in it.
 - **Deleting an account** is a button under Settings, and a command for staff when somebody writes in (`src/server/close-account.ts`, in the [runbook](RUNBOOK.md#when-someone-asks-about-their-data)). It keeps the amounts and dates that tax law asks for and wipes the rest. An account works before its address is confirmed, so somebody can make one with *your* address. When the owner presses the button, orders that only share that address are left alone unless it was confirmed.

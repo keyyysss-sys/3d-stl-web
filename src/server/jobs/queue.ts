@@ -53,8 +53,22 @@ export async function hurry(conn: Conn, dedupeKey: string | string[], from?: str
     .where(and(inArray(J.dedupeKey, [dedupeKey].flat()), eq(J.status, "queued"), or(eq(J.background, true), from ? sql`${theirs} is distinct from ${from}` : undefined)));
 }
 
+const list = (kinds: JobKind[]) => sql.join(kinds.map((k) => sql`${k}`), sql`, `);
 /** The two kinds that keep a processor busy. */
 export const SLOW: JobKind[] = ["model.analyse", "slice.run"];
+
+/** Work that somebody waits for starts within seconds. After this many minutes something is wrong. */
+const TOO_LONG = "10 minutes";
+/**
+ * Jobs that nobody seems to be doing. A line of files at the slicer is only busy, as long as it is working on one of them.
+ * The worker sends the emails, so when it stops it cannot say so. The staff pages and `/api/health/worker` ask this instead.
+ */
+export const LEFT_LYING = sql`jobs.status = 'queued' and not jobs.background and jobs.run_at < now() - ${TOO_LONG}::interval and (jobs.kind not in (${list(SLOW)})
+  or (not exists (select 1 from jobs d where d.status = 'running' and d.kind in (${list(SLOW)}) and d.locked_at > now() - ${TOO_LONG}::interval)
+    and not exists (select 1 from jobs d where d.status = 'done' and d.kind in (${list(SLOW)}) and d.finished_at > now() - ${TOO_LONG}::interval)))`;
+export async function workerKeepsUp(): Promise<boolean> {
+  return !(await db.execute(sql`select 1 from jobs where ${LEFT_LYING} limit 1`)).rows.length;
+}
 
 /** Whether anybody else is waiting for a file to be read or sliced right now. */
 export async function othersWait(from: string): Promise<boolean> {
@@ -70,7 +84,6 @@ export async function soon(conn: Conn, dedupeKeys: string[]): Promise<void> {
 
 /** What one lane of a worker takes on. Leave everything out for all of it. */
 export type Takes = { only?: JobKind[]; except?: JobKind[]; background?: boolean };
-const list = (kinds: JobKind[]) => sql.join(kinds.map((k) => sql`${k}`), sql`, `);
 
 /** Takes the next due job: the longest waiting that somebody waits for, or else the oldest of the rest. SKIP LOCKED lets any number of workers share the table. */
 export async function claim(workerId: string, t: Takes = {}): Promise<Job | null> {

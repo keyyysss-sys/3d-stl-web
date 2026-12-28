@@ -244,6 +244,7 @@ test("without its database, and with nowhere to write its log, the site keeps it
   const site = spawn("node", [".next/standalone/serve.mjs"], { env: { ...process.env, ...RUN_ENV, WEB_COPIES: "1", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", APP_URL: at, PORT: String(port), HOSTNAME: "localhost" } as NodeJS.ProcessEnv, stdio: ["ignore", nowhere, nowhere] });
   try {
     await expect.poll(() => fetch(`${at}/api/health`).then((r) => r.status, () => 0)).toBe(503);
+    expect(await Promise.all([at, `http://localhost:${PORT}`].map((site) => fetch(`${site}/api/health/worker`).then((r) => r.status)))).toEqual([503, 200]);
     const page = await browser.newPage(), h1 = page.getByRole("heading", { level: 1 }).filter({ visible: true });
     const menu = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Find a printer" });
     for (const [path, title] of [["/terms", "Terms"], ["/privacy", "What we know about you"], ["/prohibited", "What we will not print"], ["/sign-in", "Sign in"]]) {
