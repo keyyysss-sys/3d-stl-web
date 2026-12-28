@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { db, schema } from "@/server/db";
 import { buryJob } from "@/server/jobs/handlers";
 import { checkoutQuotes, PriceChanged } from "@/server/orders/checkout";
+import { orderForMaker } from "@/server/orders/core";
 import { confirmReceived } from "@/server/orders/customer";
 import { closeReport } from "@/server/admin/service";
 import { acceptOrder, declineOrder, markPosted, startPrinting } from "@/server/orders/maker";
@@ -87,6 +88,19 @@ describe("buying a print", () => {
     expect(await emails()).toEqual(["maker-new-order", "order-accepted", "order-dispatched", "order-paid", "order-printing", "payout-blocked", "payout-sent", "review-invite"].sort());
     // No Resend key here, so nothing may claim to have been sent.
     expect(new Set((await db.select({ s: schema.emails.status }).from(schema.emails)).map((e) => e.s))).toEqual(new Set(["held"]));
+  });
+
+  it("does not tell a maker that their job is gone when it is our database that has trouble", async () => {
+    const m = await maker("Coburg Prints", "coburg vic"), { o } = await bought(stripe);
+    const open = (id: string) => db.transaction(async (tx) => {
+      await tx.execute(sql`set local lock_timeout = '50ms'`);
+      return orderForMaker(tx, m.user.id, id).then(() => "found", (e: Error) => (e.cause instanceof Error ? e.cause.message : e.message));
+    });
+    expect(await open(crypto.randomUUID())).toBe("We could not find that job.");
+    await db.transaction(async (other) => {
+      await other.select().from(schema.orders).for("update"); // somebody else is at it, and does not let go
+      expect(await open(o.id)).toBe("canceling statement due to lock timeout");
+    });
   });
 
   it("sends Stripe exactly the total the customer agreed to", async () => {

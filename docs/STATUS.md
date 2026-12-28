@@ -28,7 +28,7 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 547 tests pass, in about 40 seconds |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 548 tests pass, in about 40 seconds |
 | The journeys above and every page, in Chrome's engine | 52 walks pass. The phone walks what a small screen can break: 15 of the 52. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
 | How often the database is asked for the bag, a maker's page and the staff checks | The same number of times for 10 and 20 things: 15, 5 and 17. The bag needed 180 and 350 |

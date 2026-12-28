@@ -34,6 +34,8 @@ export async function lockOrder(tx: Conn, id: string): Promise<Order> {
   if (!o) throw new Refused("We could not find that order.", 404);
   return o;
 }
+/** The same, or null when there is no such order. A database in trouble is something else, and has to be heard of. */
+export const lockIfThere = (tx: Conn, id: string) => lockOrder(tx, id).catch((e: unknown) => { if (e instanceof Refused) return null; throw e; });
 
 export async function logEvent(tx: Conn, orderId: string, e: { actor: Actor; userId?: string | null; from?: OrderStatus; to?: OrderStatus; message: string; customerVisible?: boolean }): Promise<void> {
   await tx.insert(schema.orderEvents).values({ orderId, actor: e.actor, actorUserId: e.userId ?? null, fromStatus: e.from, toStatus: e.to, message: e.message, customerVisible: e.customerVisible ?? true });
@@ -75,7 +77,7 @@ export async function makerForUser(conn: Conn, userId: string) {
 /** Loads an order for the maker who holds it. Nobody else gets past this. */
 export async function orderForMaker(tx: Conn, userId: string, orderId: string): Promise<{ order: Order; maker: typeof schema.makers.$inferSelect }> {
   const maker = await makerForUser(tx, userId);
-  const order = maker ? await lockOrder(tx, orderId).catch(() => null) : null;
+  const order = maker ? await lockIfThere(tx, orderId) : null;
   if (!maker || !order || order.makerId !== maker.id) throw new Refused("We could not find that job.", 404);
   return { order, maker };
 }

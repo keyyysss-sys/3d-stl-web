@@ -7,7 +7,7 @@ import { notify, sendEmail } from "../email/outbox";
 import { Refused } from "../errors";
 import { anySize, findPrinters } from "../matching/query";
 import { closeOffer } from "./assign";
-import { lockOrder, makerForUser, move, orderForMaker, orderLink, type Assignment, type Order } from "./core";
+import { lockIfThere, makerForUser, move, orderForMaker, orderLink, type Assignment, type Order } from "./core";
 import { scheduleFinish } from "./finish";
 import { askAround, jobOf, titles } from "./parcel";
 import { andNext } from "./stuck";
@@ -16,7 +16,7 @@ const A = schema.assignments;
 
 /** Everything this maker is being asked to take together, from any one print in it. */
 async function offerForUser(tx: Tx, userId: string, orderId: string) {
-  const maker = await makerForUser(tx, userId), o = maker && (await lockOrder(tx, orderId).catch(() => null));
+  const maker = await makerForUser(tx, userId), o = maker && (await lockIfThere(tx, orderId));
   const job = o ? await jobOf(tx, o) : [];
   const offers = maker && job.length ? await tx.select().from(A).where(and(inArray(A.orderId, job.map((x) => x.id)), eq(A.makerId, maker.id), eq(A.status, "offered"))) : [];
   const asked = job.flatMap((x) => offers.filter((a) => a.orderId === x.id).map((a) => ({ o: x, a })));
