@@ -9,8 +9,6 @@ const WANTED = ["AUS_PARCEL_REGULAR", "AUS_PARCEL_EXPRESS"];
 type Listed = { code: string; name: string };
 const cache = new Map<string, { at: number; value: AusPostService[] }>();
 
-export const auspostEnabled = () => !!env().AUSPOST_API_KEY;
-
 /** "Delivered in 2-4 business days" becomes 2 and 4. Anything else means we do not claim a date. */
 export function parseTransit(text: string | undefined): { min: number; max: number } | null {
   const range = /(\d+)\s*(?:-|to)\s*(\d+)\s*business day/i.exec(text ?? "");

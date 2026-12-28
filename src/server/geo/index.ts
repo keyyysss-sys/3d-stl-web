@@ -6,8 +6,6 @@ import type { State } from "../delivery/calendar";
 import { env } from "../env";
 
 export type Point = { lat: number; lng: number };
-/** "address" is for a street-address lookup, if one is ever connected. See docs/INTEGRATIONS.md. */
-export type Precision = "address" | "device" | "locality";
 export type Place = Point & { suburb: string; state: State; postcode: string };
 
 /** Longer than any suburb with its state and postcode. The words may come from a cookie, and the pattern below takes far too long over 15 KB of commas. */

@@ -81,5 +81,3 @@ export const f = {
 
 /** Which hobbies somebody ticked. Anything we do not list is refused, so it can always be shown. */
 export const hobbiesIn = () => z.array(z.enum(HOBBY_IDS, { error: "Choose from the list." })).max(MOST_HOBBIES, `Choose up to ${MOST_HOBBIES}.`);
-
-export const STATES = ["NSW", "VIC", "QLD", "SA", "WA", "TAS", "NT", "ACT"] as const;

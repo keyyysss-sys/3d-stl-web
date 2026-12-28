@@ -45,8 +45,6 @@ export const canMove = (kind: Kind, from: OrderStatus, to: OrderStatus, actor: A
 
 /** Statuses where a maker or designer is still working on it for the customer. */
 export const AT_WORK: OrderStatus[] = ["accepted", "printing", "ready", "dispatched", "delivered", "in_progress"];
-/** Statuses where the maker is holding or making something, so it counts towards their workload. */
-export const IN_WORKSHOP: OrderStatus[] = ["accepted", "printing"];
 /** The customer can cancel by themselves, with a full refund, until printing starts. */
 export const CUSTOMER_CAN_CANCEL: OrderStatus[] = ["finding_maker", "needs_customer", "waitlisted", "accepted"];
 

@@ -30,7 +30,3 @@ export function humanCode(prefix: string, length = 8): string {
   }
   return `${prefix}-${out}`;
 }
-
-export function secretToken(bytes = 24): string {
-  return randomBytes(bytes).toString("base64url");
-}
