@@ -66,14 +66,14 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
             </div>
           </div>
           {onMat.length > 0 && (
-            <ul aria-label="Work" className={cx("grid gap-[var(--cm)]", beside ? "grid-cols-2 sm:grid-cols-3" : onMat.length === 2 ? "sm:grid-cols-2" : "")}>
+            <div><h2 className="sr-only">Their work</h2><ul className={cx("grid gap-[var(--cm)]", beside ? "grid-cols-2 sm:grid-cols-3" : onMat.length === 2 ? "sm:grid-cols-2" : "")}>
               {onMat.map((w, i) => (
                 <li key={w.id} className={cx("lying flex flex-col rounded-picture bg-paper p-2 text-ink", i === 0 && beside && "col-span-2 sm:row-span-2")}>
                   <div className={cx("relative overflow-hidden rounded-[2px] bg-bed", i === 0 ? (beside ? "aspect-[5/4] sm:aspect-auto sm:flex-1" : "aspect-[5/4]") : "aspect-square")}><Image src={w.imagePath ?? `/api/files/${w.imageFileId}`} alt={w.title} fill priority={i === 0} sizes={i || !beside ? "(min-width: 66rem) 22vw, 50vw" : "(min-width: 66rem) 42vw, 100vw"} className="object-cover" /></div>
                   <Caption w={w} />
                 </li>
               ))}
-            </ul>
+            </ul></div>
           )}
         </div>
       </MatBand>
@@ -96,7 +96,7 @@ async function Profile({ params }: PageProps<"/designers/[slug]">) {
                     <h3 className="text-lg">{s.title}</h3>
                     <p className="figures text-right text-lg font-bold">{moneyShort(s.priceCents)}{s.pricing === "hourly" && <span className="text-sm font-normal text-ash"> an hour</span>}</p>
                     <p className="max-w-prose text-ash">{s.description}</p>
-                    <div className="text-right text-sm"><p className="figures text-ash">{count(s.deliveryDays, "day")}</p><Link className="link font-bold" href={`${ask}&service=${s.id}`}>Ask for this</Link></div>
+                    <div className="text-right text-sm"><p className="figures text-ash">{count(s.deliveryDays, "day")}</p><Link className="link font-bold" href={`${ask}&service=${s.id}`}>Ask for this<span className="sr-only">: {s.title}</span></Link></div>
                   </li>
                 ))}
               </ul>

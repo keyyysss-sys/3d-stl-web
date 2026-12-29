@@ -70,6 +70,8 @@ async function Catalogue({ params }: { params: PageProps<"/designs">["searchPara
           <div>
             {into && <p className="mb-4 flex flex-wrap items-baseline gap-x-5 gap-y-1"><b>Only designs for people into {into.name}</b><Link href={to({ into: null })} className="link text-sm">Show all designs</Link></p>}
             <PricesNote items={items} className="mb-5" />
+            {/* For readers that jump from heading to heading: every design is one below this. */}
+            <h2 className="sr-only">Designs</h2>
             {items.length ? (
               <ul className={GRID}>{items.map((d, i) => <li key={d.id} className="flex"><DesignCard d={d} className="w-full" priority={i < 3} sizes="(min-width: 66rem) 24vw, (min-width: 52rem) 33vw, 50vw" /></li>)}</ul>
             ) : (

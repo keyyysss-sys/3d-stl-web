@@ -199,6 +199,10 @@ test("somebody takes a copy of their information, drops a price they do not want
   await c.button("Print this design").click();
   await c.page.waitForURL(/\/quote\//);
   await c.suburb(/Where is it going/, near.suburb);
+  // Here a suburb is kept for next time. On the price it belongs to the price.
+  await c.goto("/printers");
+  await c.suburb(/Your suburb or postcode/, near.suburb);
+  await expect(c.field(/Change suburb/)).toBeVisible();
   await c.goto("/sign-up");
   await expect(c.text(/18 or older/)).toBeVisible();
   await c.field("Your name").fill("Lea Ving");
@@ -206,6 +210,13 @@ test("somebody takes a copy of their information, drops a price they do not want
   await c.field("Password").fill(password);
   await c.button("Create account").click();
   await c.page.waitForURL(/\/account/);
+
+  // The cookies page lists every cookie there is.
+  const names = (await c.page.context().cookies()).map((k) => k.name.replace(/^__Secure-/, "")).sort();
+  expect(names).toEqual(["fettle.session_token", "fettle_place", "fettle_visitor"]);
+  await c.goto("/cookies");
+  for (const name of names) await expect(c.text(name, true)).toBeVisible();
+  await c.goto("/account");
 
   await c.button("Delete Star knob for an M8 bolt").click();
   await c.button("Keep it").click();

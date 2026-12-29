@@ -14,8 +14,8 @@ How far to trust it: on 24 and 27 December 2026 the official pages below could n
 | [Children's Online Privacy Code](https://www.oaic.gov.au/privacy/privacy-registers/privacy-codes/childrens-online-privacy-code) (Australia, from 10 December 2027) | Only if the Privacy Act does, and children are likely to use the site | Adults only, said when signing up | Look again before it starts, because students are welcome here and some are under 18 |
 | [CCPA](https://oag.ca.gov/privacy/ccpa) (California) | Very likely not. It starts at $26.6 million a year, or the details of 100,000 Californians bought, sold or shared | Gives everybody the same rights anyway: know, copy, correct, delete, no worse treatment, somebody else may ask for you. Nothing is sold or shared for ads, so there is no opt-out to offer | Confirm a request within 10 working days |
 | [COPPA](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions) (United States, under 13) | Only once you know that a child is using the site | Adults only. Asks nobody's age, and collects nothing to find out | Delete a child's details when you learn of them |
-| GDPR (Europe) | Only if you aim the site at people there. It sells in Australia, in dollars | The same buttons and rights. No cookies that follow people, so no banner is needed | Look again before you sell to Europe |
-| [Australian Consumer Law](https://www.accc.gov.au/consumers/buying-products-and-services/consumer-rights-and-guarantees) | Yes | Terms keep every guarantee. Delivery is shown beside the price and before paying. Only real buyers can review | Section 1 and 2 below |
+| GDPR (Europe) | Only if you aim the site at people there. It sells in Australia, in dollars | The same buttons and rights. Somebody who only looks around gets no cookie at all, and the [cookies page](../src/app/cookies/page.tsx) lists the four there are. Each is needed for something the person asked for, so there is no banner | Look again before you sell to Europe |
+| [Australian Consumer Law](https://www.accc.gov.au/consumers/buying-products-and-services/consumer-rights-and-guarantees) | Yes | Terms keep every guarantee, and a [refunds page](../src/app/refunds/page.tsx) says in plain words when money comes back. Our own 18 designs say that nobody has printed or load-tested them. Delivery is shown beside the price and before paying. Only real buyers can review | Section 1 and 2 below |
 | [Unfair trading practices](https://mccullough.com.au/2026/07/03/unfair-trading-practices-laws-australia-2027/) (from 1 July 2027) | Yes | No countdowns, no boxes ticked in advance, no fee that turns up late. Deleting an account takes two clicks and a password | Have the lawyer read the checkout before it starts |
 | [Reporting injuries](https://www.productsafety.gov.au/business/make-a-mandatory-report/when-you-must-report-an-incident) within two days | Yes, for whoever supplies the product | "It hurt somebody, or could have" on every order, which emails you at once | Make the report: [RUNBOOK](RUNBOOK.md#when-a-print-hurts-somebody) |
 | [Spam Act](https://www.acma.gov.au/dealing-with-spam) | Yes | Only messages about somebody's own orders. The one reminder is asked for and has a link that stops it. Each email says who sent it | Fill in `LEGAL`, or the sender's address is missing |
@@ -27,12 +27,32 @@ How far to trust it: on 24 and 27 December 2026 the official pages below could n
 
 ## Fill these in first
 
-Until `reviewed` is `true`, the terms, privacy and prohibited pages carry a notice that says "This is a draft".
+Until `reviewed` is `true`, the terms, privacy, refunds, cookies, contact and prohibited pages carry a notice that says "This is a draft".
 
 - [ ] Business name, ABN, postal address, and the state whose law applies: `LEGAL` in `src/config.ts`
-- [ ] A mailbox somebody reads: `SUPPORT_EMAIL`
+- [ ] A mailbox somebody reads: `SUPPORT_EMAIL`. The contact page shows it, and says so while it is missing
 - [ ] The name. "Fettle" is a working name and nobody has searched for it. Check [trade marks](https://search.ipaustralia.gov.au/trademarks/search/quick), business names and the domain
 - [ ] The commission. 10% is a placeholder: `PLATFORM_FEE_BPS`
+
+## The 20 points somebody asked about
+
+Checked on the running site on 29 December 2026. "By a program" means that the browser walks check it each time.
+
+| Point | How it stands | What it rests on |
+| --- | --- | --- |
+| Privacy policy, terms, refunds, cookies | There. **Drafts** until `LEGAL` is filled in and a lawyer has read them | `/privacy`, `/terms`, `/refunds`, `/cookies` |
+| Asking before setting cookies | Not needed as we read it: somebody who looks around gets none | By a program: a walk through the shop ends with no cookie. Somebody who did everything has the four that `/cookies` lists |
+| Agreeing in forms | A line beside the button says what somebody agrees to, with links, wherever they pay, upload, send a brief or join. No box is ticked for them | `src/ui/agree.tsx` |
+| Only what is needed | A price needs no name, looking around needs nothing, an email is asked for at the checkout, a phone number never | See [who gives what](#9-privacy) |
+| Counting visits | Our own, without a cookie or an address. A browser that says "do not track" is not counted | `src/ui/track.tsx` |
+| Things from other sites in our pages | None: all 27 public pages asked only our own address. Stripe's page opens by itself, after pressing **Pay** | By a program |
+| Accessibility, contrast, words for pictures, keyboard | No failures by a program on any page. Tried once with a script of our own: 6,141 pieces of text measured for contrast, one mended, and everything that can be pressed is reached with the Tab key on 27 pages and shows where you are | Nobody who depends on a screen reader has tried it |
+| Button labels | Read one by one. "Go", "Ask for this", "Read the licence" and "2 people have one" now say what for | |
+| Made-up reviews | None in a real shop. Only somebody with a finished order can write one, and the database refuses the rest. The made-up makers of a test shop are marked Demo and stay hidden unless `SHOW_DEMO=true` | A test |
+| Claims we cannot prove | 14 of our own 18 designs promised things nobody had tried, such as "will sit in full sun for years". Reworded, and each says that nobody has printed it yet | `scripts/originals/models.ts` |
+| Business details | A contact page and a line in the footer. **Empty** until you fill in `LEGAL` and `SUPPORT_EMAIL` | |
+| Rights to the pictures | Drawn by us from our own designs, a map we drew from GeoNames places, and four fonts under the Open Font License. No stock photos. Makers' and NASA's pictures name their source | `npm run originals:check`, `scripts/make-map.ts`, `src/app/fonts` |
+| Local law, other risks | The table above, and the questions below | A lawyer |
 
 ## For the lawyer
 

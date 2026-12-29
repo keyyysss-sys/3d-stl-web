@@ -103,7 +103,7 @@ async function Directory({ params }: { params: PageProps<"/printers">["searchPar
                   <div className={cx("mt-3 flex flex-1 flex-col border-t-2 pt-2.5", n ? "border-ink" : "border-line")}>
                     <h3 className="text-base leading-tight">{m.manufacturer} {m.model}</h3>
                     <p className="figures mt-1 text-sm text-ash">{m.usableX} × {m.usableY} × {m.usableZ} mm</p>
-                    <p className="mt-auto pt-2 text-sm">{on ? <Link scroll={false} href={to({ model: null })} className="link font-bold">Show all printers</Link> : n ? <Link href={`${to({ model: m.id })}#list`} className="link">{count(n, "person", "people")} {n === 1 ? "has" : "have"} one</Link> : <span className="text-ash">Nobody has one yet</span>}</p>
+                    <p className="mt-auto pt-2 text-sm">{on ? <Link scroll={false} href={to({ model: null })} className="link font-bold">Show all printers</Link> : n ? <Link href={`${to({ model: m.id })}#list`} className="link">{count(n, "person", "people")} {n === 1 ? "has" : "have"} one<span className="sr-only">: {m.manufacturer} {m.model}</span></Link> : <span className="text-ash">Nobody has one yet</span>}</p>
                   </div>
                 </li>
               );

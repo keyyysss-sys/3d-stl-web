@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Agree } from "@/ui/agree";
 import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -119,7 +120,7 @@ async function Check({ m, email, confirmed }: { m: MakerRow; email: string; conf
       </div>
       {price && job && <p className="figures mt-6 max-w-prose">At your prices, our <b>{inline(job.title)}</b> would cost a customer <b>{money(price.itemsCents)}</b> plus delivery, and you would keep <b>{money(price.itemsCents - price.platformFeeCents)}</b>. <Link href="/sell/start?step=printers" className="link">Change your prices</Link></p>}
       {!confirmed && <Notice className="mt-7" title="Confirm your email first"><ConfirmFirst email={email} /></Notice>}
-      <p className="mt-6 text-sm">By sending this you confirm that you are 18 or older.</p>
+      <Agree by="sending this" also="you are 18 or older" className="mt-6 max-w-prose text-sm" />
       <div className="mt-4"><SendForReview disabled={!confirmed} /></div>
     </>
   );

@@ -12,7 +12,7 @@ export function PlaceForm({ place, label }: { place: Suburb | null; label: strin
     <Form action={choosePlace} quiet>
       <div ref={box} className="flex items-start gap-2">
         <SuburbField key={place?.postcode ?? "none"} className="flex-1" label={label} locate={!place} onPick={() => setTimeout(() => box.current?.closest("form")?.requestSubmit(), 0)} />
-        <Submit look="plain" className="mt-[1.65rem]" busy="Looking">Go</Submit>
+        <Submit look="plain" className="mt-[1.65rem]" busy="Looking">{place ? "Change" : "Show me"}</Submit>
       </div>
       <FormMessage className="mt-2" />
     </Form>

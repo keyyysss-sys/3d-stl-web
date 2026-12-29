@@ -114,7 +114,7 @@ Each kind of page has its own shape, on purpose.
 
 ## Pictures
 
-- Product pictures are drawn from the slicer's own toolpath for that file, layer by layer, in the colour named. The caption says so: "Drawn from the slicer's own toolpath for this file. Not a photo."
+- Product pictures are drawn from the slicer's own toolpath for that file, layer by layer, in the colour named. The caption says so: "Drawn from the slicer's own toolpath for this file. Not a photo: we have not printed this one yet." Take the second half off a design once somebody has printed it.
 - No stock photos and no generated people. People are shown by a name tag, what they are into and what they make, so nobody needs a stand-in face.
 - Creators are asked for a photo of a real print, because it sells best. A render is accepted.
 - On a mat, a part is seen from straight above and is as big as it is in life. The home page says that these are drawn, not photographed.

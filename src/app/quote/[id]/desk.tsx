@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { Agree } from "@/ui/agree";
 import Link from "@/ui/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { askMakers, changeQuote, pay, takeHandQuote, tellMePrice, toggleBag, type Change } from "@/app/actions/shop";
@@ -21,6 +22,8 @@ import { Viewer } from "@/ui/viewer";
 import { WayBack } from "@/ui/way-back";
 
 type Who = { name: string; email: string; line1: string; line2: string; suburb: Suburb | null };
+/** How many files are read or sliced before theirs. */
+type Line = { ahead: number; minutes: number | null };
 type Props = { /** The maker whose page they came from. */ asked: { name: string; slug: string } | null; first: QuoteView; who: Who; mode: "stripe" | "simulated" | "off"; /** Whether this site sends email. */ emails: boolean; place: Suburb | null; /** For somebody without an account: a link that opens this price anywhere. */ link: string | null };
 
 const STRENGTH = [["display", "For show", "Lightest and cheapest"], ["everyday", "Everyday", "Fine for normal handling"], ["strong", "Strong", "Thicker walls, more plastic inside"]] as const;
@@ -57,6 +60,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   const [unsure, setUnsure] = useState(false);
   const [tick, setTick] = useState(0);
   /** How often this page has asked since anything changed. */
+  const [line, setLine] = useState<Line | null>(null);
   const asks = useRef(0);
   const seq = useRef(0);
   const docket = useRef<HTMLDivElement>(null);
@@ -78,8 +82,9 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   const look = async () => {
     const mine = seq.current;
     const r = await fetch(`/api/quotes/${view.id}`).catch(() => null);
-    const next = r?.ok ? ((await r.json().catch(() => null)) as QuoteView | null) : null;
+    const got = r?.ok ? ((await r.json().catch(() => null)) as QuoteView | { line: Line } | null) : null, next = got && !("line" in got) ? got : null;
     asks.current++;
+    if (got && mine === seq.current) setLine("line" in got ? got.line : null);
     if (next && mine === seq.current) { if (next.status !== view.status) asks.current = 0; setView(next); setUnsure(false); }
     setTick((n) => n + 1);
   };
@@ -92,9 +97,9 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
   useEffect(() => {
     if (busy || !(unsure || waiting || comparing || asked)) return;
     // Quick while the answer is about to come. When it takes long there is a queue, and everybody in it asking all the time only makes it slower.
-    const t = setTimeout(() => latest.current(), pause(waiting ? 900 : unsure || comparing ? 2500 : 20_000, asks.current));
+    const t = setTimeout(() => latest.current(), pause(waiting ? (line ? 5000 : 900) : unsure || comparing ? 2500 : 20_000, asks.current));
     return () => clearTimeout(t);
-  }, [tick, busy, unsure, waiting, comparing, asked, view]);
+  }, [tick, busy, unsure, waiting, line, comparing, asked, view]);
 
   const picked = {
     material: wish.materialId ?? view.materialId, colour: wish.materialId ? null : (wish.colour ?? view.colour), strength: wish.strength ?? view.strength, quality: wish.quality ?? view.quality,
@@ -129,7 +134,7 @@ export function Desk({ first, asked: wanted, who, mode, emails, place, link }: P
           {!view.over && view.part?.issues.filter((i) => !(i.code === "tiny" && view.part?.unit) && !(view.status === "needs_manual" && i.message === view.problem)).map((i) => <Notice key={i.message} className="mt-3" tone={i.severity === "blocking" && !byHand && !view.asking ? "problem" : "note"}>{i.message}</Notice>)}
         </div>
         {/* One panel, placed by the grid: beside everything on a wide screen, under the picture on a phone. */}
-        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }} /></div></div>
+        <div ref={docket} className="scroll-mt-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"><div className="lg:sticky lg:top-5"><Panel {...{ view, line, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }} /></div></div>
         <div className="min-w-0 lg:col-start-1">
           {!view.over && view.part && (
             <div className="mt-2 grid gap-10">
@@ -247,9 +252,11 @@ function Workings({ view }: { view: QuoteView }) {
 
 /* ---- the price, the delivery and the payment ------------------------------------------------ */
 
-type PanelProps = { view: QuoteView; wish: Change; busy: boolean; unsure: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; link: string | null; change: (c: Change) => void; look: () => void };
+type PanelProps = { view: QuoteView; line: Line | null; wish: Change; busy: boolean; unsure: boolean; error: string; ready: boolean; waiting: boolean; who: Who; mode: Props["mode"]; emails: boolean; place: Suburb | null; link: string | null; change: (c: Change) => void; look: () => void };
 
-function Panel({ view, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }: PanelProps) {
+/** For the rare hour when everybody uploads at once. Waiting is easier when somebody says how long. */
+const InLine = ({ ahead, minutes }: Line) => <p className="figures mt-4 text-sm">{ahead < 5000 ? count(ahead, "file is", "files are") : "Thousands of files are"} in front of yours{minutes ? <>, so it takes about <b>{minutes < 90 ? count(minutes, "minute") : `${Math.round(minutes / 60)} hours`}</b></> : ""}. You can close this page. The price will be here when you come back to it.</p>;
+function Panel({ view, line, wish, busy, unsure, error, ready, waiting, who, mode, emails, place, link, change, look }: PanelProps) {
   const p = view.price, t = view.timing, speck = speckOf(view.part), byHand = ["needs_manual", "manual_requested"].includes(view.status);
   const [sure, setSure] = useState(false);
   const lines: PriceLine[] = p ? [
@@ -277,7 +284,7 @@ function Panel({ view, wish, busy, unsure, error, ready, waiting, who, mode, ema
           {/* In one place whatever the slicer finds, so a suburb they are typing outlives its answer. */}
           {!(byHand && (view.hand.length || view.asking)) && <Where {...{ view, wish, place, change }} />}
           {byHand ? <ByHand {...{ view, link, emails, busy, change, look }} /> : waiting && !p ? (
-            <div className="mt-6"><Working>{view.status === "analysing" ? "Reading the file and measuring the part." : <>Slicing it for {view.printer ? <>a {view.printer.model} in {view.printer.suburb}</> : "the nearest printer"}. This usually takes under a minute.</>}</Working></div>
+            <div className="mt-6"><Working>{view.status === "analysing" ? "Reading the file and measuring the part." : <>Slicing it for {view.printer ? <>a {view.printer.model} in {view.printer.suburb}</> : "the nearest printer"}. This usually takes under a minute.</>}</Working>{line && line.ahead >= 5 && <InLine {...line} />}</div>
           ) : p && (
             <div className={cx("mt-5 transition-opacity", busy && "opacity-50")} aria-busy={busy}>
               <Docket lines={lines} totalCents={p.totalCents} foot={p.gstIncludedCents ? `Includes ${money(p.gstIncludedCents)} GST` : "This maker is not registered for GST"} />
@@ -359,6 +366,7 @@ function Pay({ view, busy, who, mode, emails, look }: { view: QuoteView; busy: b
           <Submit className="w-full" busy="Opening payment" disabled={busy}>{`Pay ${money(total)}`}</Submit>
           <FormMessage />
           <p className="mt-3 text-sm text-ash">{mode === "simulated" ? "Test site. No card is asked for and no money moves." : "You pay on Stripe’s secure page. The maker is paid after your print arrives."}</p>
+          <Agree by="paying" also="you are 18 or older" refunds />
         </Form>
       )}
       <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-5"><Bagged {...{ view, changing: busy, look }} /></div>

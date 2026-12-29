@@ -34,7 +34,7 @@ export function NameTag({ tag: t, href, as: Name = "p", className, children, big
 export function BlankTag({ href, does, children, className }: { href: string; does: string; children: ReactNode; className?: string }) {
   return (
     <Link href={href} className={cx("group relative flex flex-col rounded-[9px] border-2 border-dashed border-print p-1 text-paper", className)}>
-      <span className="flex min-h-7 items-center rounded-[5px] border-b-2 border-dashed border-print/60 px-2.5 text-sm leading-tight font-bold">{does}</span>
+      <span className="flex min-h-7 items-center rounded-[5px] border-b-2 border-dashed border-print/60 bg-mat px-2.5 text-sm leading-tight font-bold">{does}</span>
       <span className="px-2.5 pt-2 pb-1.5"><span className="block font-marker text-[2rem] leading-[1.05] font-bold">You?</span><span className="mt-1 block text-sm leading-snug group-hover:underline">{children}</span></span>
     </Link>
   );
