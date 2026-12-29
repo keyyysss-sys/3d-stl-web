@@ -54,7 +54,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 COPY --from=deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=orca /opt/orcaslicer /opt/orcaslicer
 # Stops here, naming the library, if the slicer could not start.
-RUN ! LD_LIBRARY_PATH=/opt/orcaslicer/lib/orca-runtime:/opt/orcaslicer/bin ldd /opt/orcaslicer/bin/orca-slicer | grep "not found"
+RUN libs="$(LD_LIBRARY_PATH=/opt/orcaslicer/lib/orca-runtime:/opt/orcaslicer/bin ldd /opt/orcaslicer/bin/orca-slicer)" && ! echo "$libs" | grep "not found"
 ENV NODE_ENV=production STORAGE_LOCAL_DIR=/files
 RUN mkdir /files && chown ubuntu:ubuntu /files
 WORKDIR /app

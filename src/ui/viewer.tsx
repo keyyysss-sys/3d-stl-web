@@ -31,15 +31,21 @@ export function Viewer({ meshId, size, bed = null, colour = "#ffc800", slicing =
     const el = host.current;
     let gone = false;
     setState("loading");
-    build(el, meshId, size).then((s) => {
-      if (gone) return s.stop();
-      scene.current = s;
-      s.bed(now.current.bed);
-      s.paint(now.current.colour);
-      s.slicing(now.current.slicing);
-      setState("ready");
-    }, () => !gone && setState("failed"));
-    return () => { gone = true; scene.current?.stop(); scene.current = null; };
+    // Drawing in 3D takes more code than the rest of the page together. On a phone the part is far down, and most people never get there.
+    const near = new IntersectionObserver(([at]) => {
+      if (!at.isIntersecting) return;
+      near.disconnect();
+      build(el, meshId, size).then((s) => {
+        if (gone) return s.stop();
+        scene.current = s;
+        s.bed(now.current.bed);
+        s.paint(now.current.colour);
+        s.slicing(now.current.slicing);
+        setState("ready");
+      }, () => !gone && setState("failed"));
+    }, { rootMargin: "50% 0px" });
+    near.observe(el);
+    return () => { gone = true; near.disconnect(); scene.current?.stop(); scene.current = null; };
     // The mesh decides everything about the scene. Size always arrives with it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meshId]);

@@ -124,4 +124,3 @@ export async function listDesigners(f: { slug?: string; specialisationId?: strin
   const { specs, services, portfolio } = await detailsOf(rows.map((r) => r.id));
   return rows.map((r) => ({ ...r, specs: specs.filter((s) => s.designerId === r.id), services: services.filter((s) => s.designerId === r.id), portfolio: portfolio.filter((p) => p.designerId === r.id) }));
 }
-export type ListedDesigner = Awaited<ReturnType<typeof listDesigners>>[number];

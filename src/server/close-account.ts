@@ -142,7 +142,7 @@ async function closeUser(tx: Conn, me: string, note: (n: number | null, say: (n:
   const { rowCount: deleted } = await tx.execute(sql`delete from users u where u.id = ${me} and not exists (select 1 from makers where user_id = u.id) and not exists (select 1 from designers where user_id = u.id)
     and not exists (select 1 from transfers where payee_user_id = u.id) and not exists (select 1 from payout_accounts where user_id = u.id)`);
   if (!deleted) {
-    for (const t of [schema.sessions, schema.accounts, schema.addresses, schema.savedItems, schema.notifications] as const) await tx.delete(t).where(eq(t.userId, me));
+    for (const t of [schema.sessions, schema.accounts, schema.savedItems, schema.notifications] as const) await tx.delete(t).where(eq(t.userId, me));
     await tx.update(U).set({ name: NOBODY, email: `closed-${me}@account.invalid`, emailVerified: false, image: null }).where(eq(U.id, me));
   }
   note(1, () => "Delete their sign-in, saved things and notices");

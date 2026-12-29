@@ -90,7 +90,9 @@ docker compose build && docker compose up -d
 
 The release step runs first, and every part of it is safe to repeat. Orders being priced or emailed carry on, because work waits in the database.
 
-To go back, start the images from before. That works as long as the new version's migrations only added things. Keep to that: stop using a column in one release and drop it in a later one.
+To go back, start the images from before. That works as long as the new version's migrations only added things. Keep to that: stop using a column in one release and drop it in a later one. `0019_rules_the_database_keeps.sql` is the one exception: it drops a column and an empty table, because nobody was running the site yet. So a version from before it does not run on a database from after it.
+
+That migration also checks each row that is there by itself. If one breaks a rule, it stops with the name of the rule and changes nothing. The rules about several rows, such as a refund and its order, only look at what is written from then on.
 
 ## Growing
 
@@ -110,7 +112,51 @@ So a busy hour is about workers. In this order:
 - **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`), then put a load balancer in front and set `TRUSTED_PROXIES`. Copies on one machine tell each other about every change. Different machines do not, so there a design that was taken down can stay on a list for a few minutes and its page for up to one. Its files and its price close at once everywhere.
 - **Database connections:** each copy of the site and each worker uses up to ten, and Postgres allows 100 unless you change it. Eight copies and one worker fit. For more, raise `max_connections` or put a pooler in front. Supabase already has one: its smallest size lets 200 connections in and gives the database 15 at a time.
 - **A shared cache such as Redis:** only worth it once there are several site machines. On one machine the site already keeps what everybody sees in memory. When 1,000 people opened the list of designs at the same moment, the database was asked 21 times.
-- **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
+- **A CDN in front:** see the next part. Somebody who only looks around is then no work for the site at all, or nearly.
+
+### A crowd on one day
+
+For a launch or a mention on television. **One server cannot carry 100,000 people at the same moment.** A CDN can, if it may keep the pages, and here it may: whoever only looks around gets no cookie, and the same page as everybody else.
+
+A hundred thousand people who each open a page every half minute are about 3,300 pages a second. What of that reaches your server:
+
+| Who | What the server does | How much to have |
+| --- | --- | --- |
+| Those who look around, usually nearly all | About 9 pages a second, to renew the CDN's copies, and one small message from each visit that counts it. With 100,000 on the site that was half of one processor. A real CDN has many places that each ask by themselves, and those get a copy from memory | A small server |
+| Those who have uploaded, saved or bought something. Their pages are theirs alone, so no CDN may keep them | Draws each one. This machine managed about 70 a second beside the database and the visitors, or 15 to 28 ms of one processor for each | If they are 5 in 100, that is about 170 pages a second: 4 to 6 processors for the site alone. Twice that to be safe |
+| Those who upload a part | One to six slicer runs each | 20 runs a minute for every 4 processors. **If 1 in 100 uploads something in the first hour, that is 1,000 parts and at least 50 minutes of one worker.** People see how many are ahead of them and may close the page |
+| Those who pay | About 180 ms from opening a design to the order | Five new buyers a second on 4 processors. They go in front of everybody who only looks |
+
+If it is still too much, the site says so. Each copy draws four pages at a time and lets 200 wait. Everybody after that gets a small page that tries again by itself in 10 to 24 seconds.
+
+**CloudFront.** Set these on the behaviour for everything (`*`):
+
+- Cache policy: `UseOriginCacheControlHeaders-QueryStrings`. It [follows our headers and keeps answers apart by address and by cookie](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html)
+- Origin request policy: `AllViewer`, or the site cannot tell a page from a part of a page
+- Allowed methods: all of them. Compress: on
+
+**Cloudflare.** It [does not keep pages unless told to](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/), and it does not look at cookies by itself. So it needs two [cache rules](https://developers.cloudflare.com/cache/how-to/cache-rules/), in this order:
+
+1. When the address does not start with `/api/`: **Eligible for cache**, with the edge and browser times left to our headers
+2. When the cookie contains `fettle`: **Bypass cache**. [Their own example](https://developers.cloudflare.com/cache/how-to/cache-rules/examples/bypass-cache-on-cookie/) shows how. The last rule that fits wins, so this one has to be last. **Without it, somebody who is signed in sees the page of a stranger who is not.** Nobody ever sees somebody else's page: those are never offered to a CDN
+
+**Any CDN:** raise `TRUSTED_PROXIES` by one, or everybody counts as one visitor and is told that they tried too often. Let only the CDN reach the server, or somebody can go around it and claim any address. Do not tell it to keep pages for longer than we say.
+
+**Then look whether it works.** Ask for the same page three times. The third answer should say that it came from the CDN: `x-cache: Hit from cloudfront`, or `cf-cache-status: HIT`.
+
+```bash
+for i in 1 2 3; do curl -s -o /dev/null -D - -H "accept-encoding: gzip" https://YOUR-ADDRESS/designs | grep -i -E "cache|^HTTP"; done
+```
+
+With a cookie it must never be a hit:
+
+```bash
+curl -s -o /dev/null -D - -H "accept-encoding: gzip" -H "cookie: fettle_visitor=3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5c" https://YOUR-ADDRESS/designs | grep -i -E "cache|^HTTP"
+```
+
+**Supabase's Free plan is too small for this.** It [holds](https://supabase.com/docs/guides/platform/billing-on-supabase) 1 GB of files, 500 MB of database and 5 GB of traffic a month. One file may have 50 MB there, so twenty big ones fill it. It also has no backups. The first paid plan includes 100 GB, 8 GB and 250 GB.
+
+None of this was tried with a real CDN. It was tried with nginx in its place, on one machine: see [STATUS](STATUS.md#what-was-run).
 
 ## Backups
 
@@ -151,16 +197,19 @@ To use it, on this machine or a new one, change `fettle` at the end of `DATABASE
 | Ask | Good answer |
 | --- | --- |
 | `GET /api/health` on the site | `200`. It can reach its database |
-| `GET :3001/` on the worker | `200`. It has done something in the last ten minutes |
+| `GET /api/health/worker` on the site | `200`. Nothing that should start within seconds has waited more than ten minutes. `503` means that the worker has stopped or cannot keep up, or that the database is away |
+| `GET :3001/` on the worker | `200`. It has read its queue in the last ten minutes |
 | The first staff page | Nothing overdue. It lists everything that needs a person, and how long the oldest has waited |
 
-Point an uptime checker at the first. Compose does not open the worker's port to the outside, so on the machine itself `docker compose ps` says whether each part is healthy. The app's own log lines are one line of JSON each, without email addresses or keys. Next.js prints its own in plain text.
+**Point an uptime checker at the first two, and have it reach you by text message or by an email of its own.** The worker sends all our emails, so when it stops, no email from the site can tell you. A load balancer should look only at the first: a stopped worker is no reason to take the site away. Compose does not open the worker's port to the outside, so on the machine itself `docker compose ps` says whether each part is healthy. The app's own log lines are one line of JSON each, without email addresses or keys. Next.js prints its own in plain text.
 
 ## When something is wrong
 
 | What you see | Likely reason | What to do |
 | --- | --- | --- |
 | Prices stay on "Working out your price" | No worker is running, or it has too much to do | Check the worker's health and **System → Everything the worker does**. Add a worker |
+| "Background tasks nobody is doing" on the first staff page | The worker has stopped, or has far too much to do. Customers can still pay, but no email, offer to a maker or payment goes out | `docker compose ps` and `docker compose logs worker` on the server. Start it again, and it catches up by itself |
+| Somebody mentions a code like E-7K3M9Q | Something broke on our side while they used the site | Search the site's log for the code. That line says what happened |
 | Every part needs a price by hand | No slicer profiles, or no live printer that suits | **System** says how many profiles there are. If none, run the release step again |
 | An email says Stripe's messages are not reaching us, or one could not be handled | The address or a secret in Stripe is wrong. Orders are still marked paid, because the site asks Stripe itself, but slower. Refunds, disputes and payouts that change in Stripe are not noticed | Stripe's dashboard shows failed deliveries, and **System** shows any we refused. Usually a wrong `STRIPE_WEBHOOK_SECRETS`. Fix it and have Stripe send them again |
 | Somebody who paid is told to wait | The worker is stopped, or Stripe is not answering | Check the worker. The order catches up by itself |

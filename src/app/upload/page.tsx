@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Agree } from "@/ui/agree";
 import Link from "@/ui/link";
 import { io } from "next/cache";
 import { Suspense } from "react";
@@ -33,6 +34,7 @@ export default function Page({ searchParams }: PageProps<"/upload">) {
       <div className="wrap pb-20">
         <PageHead title="Upload a 3D file">You will see the price before you tell us who you are.</PageHead>
         <ModelDrop limit={<Suspense><Limit /></Suspense>} />
+        <Agree by="uploading a file" also="you are allowed to have it printed" />
         <dl className="mt-12 grid gap-x-10 gap-y-8 md:grid-cols-3">
           {NOTES.map(([t, d]) => <div key={t} className="border-t-[3px] border-ink pt-4"><dt className="text-lg font-extrabold tracking-tight">{t}</dt><dd className="mt-2 font-text text-[1.0625rem] leading-relaxed">{d}</dd></div>)}
         </dl>

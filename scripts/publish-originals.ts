@@ -42,7 +42,7 @@ for (const [i, o] of ORIGINALS.entries()) {
   const image = `/renders/${o.slug}.webp`, drawn = existsSync(`public${image}`);
   const values = {
     title: o.title, summary: o.summary, description: o.description, creatorName: `${BRAND.name} originals`, categoryId: o.categoryId, into: o.into ?? [], licenceId: "original", modelFileId, contentSha: sha, tint: drawn ? await shade(`public${image}`) : o.field,
-    imagePath: drawn ? image : null, imageNote: "Drawn from the slicer's own toolpath for this file. Not a photo.", shownColour: o.filament,
+    imagePath: drawn ? image : null, imageNote: "Drawn from the slicer's own toolpath for this file. Not a photo: we have not printed this one yet.", shownColour: o.filament,
     defaultMaterialId: o.materialId, defaultStrength: o.strength, needsSupports: false,
     search: searchText({ title: o.title, summary: o.summary, description: o.description, creatorName: "" }, `${o.keywords} ${intoText(o.into ?? [])}`),
   };

@@ -1,3 +1,5 @@
+The files here are cut from the original with scripts/make-fonts.py: fewer weights, and the rarer letters in a file of their own.
+
 Google Inc.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -1,5 +1,6 @@
 "use client";
 
+import { Agree } from "@/ui/agree";
 import Link from "@/ui/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useOptimistic, useState, useTransition } from "react";
@@ -107,7 +108,7 @@ export function Bag({ parcels, stuck, payFor, who, mode, emails, signedIn }: { p
               <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" defaultValue={who.email} hint="For your receipt and tracking. No account needed." />
               {emails && <RemindTick />}
               {posted.length > 0 && <><TextField label="Street address" name="line1" autoComplete="shipping address-line1" defaultValue={who.line1} /><TextField label="Unit or company" name="line2" autoComplete="shipping address-line2" defaultValue={who.line2} optional /><SuburbField label="Suburb" value={to} /></>}
-              <div><Submit className="w-full" busy="Opening payment" disabled={busy}>{`Pay ${money(items + post)}`}</Submit><FormMessage /><p className="mt-3 text-sm text-ash">{mode === "simulated" ? "Test site. No card is asked for and no money moves." : "You pay on Stripe’s secure page. Each maker is paid after your print arrives."}</p></div>
+              <div><Submit className="w-full" busy="Opening payment" disabled={busy}>{`Pay ${money(items + post)}`}</Submit><FormMessage /><p className="mt-3 text-sm text-ash">{mode === "simulated" ? "Test site. No card is asked for and no money moves." : "You pay on Stripe’s secure page. Each maker is paid after your print arrives."}</p><Agree by="paying" also="you are 18 or older" refunds /></div>
             </Form>
           ))}
         </div>

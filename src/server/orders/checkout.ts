@@ -165,4 +165,3 @@ async function buy(viewer: Viewer, i: Buy): Promise<{ url: string }> {
 }
 
 export type { Draft, Order };
-export const ordersInCheckout = (conn: Conn, checkoutId: string) => conn.select().from(O).where(eq(O.checkoutId, checkoutId));

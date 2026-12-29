@@ -18,7 +18,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "star-knob-m8", title: "Star knob for an M8 bolt", categoryId: "workshop", into: ["woodwork", "bikes", "fixing"], materialId: "petg", strength: "strong", filament: "#ffc800", field: "#ffe27a", featured: 1,
     summary: "Six lobes, 54 mm across. Press in a standard M8 hex bolt and tighten by hand.",
-    description: "Turns an ordinary M8 bolt into a hand screw for a jig, a saw fence, a bike rack or a clamp. The hex pocket is 13.2 mm across the flats and 5.7 mm deep, so a zinc-plated bolt head presses in with a tap and stays there.\n\nThe six lobes are wide enough to grip with gloves on. It prints flat with no supports.",
+    description: "Turns an ordinary M8 bolt into a hand screw for a jig, a saw fence, a bike rack or a clamp. The hex pocket is 13.2 mm across the flats and 5.7 mm deep, which is a tight fit for a zinc-plated bolt head.\n\nThe six lobes are wide enough to grip with gloves on. It prints flat with no supports.",
     keywords: "handle clamp jig bolt screw hand tighten knob replacement bike rack fence",
     build: () => {
       const lobes = merge(circle(17), ...Array.from({ length: 6 }, (_, i) => circle(8.2, 72).translate([18.6 * Math.cos((i * TAU) / 6), 18.6 * Math.sin((i * TAU) / 6)]))).offset(4, "Round", 2, 64).offset(-4, "Round", 2, 64);
@@ -29,7 +29,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "fluted-planter", title: "Fluted planter with drip tray", categoryId: "garden", into: ["gardening"], materialId: "petg", strength: "everyday", filament: "#c4552d", field: "#e9a184", featured: 2,
     summary: "A pot 119 mm across with drainage holes, and a matching tray to catch the water.",
-    description: "96 mm tall, and wide enough to repot anything from a 100 mm nursery pot. Five holes in the base let water out into the tray, which has raised ridges so roots never sit in it.\n\nThe flutes are not only for looks. They stiffen a thin wall, so the pot uses less plastic than a plain one the same size.",
+    description: "96 mm tall, and wide enough to repot anything from a 100 mm nursery pot. Five holes in the base let water out into the tray, which has raised ridges to keep the roots out of it.\n\nThe flutes are not only for looks. They stiffen a thin wall, so the pot uses less plastic than a plain one the same size.",
     keywords: "pot plant planter garden drip tray saucer drainage indoor herb succulent",
     build: () => {
       const n = 24, flute = (r: number) => wave((t) => r - 2.6 * Math.abs(Math.sin((n * t) / 2)) ** 1.4, 960);
@@ -46,7 +46,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "phone-stand", title: "One-piece phone stand", categoryId: "desk", materialId: "pla", strength: "everyday", filament: "#2f5fd0", field: "#9db7f0", featured: 3,
     summary: "Holds a phone at 66 degrees, upright or sideways, with a gap for the charger.",
-    description: "One loop of plastic with nothing to assemble. The ledge is 14 mm deep, which takes most phones in a slim case, and a 15 by 11 mm window lets a charging plug pass through from below.\n\nIt prints on its side, so the layers follow the loop and it flexes a little instead of snapping.",
+    description: "One loop of plastic with nothing to assemble. The ledge is 14 mm deep, which takes most phones in a slim case, and a 15 by 11 mm window lets a charging plug pass through from below.\n\nIt prints on its side, so the layers follow the loop. That is the stronger way round.",
     keywords: "phone mobile holder dock charger desk stand tablet",
     build: () => {
       const a = (66 * Math.PI) / 180, u: P = [Math.cos(a), Math.sin(a)], n: P = [-u[1], u[0]], g: P = [24, 2.2];
@@ -60,8 +60,8 @@ export const ORIGINALS: Original[] = [
   },
   {
     slug: "control-knob-6mm", title: "Control knob, 6 mm D-shaft", categoryId: "parts", into: ["music", "electronics", "fixing"], materialId: "petg", strength: "strong", filament: "#1f2023", field: "#a9adb3", featured: 4,
-    summary: "A 32 mm grip on a 36 mm skirt, for heaters, amplifiers and appliances with a half-moon shaft.",
-    description: "Fits the common 6 mm shaft with one flat side, 4.6 mm across the flat. The skirt is hollow so it sits close to the panel, and the groove on top points the same way as the flat.\n\nMeasure your shaft before ordering. If yours is a different size, ask a designer to change the bore. It is a quick job.",
+    summary: "A 32 mm grip on a 36 mm skirt, for amplifiers, fans and other things with a half-moon shaft.",
+    description: "Fits the common 6 mm shaft with one flat side, 4.6 mm across the flat. The skirt is hollow so it sits close to the panel, and the groove on top points the same way as the flat.\n\nNot for a stove or a heater, because this plastic goes soft when it gets hot.\n\nMeasure your shaft before ordering. If yours is a different size, ask a designer to change the bore. It is a quick job.",
     keywords: "knob dial oven stove heater amplifier replacement appliance shaft potentiometer",
     build: () => {
       const n = 36, grip = wave((t) => 15.6 + 0.55 * Math.cos(n * t), 1080);
@@ -98,7 +98,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "twist-pen-pot", title: "Twisted pen pot", categoryId: "desk", into: ["craft"], materialId: "pla", strength: "everyday", filament: "#e8a33d", field: "#f6d6a0", featured: 7,
     summary: "Ten facets turning through a fifth of a circle. Holds about twenty pens.",
-    description: "Straight-sided on the inside, twisted on the outside. The facets catch the light as you walk past and hide layer lines better than a plain cylinder.\n\n84 mm across and 102 mm tall, with a thick base so it does not tip over when you drop scissors in.",
+    description: "Straight-sided on the inside, twisted on the outside. The facets catch the light as you walk past and hide layer lines better than a plain cylinder.\n\n84 mm across and 102 mm tall, with a thick base to keep it steady.",
     keywords: "pencil pen pot holder cup desk tidy scissors brush",
     build: () => {
       const ten = poly(Array.from({ length: 10 }, (_, i) => { const t = (i * TAU) / 10, r = i % 2 ? 42 : 38.4; return [r * Math.cos(t), r * Math.sin(t)] as P; })).offset(-0.6, "Round", 2, 24).offset(0.6, "Round", 2, 24);
@@ -108,7 +108,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "coat-hook", title: "Heavy coat hook", categoryId: "home", materialId: "petg", strength: "strong", filament: "#f0ede6", field: "#cfc9bd",
     summary: "Two screws, one deep hook. For winter coats, helmets and school bags.",
-    description: "The hook is printed lying down, so every layer runs from the wall out to the tip. That is the strong way round. Fix it to a stud or use wall plugs, with two countersunk screws up to 4.5 mm.\n\n92 mm tall, and reaches 56 mm out from the wall.",
+    description: "The hook is printed lying down, so every layer runs from the wall out to the tip. That is the strong way round. Fix it to a stud or use wall plugs, with two countersunk screws up to 4.5 mm.\n\nWe have not load-tested it, so start with something that may fall. 92 mm tall, and reaches 56 mm out from the wall.",
     keywords: "hook hanger coat bag helmet wall mount hallway school",
     build: () => {
       const plate = poly([[0, 0], [6.5, 0], [6.5, 92], [0, 92]]).offset(-1.5, "Round", 2, 32).offset(1.5, "Round", 2, 32);
@@ -120,8 +120,8 @@ export const ORIGINALS: Original[] = [
   },
   {
     slug: "cable-comb", title: "Five-slot cable comb", categoryId: "desk", into: ["electronics"], materialId: "petg", strength: "everyday", filament: "#4a4f57", field: "#b9bdc4",
-    summary: "Screws under the edge of a desk and stops chargers falling behind it.",
-    description: "Each slot has a narrow mouth and a wider seat, so a cable clicks in and stays until you pull it. Seats are 7 mm, right for phone, laptop and monitor cables.\n\nTwo countersunk holes take 4 mm screws. Double-sided tape works on glass and metal desks.",
+    summary: "Screws under the edge of a desk, so that chargers do not fall behind it.",
+    description: "Each slot has a narrow mouth and a wider seat, so that a cable clicks in. Seats are 7 mm, right for phone, laptop and monitor cables.\n\nTwo countersunk holes take 4 mm screws. Double-sided tape works on glass and metal desks.",
     keywords: "cable tidy organiser charger cord desk management clip wire",
     build: () => {
       const slot = (x: number) => merge(circle(3.6, 48).translate([x, -2]), poly([[x - 2.3, -2], [x + 2.3, -2], [x + 2.6, -9], [x + 4.6, -14], [x - 4.6, -14], [x - 2.6, -9]]));
@@ -132,7 +132,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "hex-key-stand", title: "Hex key stand", categoryId: "workshop", into: ["bikes", "woodwork"], materialId: "pla", strength: "everyday", filament: "#c9382b", field: "#eda59d",
     summary: "Nine keys from 1.5 to 10 mm, in order, with the size next to each hole.",
-    description: "Holds a full metric set the right way up, so you can see which one is missing. The top is stepped in two rows to keep the long keys behind the short ones.\n\nHoles are 0.3 mm over size. Weighs enough to stay put, and there is room underneath for a rubber foot in each corner.",
+    description: "Holds a full metric set the right way up, so you can see which one is missing. The top is stepped in two rows to keep the long keys behind the short ones.\n\nHoles are 0.3 mm over size. There is room underneath for a rubber foot in each corner.",
     keywords: "allen key hex wrench holder rack organiser tool garage bench",
     build: () => {
       const base = all(chamfered(roundRect(128, 25, 5), 26, 1.4).translate([0, -11.5, 0]), chamfered(roundRect(128, 27, 5), 42, 1.4).translate([0, 11.5, 0]));
@@ -147,7 +147,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "soap-rest", title: "Slatted soap rest", categoryId: "kitchen", materialId: "petg", strength: "everyday", filament: "#7fb8c4", field: "#cfe4e8",
     summary: "Eleven thin ribs hold the bar up so it dries between uses.",
-    description: "Water runs straight through to the sink and air gets underneath, so soap lasts longer. The ribs dip in the middle to stop a wet bar sliding off.\n\nEvery rib starts on the print bed, which makes it quick to print and easy to rinse. 105 by 78 mm.",
+    description: "Water runs straight through to the sink and air gets underneath, so the bar can dry. The ribs dip in the middle to keep it from sliding off.\n\nEvery rib starts on the print bed, which makes it quick to print and easy to rinse. 105 by 78 mm.",
     keywords: "soap dish bathroom laundry sink drain sponge kitchen",
     build: () => {
       const n = 11, pitch = 10.2;
@@ -159,7 +159,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "bag-clip", title: "Bag sealing clip", categoryId: "kitchen", into: ["cooking", "camping"], materialId: "petg", strength: "everyday", filament: "#e2632b", field: "#f4b698",
     summary: "Fold the bag over the rod and press the channel on. 130 mm wide.",
-    description: "Seals coffee, flour, frozen peas and pet food. Fold the top of the bag over the rod, then press the channel over both. It holds better than a peg because it grips the whole width.\n\nTwo parts, printed side by side.",
+    description: "For bags of coffee, flour, frozen peas and pet food. Fold the top of the bag over the rod, then press the channel over both. It grips the whole width, where a peg holds one spot. Keep the food in its bag: no print from here is food safe.\n\nTwo parts, printed side by side.",
     keywords: "bag clip seal food coffee chips freezer kitchen pantry",
     build: () => {
       const outer = merge(circle(6.4, 96), C.square([9, 6.4]).translate([-4.5, -6.4]));
@@ -186,7 +186,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "pipe-clip-25", title: "Pipe clip, 25 mm", categoryId: "parts", into: ["gardening", "boats"], materialId: "asa", strength: "strong", filament: "#8b9099", field: "#d3d6da",
     summary: "Snap-in saddle for 25 mm conduit, poly pipe or a pool hose. Two screws.",
-    description: "Screw it down, then push the pipe in. The jaws spread and close behind it, and you can pull the pipe out again without undoing anything.\n\nMade in ASA it will sit in full sun for years. For indoor conduit, switch to PETG and it will cost a little less.",
+    description: "Screw it down, then push the pipe in. The jaws are made to spread and close behind it, and to let go when you pull.\n\nASA stands up to sunlight better than the other plastics here, so it is the one for outdoors. For indoor conduit, switch to PETG and it will cost a little less.",
     keywords: "pipe clamp conduit hose pool irrigation saddle bracket garden plumbing",
     build: () => {
       const cy = 18.4, ring = circle(16.4, 128).subtract(circle(12.75, 128)).subtract(poly([[0, 0], [-24, 24], [0, 60], [24, 24]])).translate([0, cy]);
@@ -198,8 +198,8 @@ export const ORIGINALS: Original[] = [
   },
   {
     slug: "chair-foot-25", title: "Chair foot for 25 mm tube", categoryId: "parts", into: ["fixing"], materialId: "tpu", strength: "strong", filament: "#26282c", field: "#c5b8a4",
-    summary: "Flexible cap that grips inside and out. Stops scratches and that scraping noise.",
-    description: "Slides over the end of a round 25 mm steel tube. Eight ribs inside take up small differences in size, so it stays on when you drag the chair.\n\nPrinted in flexible TPU with a 6 mm solid base, because that is the part that wears out.",
+    summary: "Flexible cap that grips inside and out. For chairs that scratch the floor and scrape.",
+    description: "Slides over the end of a round 25 mm steel tube. Eight ribs inside take up small differences in size and hold on to the tube.\n\nPrinted in flexible TPU with a 6 mm solid base, because that is the part that wears.",
     keywords: "chair leg cap foot rubber floor protector tube furniture stool replacement",
     build: () => {
       const cup = all(chamfered(circle(16.4, 128), 8, 0.6, 1.2), up(circle(16.4, 128), 24, { top: 0.93 }).translate([0, 0, 8])).subtract(rod(12.9, 40, 12.9, 128).translate([0, 0, 6]));
@@ -211,7 +211,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "marble-maze", title: "Pocket marble maze", categoryId: "play", into: ["games"], materialId: "pla", strength: "display", filament: "#b4325f", field: "#e8b2c5",
     summary: "Tilt an 8 mm ball bearing from one corner to the other. There is one way through.",
-    description: "Walls are high enough to keep the ball in when you tilt it, and low enough to fish it out. The start and finish are the two round pockets.\n\n112 mm square. You need one 8 mm ball bearing, from any bike shop.",
+    description: "Walls are high enough to keep the ball in when you tilt it, and low enough to fish it out. The start and finish are the two round pockets.\n\n112 mm square. You need one 8 mm ball bearing, from a bike shop. Not for children under three, who could swallow it.",
     keywords: "game toy maze puzzle marble ball kids travel fidget",
     build: () => {
       const n = 9, cell = 11.6, t = 1.8;
@@ -259,7 +259,7 @@ export const ORIGINALS: Original[] = [
   {
     slug: "plant-labels", title: "Garden labels, set of six", categoryId: "garden", into: ["gardening"], materialId: "petg", strength: "display", filament: "#ece7da", field: "#8fb573",
     summary: "Angled faces you can read standing up. Write on them with a paint marker.",
-    description: "Push the spike into the bed and the name faces you, not the sky. The surface is slightly rough from printing, so a paint marker or pencil holds well.\n\nEach one is 110 mm long. PETG is fine for a few seasons. Choose ASA if they will sit in full sun all year.",
+    description: "Push the spike into the bed and the name faces you, not the sky. Printed surfaces are slightly rough, which helps a paint marker or a pencil.\n\nEach one is 110 mm long. Choose ASA if they will sit in full sun all year.",
     keywords: "plant label marker garden seed herb vegetable stake sign",
     build: () => {
       const one = all(chamfered(merge(roundRect(46, 24, 5).translate([0, 36]), poly([[-6, 28], [6, 28], [4.4, -40], [0, -62], [-4.4, -40]])).offset(2, "Round", 2, 32).offset(-2, "Round", 2, 32), 2.6, 0.6), up(stroke([[0, -48], [0, 22]], 2.2), 4.6));

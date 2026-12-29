@@ -6,7 +6,7 @@ import { sliceAhead } from "@/server/catalogue/prices";
 import { db, schema } from "@/server/db";
 import { env } from "@/server/env";
 import { lanesFor } from "@/server/jobs/lanes";
-import { claim, enqueue, NEVER_ENDED, releaseStale } from "@/server/jobs/queue";
+import { claim, enqueue, markDone, NEVER_ENDED, releaseStale, workerKeepsUp } from "@/server/jobs/queue";
 import { ensureSlice } from "@/server/slicing/service";
 import { openShop, part } from "./shop";
 import { drain, maker, upload, visitor } from "./world";
@@ -23,6 +23,30 @@ async function dropConnections() {
 const taken = async (t?: Parameters<typeof claim>[1]) => (await claim("test", t))?.kind ?? null;
 const pool = () => (globalThis as unknown as { __pool: pg.Pool }).__pool;
 const inUse = () => pool().totalCount - pool().idleCount;
+
+describe("a worker that has stopped", () => {
+  const ago = (minutes: number) => ({ runAt: new Date(Date.now() - minutes * 60_000) });
+
+  it("is noticed once something quick has waited too long", async () => {
+    await enqueue(db, "email.send", { emailId: "soon" }, ago(-5));
+    await enqueue(db, "email.send", { emailId: "just due" }, ago(9));
+    await enqueue(db, "storage.remove", { key: "nobody waits for this" }, { ...ago(500), background: true });
+    expect(await workerKeepsUp()).toBe(true);
+    await enqueue(db, "email.send", { emailId: "late" }, ago(11));
+    expect(await workerKeepsUp()).toBe(false);
+  });
+
+  it("is not mistaken for a slicer with a long line in front of it", async () => {
+    for (const id of ["a", "b", "c"]) await enqueue(db, "slice.run", { sliceId: id }, ago(30));
+    expect(await workerKeepsUp()).toBe(false);
+    const job = await claim("test"); // it is on the first one
+    expect(await workerKeepsUp()).toBe(true);
+    await markDone(job!); // and between two of them
+    expect(await workerKeepsUp()).toBe(true);
+    await db.update(schema.jobs).set({ finishedAt: ago(11).runAt }).where(eq(schema.jobs.id, job!.id));
+    expect(await workerKeepsUp()).toBe(false);
+  });
+});
 
 describe("losing the database", () => {
   it("carries on with new connections, instead of stopping the whole worker", async () => {
@@ -119,7 +143,7 @@ describe("the order work is done in", () => {
     await drain();
     // Three listings of different sizes, so that each needs a run of its own.
     const strengths = ["display", "strong", "everyday"] as const, rank = [null, 2, 1];
-    await db.insert(schema.designs).values(files.map((f, i) => ({ slug: `part-${i}`, title: `Part ${i}`, summary: "A part.", categoryId: "workshop", licenceId: "original", sourceId: "originals", sourceRef: `part-${i}`, creatorName: "Us", modelFileId: f.id, status: "published" as const, defaultStrength: strengths[i], featuredRank: rank[i] })));
+    await db.insert(schema.designs).values(files.map((f, i) => ({ slug: `part-${i}`, title: `Part ${i}`, summary: "A part.", categoryId: "workshop", licenceId: "original", sourceId: "originals", sourceRef: `part-${i}`, creatorName: "Us", modelFileId: f.id, status: "published" as const, publishedAt: new Date(), defaultStrength: strengths[i], featuredRank: rank[i] })));
     expect(await sliceAhead()).toBe(3);
     const { rows } = await db.execute<{ strength: string; background: boolean }>(sql`select s.strength, j.background from jobs j join slices s on j.dedupe_key = 'slice:' || s.id where j.status = 'queued' order by j.run_at`);
     expect(rows).toEqual(["everyday", "strong", "display"].map((strength) => ({ strength, background: true })));

@@ -51,7 +51,7 @@ export async function providersToCheck() {
   const printers = (await printersOf([...makers.map((x) => x.m.id), ...lone.map((x) => x.id)], false)).map((p) => ({ ...p, changes: changes(p, p.model), unusual: p.materials.filter((x) => !models.find((m) => m.id === p.modelId)?.materials.some((y) => y.id === x.materialId)).map((x) => x.name) }));
   const [rates, { specs, services, portfolio }] = await Promise.all([ratesFor(makers.map((x) => x.m.id)), detailsOf(designers.map((x) => x.d.id))]);
   return {
-    makers: makers.map((x) => ({ ...x, before: before(x.m.displayName, x.m.abn), rates: (rates.get(x.m.id) ?? []).filter((r) => r.active).sort((a, b) => a.priceCents - b.priceCents), printers: printers.filter((p) => p.makerId === x.m.id) })),
+    makers: makers.map((x) => ({ ...x, before: before(x.m.displayName, x.m.abn), rates: (rates.get(x.m.id) ?? []).sort((a, b) => a.priceCents - b.priceCents), printers: printers.filter((p) => p.makerId === x.m.id) })),
     printers: lone.map((m) => ({ ...m, printers: printers.filter((p) => p.makerId === m.id && p.verification === "pending") })),
     designers: designers.map((x) => ({ ...x, before: before(x.d.displayName), specs: specs.filter((s) => s.designerId === x.d.id).map((s) => s.name), services: services.filter((s) => s.designerId === x.d.id), work: portfolio.filter((w) => w.designerId === x.d.id) })),
   };
@@ -61,7 +61,7 @@ export type PrinterToCheck = Awaited<ReturnType<typeof providersToCheck>>["print
 /* ------------------------------------------------------------------ orders */
 
 const DONE: OrderStatus[] = ["completed", "cancelled", "refunded"];
-const today = sql`to_char(now() at time zone 'Australia/Sydney', 'YYYY-MM-DD')`;
+const today = sql`(now() at time zone 'Australia/Sydney')::date`;
 const openProblem = sql<boolean>`(exists (select 1 from refunds r where r.order_id = ${O.id} and ${refundNeedsUs("r")}) or exists (select 1 from reports r where r.order_id = ${O.id} and r.status = 'open') or exists (select 1 from disputes d join payments p on p.id = d.payment_id where p.checkout_id = ${O.checkoutId} and d.status not in ('won','warning_closed','prevented') and d.decision is null))`;
 export const ORDER_VIEWS = { open: "Open", late: "Late", stuck: "No maker", problem: "Problems", old: "Paid long ago", done: "Finished", all: "Everything" } as const;
 export type OrderViewName = keyof typeof ORDER_VIEWS;

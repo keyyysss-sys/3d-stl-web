@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { hats } from "@/server/account";
 import { closeDb, db, schema } from "@/server/db";
 import { readableFile } from "@/server/files/access";
@@ -214,6 +214,21 @@ describe("getting something designed", () => {
     await drain({ hurry: ["order.auto-complete"] });
     expect((await db.select().from(schema.projects))[0]).toMatchObject({ stage: "approved", approvedFileId: f.id });
     expect((await orders())[0].status).toBe("completed");
+  });
+
+  it("counts the days from the day it is in Australia", async () => {
+    const d = await designer("Priya Designs"), v = visitor(), r = await createRequest(v, brief({ designerIds: [d.id] }));
+    await submitProposal(d.user.id, r.code, { priceCents: 5000, deliveryDays: 4, scope: "A gear.", revisions: 1 });
+    await acceptProposal(v, r.code, (await db.select().from(schema.proposals))[0].id);
+    // The last time it was half past ten in the evening in London, so early the next morning in Melbourne.
+    const paidAt = new Date();
+    if (paidAt.getUTCHours() < 23) paidAt.setUTCDate(paidAt.getUTCDate() - 1);
+    paidAt.setUTCHours(22, 30, 0, 0);
+    vi.useFakeTimers({ toFake: ["Date"], now: paidAt });
+    onTestFinished(() => void vi.useRealTimers());
+    await pay(stripe, (await orders())[0].checkoutId);
+    await drain();
+    expect((await db.select().from(schema.projects))[0].dueOn).toBe(new Date(paidAt.getTime() + (1 + 4) * 86_400_000).toISOString().slice(0, 10));
   });
 
   it("refuses a hand-over with nothing in it that can be printed", async () => {

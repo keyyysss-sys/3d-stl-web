@@ -22,7 +22,7 @@ async function Bar() {
       tabs={[
         { href: "/admin", label: "To do" }, { href: "/admin/orders", label: "Orders", n: n("late", "stuck", "old") }, { href: "/admin/money", label: "Money", n: n("disputes", "refunds", "transfers", "takebacks", "payouts") },
         { href: "/admin/checks", label: "New makers and designers", n: n("makers", "printers", "designers") }, { href: "/admin/designs", label: "Designs", n: n("designs") }, { href: "/admin/reports", label: "Reviews and reports", n: n("held", "reports") },
-        { href: "/admin/people", label: "People" }, { href: "/admin/system", label: "Email and system", n: n("jobs", "emails") },
+        { href: "/admin/people", label: "People" }, { href: "/admin/system", label: "Email and system", n: n("worker", "jobs", "emails") },
       ]}
     />
   );

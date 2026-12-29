@@ -43,8 +43,8 @@ export const POLICY = {
 } as const;
 
 /**
- * Who runs the site. Fill these in, have a lawyer check the terms, privacy and prohibited pages, then set `reviewed`.
- * Until then all three say they are drafts.
+ * Who runs the site. Fill these in, have a lawyer check the terms, privacy, refunds and prohibited pages, then set `reviewed`.
+ * Until then they say that they are drafts.
  */
 export const LEGAL: { reviewed: boolean; name: string; abn: string; address: string; law: string; updated: string } = {
   reviewed: false,
@@ -53,7 +53,7 @@ export const LEGAL: { reviewed: boolean; name: string; abn: string; address: str
   address: "",
   /** The state or territory whose courts hear a dispute. */
   law: "",
-  updated: "2026-12-28",
+  updated: "2026-12-29",
 };
 
 /**

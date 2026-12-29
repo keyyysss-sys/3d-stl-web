@@ -16,7 +16,7 @@ import { addPortfolioItem, removePortfolioItem } from "@/server/people/designers
 import { answerManualQuote, chooseManualQuote, requestManualQuote } from "@/server/quotes/manual";
 import { createQuote, getQuote, updateQuote } from "@/server/quotes/service";
 import { quoteView } from "@/server/quotes/view";
-import { contact, home, openShop, order, part } from "./shop";
+import { contact, home, openShop, order, part, take } from "./shop";
 import { designer, drain, maker, pay, place, upload, user, visitor } from "./world";
 
 const stripe = openShop();
@@ -99,7 +99,7 @@ describe("a design that is taken down", () => {
     // Whoever took it down is told that somebody is still waiting for one.
     const [row2] = (await findDesigns({ view: "hidden", q: null, source: null, page: 1 })).rows;
     expect([row2.title, row2.unposted]).toEqual(["Cable clip", 1]);
-    await db.update(schema.orders).set({ status: "completed" });
+    await take(undefined, "completed");
     expect((await findDesigns({ view: "hidden", q: null, source: null, page: 1 })).rows[0].unposted).toBe(0);
     expect((await pastOrders({ userId: sam.id, visitorId: null }, 5)).orders.map((x) => x.canRepeat)).toEqual([false]);
     await list();

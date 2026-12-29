@@ -1,5 +1,5 @@
 import { describeError } from "../../lib/describe-error";
-import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 
 /** Somebody we asked says that we ask too often. That is no fault of the job, so it does not count as a try. */
@@ -53,13 +53,45 @@ export async function hurry(conn: Conn, dedupeKey: string | string[], from?: str
     .where(and(inArray(J.dedupeKey, [dedupeKey].flat()), eq(J.status, "queued"), or(eq(J.background, true), from ? sql`${theirs} is distinct from ${from}` : undefined)));
 }
 
+const list = (kinds: JobKind[]) => sql.join(kinds.map((k) => sql`${k}`), sql`, `);
 /** The two kinds that keep a processor busy. */
 export const SLOW: JobKind[] = ["model.analyse", "slice.run"];
+
+/** Work that somebody waits for starts within seconds. After this many minutes something is wrong. */
+const TOO_LONG = "10 minutes";
+/**
+ * Jobs that nobody seems to be doing. A line of files at the slicer is only busy, as long as it is working on one of them.
+ * The worker sends the emails, so when it stops it cannot say so. The staff pages and `/api/health/worker` ask this instead.
+ */
+export const LEFT_LYING = sql`jobs.status = 'queued' and not jobs.background and jobs.run_at < now() - ${TOO_LONG}::interval and (jobs.kind not in (${list(SLOW)})
+  or (not exists (select 1 from jobs d where d.status = 'running' and d.kind in (${list(SLOW)}) and d.locked_at > now() - ${TOO_LONG}::interval)
+    and not exists (select 1 from jobs d where d.status = 'done' and d.kind in (${list(SLOW)}) and d.finished_at > now() - ${TOO_LONG}::interval)))`;
+export async function workerKeepsUp(): Promise<boolean> {
+  return !(await db.execute(sql`select 1 from jobs where ${LEFT_LYING} limit 1`)).rows.length;
+}
 
 /** Whether anybody else is waiting for a file to be read or sliced right now. */
 export async function othersWait(from: string): Promise<boolean> {
   const { rows } = await db.execute(sql`select 1 from jobs where status = 'queued' and not background and run_at <= now() and kind in (${list(SLOW)}) and payload ->> 'from' is distinct from ${from} limit 1`);
   return rows.length > 0;
+}
+
+/** How many files the workers got through in the last five minutes. Asked for all the time when there is a line, and it hardly changes. */
+let pace = { at: 0, files: 0 };
+/**
+ * How many files are read or sliced before the first of these jobs, and how long that takes going by the last five minutes. Null when it is not
+ * in a line, because it is being worked on or next.
+ */
+export async function lineFor(keys: SQL): Promise<{ ahead: number; minutes: number | null } | null> {
+  const { rows: [{ ahead }] } = await db.execute<{ ahead: number }>(sql`
+    with mine as (select min(run_at) as at from jobs where status = 'queued' and not background and dedupe_key in (${keys}))
+    select count(*)::int as ahead from (select 1 from jobs, mine where status = 'queued' and not background and run_at < mine.at and kind in (${list(SLOW)}) limit 5000) before`);
+  if (!ahead) return null;
+  if (Date.now() - pace.at > 15_000) {
+    const { rows: [{ files }] } = await db.execute<{ files: number }>(sql`select count(*)::int as files from jobs where status = 'done' and kind in (${list(SLOW)}) and finished_at > now() - interval '5 minutes'`);
+    pace = { at: Date.now(), files };
+  }
+  return { ahead, minutes: pace.files ? Math.ceil((ahead / pace.files) * 5) : null };
 }
 
 /** Nobody waits for this, but somebody would like to see it. */
@@ -70,7 +102,6 @@ export async function soon(conn: Conn, dedupeKeys: string[]): Promise<void> {
 
 /** What one lane of a worker takes on. Leave everything out for all of it. */
 export type Takes = { only?: JobKind[]; except?: JobKind[]; background?: boolean };
-const list = (kinds: JobKind[]) => sql.join(kinds.map((k) => sql`${k}`), sql`, `);
 
 /** Takes the next due job: the longest waiting that somebody waits for, or else the oldest of the rest. SKIP LOCKED lets any number of workers share the table. */
 export async function claim(workerId: string, t: Takes = {}): Promise<Job | null> {

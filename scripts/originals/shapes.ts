@@ -17,7 +17,6 @@ export const rod = (r: number, h: number, r2 = r, seg = 72) => M.cylinder(h, r, 
 export const up = (c: CrossSection, h: number, o: { twist?: number; top?: number; steps?: number } = {}) => M.extrude(c, h, o.steps ?? (o.twist || o.top ? 48 : 0), o.twist ?? 0, [o.top ?? 1, o.top ?? 1]);
 export const all = (...m: Manifold[]) => M.union(m);
 export const merge = (...c: CrossSection[]) => C.union(c);
-export const spin = (c: CrossSection, seg = 180) => M.revolve(c, seg);
 
 /** A line drawn with a round pen. Good for hooks, clips and numerals. */
 export function stroke(pts: P[], width: number, closed = false): CrossSection {

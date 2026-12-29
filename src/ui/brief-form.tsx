@@ -1,6 +1,7 @@
 "use client";
 
 import { sendBrief } from "@/app/actions/briefs";
+import { Agree } from "./agree";
 import { Choices, Form, MoneyField, SelectField, Submit, TextArea, TextField } from "./form";
 import { FilesField } from "./drop";
 import { KIND, URGENCY } from "./words";
@@ -45,6 +46,7 @@ export function BriefForm({ fix, words, specialisationId, kinds, ask, service, n
       <div>
         <Submit busy="Saving your brief" className="w-full sm:w-auto">{ask ? `Send to ${ask.name}` : "Choose who to ask"}</Submit>
         <p className="mt-3 text-sm text-ash">{ask ? "You can add more designers on the next page. " : "Nothing is sent until you pick designers on the next page. "}It is free to ask, and you only pay if you accept a quote.</p>
+        <Agree by="going on" />
       </div>
     </Form>
   );

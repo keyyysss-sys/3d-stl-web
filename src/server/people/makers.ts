@@ -121,10 +121,17 @@ export async function saveShippingRates(userId: string, rates: RateInput[]): Pro
   for (const r of rates) if (r.transitDaysMax < r.transitDaysMin) throw new Refused(`${r.label}: the slowest delivery cannot be faster than the quickest.`);
   await db.transaction(async (tx) => {
     const R = schema.makerShippingRates;
-    // Rates already in a customer's quote stay on record as inactive. The others have no reason to stay.
-    await tx.update(R).set({ active: false }).where(eq(R.makerId, maker.id));
-    await tx.delete(R).where(and(eq(R.makerId, maker.id), sql`not exists (select 1 from quotes q where q.shipping_rate_id = ${R.id}::text)`));
-    if (rates.length) await tx.insert(schema.makerShippingRates).values(rates.map((r) => ({ ...r, makerId: maker.id })));
+    // Two saves at the same moment go one after the other, or both lists would stay.
+    await tx.select({ id: M.id }).from(M).where(eq(M.id, maker.id)).for("no key update");
+    const had = await tx.select().from(R).where(eq(R.makerId, maker.id));
+    // The same service keeps its number, whatever it costs now. A customer may have chosen it for something they have not paid for yet.
+    const same = (a: RateInput, b: RateInput) => a.label === b.label && a.maxGrams === b.maxGrams && a.maxLongestMm === b.maxLongestMm && a.sameStateOnly === b.sameStateOnly;
+    const now = rates.map((r) => {
+      const [was] = had.splice(had.findIndex((h) => same(h, r)) >>> 0, 1);
+      return { ...r, id: was?.id, makerId: maker.id };
+    });
+    if (had.length) await tx.delete(R).where(inArray(R.id, had.map((h) => h.id)));
+    if (now.length) await tx.insert(R).values(now).onConflictDoUpdate({ target: R.id, set: { priceCents: sql`excluded.price_cents`, transitDaysMin: sql`excluded.transit_days_min`, transitDaysMax: sql`excluded.transit_days_max` } });
   });
 }
 
@@ -134,7 +141,7 @@ export async function submitMaker(userId: string): Promise<void> {
   if (maker.status !== "draft") return;
   const [printer] = await db.select().from(P).where(and(eq(P.makerId, maker.id), ne(P.status, "retired"))).limit(1);
   if (!printer) throw new Refused("Add at least one printer first.");
-  const rates = await db.select().from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, maker.id), eq(schema.makerShippingRates.active, true)));
+  const rates = await db.select().from(schema.makerShippingRates).where(eq(schema.makerShippingRates.makerId, maker.id));
   if (maker.offersShipping && !rates.length) throw new Refused("Add at least one postage price, or switch postage off.");
   await db.update(M).set({ status: "pending_review" }).where(eq(M.id, maker.id));
 }
@@ -175,7 +182,6 @@ export async function printersOf(makerIds: string[], onlyLive: boolean) {
   const mats = rows.length ? await db.select({ pm: PM, name: schema.materials.name, position: schema.materials.position }).from(PM).innerJoin(schema.materials, eq(schema.materials.id, PM.materialId)).where(inArray(PM.printerId, rows.map((r) => r.p.id))).orderBy(schema.materials.position) : [];
   return rows.map((r) => ({ ...r.p, model: r.model, materials: mats.filter((m) => m.pm.printerId === r.p.id).map((m) => ({ ...m.pm, name: m.name })) }));
 }
-export type PrinterWithMaterials = Awaited<ReturnType<typeof printersOf>>[number];
 
 /** Whether anybody prints here: taking work, only resting, or nobody at all yet. */
 export async function whoPrints(includeDemo: boolean): Promise<"open" | "resting" | "empty"> {

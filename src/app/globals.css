@@ -26,10 +26,10 @@
   --color-stop-pale: #fbe9e7;
 
   --font-*: initial;
-  --font-main: var(--face-main), "Main stand-in", "Trebuchet MS", Arial, sans-serif;
-  --font-text: var(--face-text), "Text stand-in", Georgia, serif;
+  --font-main: var(--face-main), var(--face-main-more), "Main stand-in", "Trebuchet MS", Arial, sans-serif;
+  --font-text: var(--face-text), var(--face-text-more), "Text stand-in", Georgia, serif;
   --font-drawing: var(--face-drawing), var(--face-main), sans-serif;
-  --font-marker: var(--face-marker), var(--face-main), cursive;
+  --font-marker: var(--face-marker-more), var(--face-marker), var(--face-main), cursive;
 
   --text-*: initial;
   --text-xs: 0.8125rem;

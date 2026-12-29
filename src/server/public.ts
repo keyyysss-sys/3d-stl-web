@@ -134,7 +134,7 @@ export async function maker(slug: string) {
   if (!m) return null;
   const [printers, reviews, rates, [done]] = await Promise.all([
     printersOf([m.id], true), reviewsFor({ makerId: m.id }),
-    db.select({ label: schema.makerShippingRates.label, priceCents: schema.makerShippingRates.priceCents, min: schema.makerShippingRates.transitDaysMin, max: schema.makerShippingRates.transitDaysMax, maxGrams: schema.makerShippingRates.maxGrams, sameStateOnly: schema.makerShippingRates.sameStateOnly }).from(schema.makerShippingRates).where(and(eq(schema.makerShippingRates.makerId, m.id), eq(schema.makerShippingRates.active, true))).orderBy(schema.makerShippingRates.priceCents),
+    db.select({ label: schema.makerShippingRates.label, priceCents: schema.makerShippingRates.priceCents, min: schema.makerShippingRates.transitDaysMin, max: schema.makerShippingRates.transitDaysMax, maxGrams: schema.makerShippingRates.maxGrams, sameStateOnly: schema.makerShippingRates.sameStateOnly }).from(schema.makerShippingRates).where(eq(schema.makerShippingRates.makerId, m.id)).orderBy(schema.makerShippingRates.priceCents),
     db.select(HELPED).from(schema.orders).where(and(eq(schema.orders.makerId, m.id), eq(schema.orders.status, "completed"))),
   ]);
   return { ...m, printers, reviews, rates, finished: done.n, helped: done.people };

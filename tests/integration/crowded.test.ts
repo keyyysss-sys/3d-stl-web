@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, like, ne, sql } from "drizzle-orm";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { reviewDesign } from "@/server/admin/service";
 import { submitDesign } from "@/server/catalogue/service";
@@ -17,14 +17,14 @@ import { saveMakerProfile, savePrinter } from "@/server/people/makers";
 import { askStudentsAgain } from "@/server/people/students";
 import { PUT } from "@/app/api/files/[id]/content/route";
 import { storage } from "@/server/storage";
-import { createQuote, evaluate, getQuote } from "@/server/quotes/service";
+import { createQuote, evaluate, getQuote, lineOf, refreshQuote } from "@/server/quotes/service";
 import { quoteView } from "@/server/quotes/view";
 import { binaryStl, boxTris } from "../shapes";
 import { env, resetEnvForTests } from "@/server/env";
 import { completeUpload, startUpload } from "@/server/files/service";
 import { POLICY } from "@/config";
 import { uuidv7 } from "@/lib/ids";
-import { bought, contact, home, openShop, priced } from "./shop";
+import { bought, contact, home, openShop, ordersLike, priced } from "./shop";
 import { designer, drain, maker, pay, place, profileOf, upload, user, visitor } from "./world";
 
 /** What goes wrong only when many people are here at once, or when somebody presses a button twice. */
@@ -44,7 +44,7 @@ async function alsoPaid({ o, q }: { o: typeof schema.orders.$inferSelect; q: typ
   const quotes = await db.insert(schema.quotes).values(Array.from({ length: n }, () => ({ ...q, id: uuidv7() }))).returning({ id: schema.quotes.id });
   // Whoever paid first is served first, and that goes by id.
   const ids = quotes.map(() => uuidv7()).sort();
-  return db.insert(schema.orders).values(quotes.map((x, i) => ({ ...o, id: ids[i], code: `P-${1000 + i}`, quoteId: x.id }))).returning();
+  return ordersLike(o, quotes.map((x, i) => ({ id: ids[i], quoteId: x.id })));
 }
 
 it("never offers a maker more jobs than they said they can have, however many are paid at the same moment", async () => {
@@ -73,17 +73,19 @@ it("takes no more payments for a maker than they have places, however many peopl
   const late = buyers.filter((_, i) => said[i].status === "rejected"), dearer = said.flatMap((x) => (x.status === "rejected" ? [x.reason] : []));
   expect(dearer.every((e) => e instanceof PriceChanged)).toBe(true);
   expect(dearer[0].message).toBe("Coburg Prints cannot take this any more. This is now the price from Geelong Prints in Geelong. Please check it and confirm again.");
+  // A page that was opened and left lets go of its place after a while.
+  const opened = (minutes: number) => db.update(O).set({ createdAt: new Date(Date.now() - minutes * 60_000) }).where(eq(O.status, "awaiting_payment"));
+  const nearest = async () => (await evaluate((await db.select().from(schema.quotes).where(eq(schema.quotes.id, late[1].q.id)))[0])).printerId;
+  expect(await nearest()).not.toBe(first.printerId);
+  await opened(POLICY.placeKeptMinutes + 1);
+  expect(await nearest()).toBe(first.printerId);
+  await opened(0);
   await press(late[0], (await getQuote(late[0].v, late[0].q.id)).price!.totalCents);
 
   for (const o of await db.select().from(O).where(eq(O.status, "awaiting_payment"))) await pay(stripe, o.checkoutId);
   await drain();
   expect(await db.$count(schema.assignments, eq(schema.assignments.status, "offered"))).toBe(3);
   expect(await db.$count(O, inArray(O.status, ["needs_customer", "waitlisted"]))).toBe(0);
-
-  // A page that was opened and left lets go of its place after a while.
-  await db.update(O).set({ status: "awaiting_payment", createdAt: new Date(Date.now() - (POLICY.placeKeptMinutes + 1) * 60_000) });
-  await db.update(schema.assignments).set({ status: "withdrawn" });
-  expect((await evaluate((await db.select().from(schema.quotes).where(eq(schema.quotes.id, late[1].q.id)))[0])).printerId).toBe(first.printerId);
 });
 
 it("asks again when the print moves to another maker, even for the same price, and says so when everybody is busy", async () => {
@@ -219,7 +221,7 @@ it("works out the price somebody waits for before the prices others compare it w
     return () => quoteView(v, id);
   };
   await enqueue(db, "slice.run", { sliceId: "00000000-0000-0000-0000-000000000000" }, { dedupeKey: "slice:catalogue", background: true });
-  await db.update(schema.jobs).set({ status: "done" }).where(ne(schema.jobs.dedupeKey, "slice:catalogue"));
+  await db.update(schema.jobs).set({ status: "done", finishedAt: new Date() }).where(ne(schema.jobs.dedupeKey, "slice:catalogue"));
   const looking = [await model(21), await model(22)];
   for (const look of looking) await look();
   const J = schema.jobs, waiting = await db.select({ key: J.dedupeKey, background: J.background }).from(J).where(and(eq(J.kind, "slice.run"), eq(J.status, "queued"))).orderBy(J.background, J.runAt);
@@ -245,4 +247,29 @@ it("takes a file in bit by bit, and keeps nothing of one that is too large or cu
   expect(await send(async function* () { const mb = new Uint8Array(1024 * 1024); for (let n = 0; n <= max; n += mb.length) yield mb; })).toMatchObject({ status: 413, kept: null });
   expect(await send(async function* () { yield part.subarray(0, 100); throw new Error("the line dropped"); })).toMatchObject({ status: 500, kept: null });
   expect((await readdir(env().STORAGE_LOCAL_DIR, { recursive: true })).filter((f) => /\.[0-9a-f-]{36}$/.test(f))).toEqual([]);
+});
+
+it("tells somebody in a long line how many files are in front of theirs, and roughly how long that takes", async () => {
+  await maker("Quick", "brunswick vic");
+  const v = visitor(), to = await place("brunswick vic"), { id: fileId } = await startUpload(v, { filename: "part.stl", bytes: 684, purpose: "model" });
+  const [file] = await db.select().from(schema.files).where(eq(schema.files.id, fileId));
+  await storage().put(file.storageKey, binaryStl(boxTris(20, 20, 10)), file.contentType);
+  const slow = (n: number, minutesAgo: number, more = {}) => db.insert(schema.jobs).values(Array.from({ length: n }, () => ({ kind: "slice.run", payload: {}, runAt: new Date(Date.now() - minutesAgo * 60_000), ...more })));
+  // Twelve before it. One that nobody waits for and an email are not in its way.
+  await slow(12, 3);
+  await slow(1, 3, { background: true });
+  await slow(1, 3, { kind: "email.send" });
+  await slow(10, 9, { status: "done", finishedAt: new Date(Date.now() - 60_000) });
+  await completeUpload(v, fileId);
+  const id = await createQuote(v, { fileId }, to);
+  await slow(4, 0, { runAt: new Date(Date.now() + 60_000) });
+  // Ten in five minutes, so twelve take six.
+  expect(await lineOf(await getQuote(v, id))).toEqual({ ahead: 12, minutes: 6 });
+  // Read, but still to be sliced, which is a new place in the line.
+  await analyseFile(fileId);
+  await db.update(schema.jobs).set({ status: "done", finishedAt: new Date() }).where(eq(schema.jobs.dedupeKey, `analyse:${fileId}`));
+  expect((await refreshQuote(id)).status).toBe("slicing");
+  expect(await lineOf(await getQuote(v, id))).toMatchObject({ ahead: 12 });
+  await db.update(schema.jobs).set({ status: "running", lockedAt: new Date() }).where(like(schema.jobs.dedupeKey, "slice:%"));
+  expect(await lineOf(await getQuote(v, id))).toBeNull();
 });

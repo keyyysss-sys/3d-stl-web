@@ -10,8 +10,6 @@ const ZONES: Record<State, string> = {
   QLD: "Australia/Brisbane", SA: "Australia/Adelaide", NT: "Australia/Darwin", WA: "Australia/Perth",
 };
 
-export const zoneFor = (state: State) => ZONES[state];
-
 /** The date and hour on the wall in that state. */
 export function localClock(now: Date, state: State): { day: Day; hour: number } {
   const parts = Object.fromEntries(

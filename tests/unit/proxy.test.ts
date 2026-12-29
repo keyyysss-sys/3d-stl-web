@@ -45,14 +45,16 @@ it("needs no question for our own pictures, and refuses any other address", asyn
   expect(asked).not.toHaveBeenCalled();
 });
 
-it("remembers that somebody has only looked around, until they do something", async () => {
-  const ID2 = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5c", said = async (method: string, path: string, cookie = "") => (await proxy(new NextRequest(`https://shop.example${path}`, { method, headers: { cookie } }))).headers.getSetCookie().map((c) => c.replace(/=[\da-f-]{36};/, "=id;").replace(/; (?:Path|Expires|HttpOnly|SameSite|Secure).*?(?=;|$)/gi, ""));
-  const looking = `fettle_visitor=${ID2}; fettle_new=1`;
-  expect(await said("GET", "/designs")).toEqual(["fettle_visitor=id; Max-Age=31536000", "fettle_new=1; Max-Age=31536000"]);
-  expect([await said("GET", "/designs", looking), await said("POST", "/api/track", looking)]).toEqual([[], []]);
-  expect(await said("POST", "/designs/hook", looking)).toEqual(["fettle_new=; Max-Age=0"]);
-  // Somebody whose first request does something has never only looked.
-  expect(await said("POST", "/designs/hook")).toEqual(["fettle_visitor=id; Max-Age=31536000"]);
+it("gives a browser a number the first time it does something, and somebody who only looks nothing at all", async () => {
+  const ID2 = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5c", said = async (method: string, path: string, cookie = "") => {
+    const r = await proxy(new NextRequest(`https://shop.example${path}`, { method, headers: { cookie } }));
+    return { gets: r.headers.getSetCookie().map((c) => c.replace(/=[\da-f-]{36}.*?(Max-Age=\d+).*/, "=id; $1")), sees: (r.headers.get("x-middleware-request-cookie") ?? "as it was").replace(/=[\da-f-]{36}/, "=id"), keep: r.headers.get("cache-control") };
+  };
+  for (const method of ["GET", "HEAD"]) expect(await said(method, "/designs")).toEqual({ gets: [], sees: "as it was", keep: null });
+  expect(await said("POST", "/designs/hook")).toEqual({ gets: ["fettle_visitor=id; Max-Age=31536000"], sees: "fettle_visitor=id", keep: "private, no-store" });
+  expect(await said("POST", "/designs/hook", `fettle_visitor=${ID2}`)).toEqual({ gets: [], sees: "as it was", keep: null });
+  // A number somebody made up opens nothing.
+  expect((await said("GET", "/designs", "a=b; fettle_visitor=' or 1=1")).sees).toBe("a=b");
 });
 
 describe("a site that lacks a setting it cannot run without", () => {

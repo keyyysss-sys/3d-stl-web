@@ -20,7 +20,7 @@ type From = { state: State; postcode: string; offersShipping: boolean; offersCol
 export function makerOptions(rates: Rate[], from: From, parcel: Parcel, destState: State | null): ShippingOption[] {
   if (!from.offersShipping) return [];
   return rates
-    .filter((r) => r.active && parcel.grams <= r.maxGrams && parcel.lengthMm <= r.maxLongestMm && (!r.sameStateOnly || destState === from.state))
+    .filter((r) => parcel.grams <= r.maxGrams && parcel.lengthMm <= r.maxLongestMm && (!r.sameStateOnly || destState === from.state))
     .map((r) => ({ id: `maker:${r.id}`, method: "ship" as const, label: r.label, priceCents: r.priceCents, source: "maker" as const, transit: { min: r.transitDaysMin, max: r.transitDaysMax } }));
 }
 

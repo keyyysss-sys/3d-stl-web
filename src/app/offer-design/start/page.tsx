@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
+import { Agree } from "@/ui/agree";
 import Link from "@/ui/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
@@ -115,7 +116,7 @@ function Check({ page: { studio: s, services, work }, email, confirmed }: { page
           {pics.length < work.length && <p className="mt-4 text-sm text-ash">{work.length - pics.length === 1 ? "One more piece is" : `${work.length - pics.length} more pieces are`} shown as a link.</p>}
         </div>
       </div>
-      <p className="mt-5 max-w-prose text-sm">By sending this you confirm that the work shown is yours to show, and that you are 18 or older.</p>
+      <Agree by="sending this" also="the work shown is yours to show and that you are 18 or older" className="mt-5 max-w-prose text-sm" />
       {!confirmed && <Notice className="mt-7" title="Confirm your email first"><ConfirmFirst email={email} /></Notice>}
       <div className="mt-7"><SendForReview disabled={!confirmed} /></div>
     </>

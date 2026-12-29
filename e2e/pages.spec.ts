@@ -7,7 +7,7 @@ import { cast, expect, rows, test, wellMade } from "./kit";
 import { PORT, RUN_ENV } from "./settings";
 
 /** Every page someone can reach by browsing: no console errors, nothing wider than the screen, no accessibility failures. */
-const PUBLIC = ["/", "/designs", "/designs?in=workshop", "/designs?q=nothing+matches+this", "/designs/star-knob-m8", "/upload", "/designs?into=space", "/into/bikes", "/into/space", "/printers", "/printers?into=bikes", "/designers", "/designers?for=replacement", "/designers?into=bikes", "/brief", "/brief/fix", "/bag", "/how-it-works", "/licences", "/prohibited", "/privacy", "/terms", "/sell", "/offer-design", "/sell-designs", "/sign-in", "/sign-up", "/forgot", "/verify/school?token=nothing", "/verify/new-email?token=nothing", "/printers/dana", "/designers/noor-haddad"];
+const PUBLIC = ["/", "/designs", "/designs?in=workshop", "/designs?q=nothing+matches+this", "/designs/star-knob-m8", "/upload", "/designs?into=space", "/into/bikes", "/into/space", "/printers", "/printers?into=bikes", "/designers", "/designers?for=replacement", "/designers?into=bikes", "/brief", "/brief/fix", "/bag", "/how-it-works", "/licences", "/prohibited", "/refunds", "/privacy", "/terms", "/cookies", "/contact", "/sell", "/offer-design", "/sell-designs", "/sign-in", "/sign-up", "/forgot", "/verify/school?token=nothing", "/verify/new-email?token=nothing", "/printers/dana", "/designers/noor-haddad"];
 const AREAS: [string, string, string[]][] = [
   ["a customer", "customer@fettle.test", ["/account", "/account/messages", "/account/saved", "/account/designs", "/account/settings", "/sell-designs"]],
   ["a maker", "maker3@fettle.test", ["/maker", "/maker/quotes", "/maker/printers", "/maker/printers?add=1", "/maker/settings", "/maker/payouts"]],
@@ -17,12 +17,16 @@ const AREAS: [string, string, string[]][] = [
 
 for (const half of [0, 1]) test(`public pages are well made (${half + 1} of 2)`, { tag: "@phone" }, async ({ open }) => {
   const p = await open("visitor");
+  // Nothing of anybody else's is in our pages, so nobody else hears who looks at them.
+  const asked = new Set<string>();
+  p.page.on("request", (r) => void (/^http/.test(r.url()) && asked.add(new URL(r.url()).origin)));
   for (const path of PUBLIC.filter((_, i) => i % 2 === half)) {
     const r = await p.goto(path);
     expect(r!.status(), path).toBe(200);
     await expect(p.page.getByRole("heading", { level: 1 }).filter({ visible: true }).first(), path).toBeVisible();
     await wellMade(p.page, path);
   }
+  expect([...asked]).toEqual([new URL(p.page.url()).origin]);
 });
 
 for (const [who, login, paths] of AREAS) test(`${who}'s pages are well made`, { tag: "@phone" }, async ({ open }) => {
@@ -85,28 +89,47 @@ test("the main menu works on a small screen and by keyboard", { tag: "@phone" },
   await expect(p.page.getByRole("dialog")).toBeHidden();
 });
 
-test("an answer that hands out a visitor id is never one a CDN may keep", async ({ playwright, baseURL }) => {
-  // Nobody here has been before, so every page wants to give them an id. The router asks for the same pages in several ways.
-  const first = async (path: string, headers: Record<string, string>) => {
+test("somebody who only looks around gets no cookie anywhere, and what a CDN may keep is never somebody's own", async ({ playwright, baseURL }) => {
+  // The router asks for the same pages in several ways. Each is asked for twice, because only the second one is offered to a CDN.
+  const ask = async (path: string, headers: Record<string, string>) => {
     const r = await playwright.request.newContext({ baseURL }), got = await r.get(path, { headers, maxRedirects: 0 }), h = got.headers();
-    const said = { status: got.status(), to: h.location, keep: h["cache-control"] ?? "", id: (h["set-cookie"] ?? "").includes("fettle_visitor") };
+    const said = { to: h.location, keep: h["cache-control"] ?? "", cookie: h["set-cookie"] ?? "", vary: h.vary ?? "" };
     await r.dispose();
     return said;
   };
   const picture = (await rows<{ id: string }>("select image_file_id as id from designs where status = 'published' and image_file_id is not null limit 1"))[0]?.id;
   const ways: Record<string, string>[] = [{}, { rsc: "1" }, { rsc: "1", "next-router-prefetch": "1" }, { rsc: "1", "next-router-prefetch": "1", "next-router-segment-prefetch": "/_tree" }];
   const paths = [...PUBLIC, "/sign-in", "/sign-up", "/no/such/page", "/robots.txt", "/sitemap.xml", ...(picture ? [`/api/files/${picture}`, `/_next/image?url=${encodeURIComponent(`/api/files/${picture}`)}&w=640&q=75`] : [])];
-  let ids = 0;
+  const at: Record<string, string>[] = [{}, { cookie: "fettle_visitor=0b6cfb0e-6a5c-4f0e-9c60-7d7c0a3f1f11" }];
+  let shared = 0;
   for (const headers of ways) await Promise.all(paths.map(async (path) => {
-    let a = await first(path, headers);
-    for (let hops = 0; a.to && hops < 3; hops++) {
-      if (a.id) expect.soft(a.keep, `${path} sends on ${JSON.stringify(headers)}`).toMatch(/no-store/);
-      a = await first(a.to, headers);
+    for (const who of at) if (!who.cookie || !headers["next-router-prefetch"]) for (let time = 0, a = await ask(path, { ...headers, ...who }), hops = 0; time < 2; time++, a = await ask(path, { ...headers, ...who })) {
+      const say = `${path} asked with ${JSON.stringify({ ...headers, ...who })}`;
+      for (; a.to && hops < 3; hops++) { expect.soft(a.cookie, say).toBe(""); a = await ask(a.to, { ...headers, ...who }); }
+      expect.soft(a.cookie, say).toBe("");
+      if (!a.keep.includes("s-maxage=20")) continue;
+      shared++;
+      expect.soft(who, say).toEqual({});
+      expect.soft(a.vary, say).toMatch(/cookie/i);
     }
-    if (a.id) ids++;
-    if (a.id) expect.soft(a.keep, `${path} asked with ${JSON.stringify(headers)}`).toMatch(/no-store/);
   }));
-  expect(ids).toBeGreaterThan(PUBLIC.length);
+  expect(shared).toBeGreaterThan(PUBLIC.length);
+});
+
+test("a link that was shared opens as it should, leaves nothing on the device, and the visit is counted once", async ({ open }) => {
+  const p = await open("visitor"), steps = async () => (await rows<{ n: number }>("select count(*)::int as n from funnel_events where event = 'landing'"))[0].n, before = await steps();
+  await p.goto("/?utm_source=a&fbclid=b");
+  await p.sees("Someone near you can print that.");
+  // The title and the picture for link previews are at the top, for whoever asks: a CDN hands the same page to everybody.
+  expect(await p.page.evaluate(() => [document.head.querySelectorAll("title").length, !!document.head.querySelector('meta[property="og:image"]')])).toEqual([1, true]);
+  await p.page.getByRole("link", { name: "How it works" }).first().click();
+  await p.page.waitForURL(/how-it-works/);
+  await p.page.goBack();
+  await p.sees("Someone near you can print that.");
+  expect(await p.page.evaluate(async () => [document.cookie, localStorage.length, sessionStorage.length, (await indexedDB.databases()).length])).toEqual(["", 0, 0, 0]);
+  expect(await p.page.context().cookies()).toEqual([]);
+  await p.page.close({ runBeforeUnload: true });
+  await expect.poll(steps, { timeout: 10_000 }).toBeGreaterThan(before);
 });
 
 /** Pages with something to wait for, and the file that holds the part of each that is made at build time. */
@@ -244,6 +267,7 @@ test("without its database, and with nowhere to write its log, the site keeps it
   const site = spawn("node", [".next/standalone/serve.mjs"], { env: { ...process.env, ...RUN_ENV, WEB_COPIES: "1", DATABASE_URL: "postgres://nobody@127.0.0.1:1/none", APP_URL: at, PORT: String(port), HOSTNAME: "localhost" } as NodeJS.ProcessEnv, stdio: ["ignore", nowhere, nowhere] });
   try {
     await expect.poll(() => fetch(`${at}/api/health`).then((r) => r.status, () => 0)).toBe(503);
+    expect(await Promise.all([at, `http://localhost:${PORT}`].map((site) => fetch(`${site}/api/health/worker`).then((r) => r.status)))).toEqual([503, 200]);
     const page = await browser.newPage(), h1 = page.getByRole("heading", { level: 1 }).filter({ visible: true });
     const menu = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Find a printer" });
     for (const [path, title] of [["/terms", "Terms"], ["/privacy", "What we know about you"], ["/prohibited", "What we will not print"], ["/sign-in", "Sign in"]]) {

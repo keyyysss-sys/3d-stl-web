@@ -44,7 +44,7 @@ async function Policy() {
       ["When you look for somebody near you", "Your suburb. If you press “Use my location”, your browser sends us a position rounded to about a kilometre, and we keep only the suburb it falls in."],
       ["When you upload or write something", "Your 3D files and photos, and what you put in briefs, messages, reviews and problem reports."],
       ["When you work with us", "Makers give us a street address, their printers and their prices. Anybody who works with us can say what they are into, or leave it out. They can also let their device tell us exactly where the printer is, which we only use to work out distances. Designers give us a profile and examples of their work. Those who are studying can add their course, their school and a school email, which we use to check it and to ask again once a year. An ABN is optional."],
-      ["While you use the site", <>The internet address and browser you signed in from, which helps us spot somebody else using your account. For two weeks at most we count how much each internet address sends and tries, so that no program can wear the site out. We also count which steps people reach, such as “saw a price”, under a random number that is not linked to your name.</>],
+      ["While you use the site", <>The internet address and browser you signed in from, which helps us spot somebody else using your account. For two weeks at most we count how much each internet address sends and tries, so that no program can wear the site out. We also count which steps people reach, such as “saw a price”, under a random number that is not linked to your name. If your browser asks sites not to track you, we do not count what you only look at.</>],
     ]} /> },
     { id: "sees", title: "Who sees what", body: <Rows rows={[
       ["A maker we ask for a price, or offer your order", "Your suburb and the model, so they can decide, and your first name once there is an order. If the job does not go to them, they can no longer open the model."],
@@ -70,15 +70,8 @@ async function Policy() {
       <p>People, not programs, decide who can sell here, whose account is suspended, what happens to a problem you report, and which reviews and designs come down.</p>
     </> },
     { id: "cookies", title: "Cookies", body: <>
-      <p>Five, all ours. The site does not work properly without them, and none of them follows you anywhere else.</p>
-      <ul>
-        <li>One keeps you signed in, for up to 30 days.</li>
-        <li>One gives your browser a random number, so your uploads, prices, briefs, bag and saved things are still there if you have no account. It lasts a year.</li>
-        <li>One says that this browser has only looked around so far. It goes when you do something, such as upload a file.</li>
-        <li>One remembers your suburb for a year.</li>
-        <li>One lets this browser open an order, a brief or a price from the private link in an email. It lasts six months.</li>
-      </ul>
-      {e.PAYMENTS === "stripe" && <p>You pay on Stripe’s own page, which sets its own cookies.</p>}
+      <p>If you only look around, we put nothing on your device: no cookies, and nothing else either.</p>
+      <p>There are four, all ours. You get each one when you do the thing it is for, and that thing does not work without it. None is for ads, for counting visits or for following you. The <Link href="/cookies" className="link">cookies page</Link> lists them, with how long each one lasts.</p>
     </> },
     { id: "keep", title: "How long we keep things", body: <ul>
       <li>A price or an account you delete: straight away. The files that went with it, unless an order needs them: within two days.</li>

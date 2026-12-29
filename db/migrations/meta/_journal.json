@@ -134,6 +134,13 @@
       "when": 1798287635026,
       "tag": "0018_closed_accounts_in_the_log",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798494850332,
+      "tag": "0019_rules_the_database_keeps",
+      "breakpoints": true
     }
   ]
 }

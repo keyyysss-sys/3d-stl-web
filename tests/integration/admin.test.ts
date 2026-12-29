@@ -5,6 +5,7 @@ import { workload, takings } from "@/server/admin/queries";
 import { auth, attachPastWork } from "@/server/auth";
 import { addKey, parseKeys } from "@/server/auth/cookies";
 import { db, schema } from "@/server/db";
+import { enqueue } from "@/server/jobs/queue";
 import { limit } from "@/server/limits";
 import { whySuspended } from "@/server/orders/maker-view";
 import { isSaved, setSaved } from "@/server/saved";
@@ -30,6 +31,16 @@ describe("staff permissions", () => {
     expect((await db.select().from(schema.refunds))[0]).toMatchObject({ status: "succeeded", amountCents: o.totalCents });
     expect((await db.select().from(schema.auditLog)).map((a) => a.action)).toEqual(["order.refunded"]);
     expect(Number((await takings(7)).refunded)).toBe(o.totalCents);
+  });
+
+  it("says first of all that the worker has stopped, because no email can", async () => {
+    await maker("Coburg Prints", "coburg vic");
+    await db.update(schema.makers).set({ status: "pending_review" });
+    await db.update(schema.jobs).set({ status: "done", finishedAt: new Date() });
+    const waiting = async () => (await workload()).filter((w) => w.n).map((w) => [w.kind, w.n, w.hours]);
+    expect(await waiting()).toEqual([["makers", 1, 0]]);
+    await enqueue(db, "email.send", { emailId: "a" }, { runAt: new Date(Date.now() - 5 * 3_600_000) });
+    expect(await waiting()).toEqual([["worker", 1, 5], ["makers", 1, 0]]);
   });
 
   it("checks new makers and printers, and suspending one hands their offers back", async () => {

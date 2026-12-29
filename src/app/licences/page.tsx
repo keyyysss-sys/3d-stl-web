@@ -23,12 +23,12 @@ const ORDER = ["original", "authorised", "cc0", "cc-by", "cc-by-sa", "cc-by-nd",
 function Table({ caption, rows }: { caption: string; rows: Licence[] }) {
   return (
     <table className="data table-fixed max-md:block max-md:[&_tbody]:block">
-      <caption className="text-left text-2xl font-extrabold tracking-tight max-md:mb-3 max-md:block">{caption}</caption>
+      <caption className="text-left max-md:mb-3 max-md:block"><h2 className="text-2xl">{caption}</h2></caption>
       <thead className="max-md:hidden"><tr><th>Licence</th><th className="w-52">Credit the creator</th><th className="w-52">Change the design</th></tr></thead>
       <tbody>
         {rows.map((l) => (
           <tr key={l.id} id={l.id} className="scroll-mt-6 target:bg-desk max-md:block max-md:border-t-2 max-md:border-ink max-md:py-4 max-md:last:border-b-2">
-            <td className="max-md:block max-md:border-0! max-md:p-0!"><h3 className="text-lg leading-tight">{l.name}</h3><p className="mt-1 max-w-prose font-text text-[1.0625rem] leading-relaxed">{l.summary}</p>{l.url.startsWith("http") && <p className="mt-1"><a href={l.url} className="link">Read the {l.id === "nasa" ? "guidelines" : "licence"}</a></p>}</td>
+            <td className="max-md:block max-md:border-0! max-md:p-0!"><h3 className="text-lg leading-tight">{l.name}</h3><p className="mt-1 max-w-prose font-text text-[1.0625rem] leading-relaxed">{l.summary}</p>{l.url.startsWith("http") && <p className="mt-1"><a href={l.url} className="link">Read the {l.id === "nasa" ? "guidelines" : "licence"}<span className="sr-only"> for {l.name}</span></a></p>}</td>
             <td className="max-md:mt-2 max-md:block max-md:border-0! max-md:p-0!"><span className="text-ash md:hidden">Credit the creator: </span>{l.requiresAttribution ? "Needed" : "Not needed"}</td>
             <td className="max-md:block max-md:border-0! max-md:p-0!"><span className="text-ash md:hidden">Change the design: </span>{l.allowsChanges ? "Allowed" : "Not allowed"}</td>
           </tr>
@@ -62,7 +62,7 @@ async function Permits() {
           {places.map((p) => (
             <li key={p.id} className="grid gap-x-10 gap-y-1.5 border-b border-line py-5 md:grid-cols-[16rem_minmax(0,1fr)_10rem]">
               <h3 className="text-lg">{p.homepage.startsWith("http") ? <a href={p.homepage} className="hover:underline">{p.name}</a> : <Link href={p.homepage} className="hover:underline">{p.name}</Link>}</h3>
-              <p className="max-w-prose font-text text-[1.0625rem] leading-relaxed">{p.permission} {p.termsUrl && <a href={p.termsUrl} className="link">Read their terms</a>}</p>
+              <p className="max-w-prose font-text text-[1.0625rem] leading-relaxed">{p.permission} {p.termsUrl && <a href={p.termsUrl} className="link">Read the terms<span className="sr-only"> of {p.name}</span></a>}</p>
               <p className="text-sm font-bold md:text-right">{p.kind === "link_only" ? "Not listed here" : "Listed here"}</p>
             </li>
           ))}

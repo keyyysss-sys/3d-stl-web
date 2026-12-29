@@ -1,8 +1,11 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
+  date,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -12,12 +15,14 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   bigserial,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { uuidv7 } from "../../lib/ids";
+import { MODEL_FORMATS } from "../mesh/types";
 
 /* -------------------------------------------------------------------------- */
 /* helpers                                                                    */
@@ -33,6 +38,21 @@ const updatedAt = () =>
     .$onUpdate(() => new Date());
 /** Money is always integer cents, never negative unless the column says otherwise. */
 const cents = (name: string) => integer(name);
+/** A day on the calendar, as `2026-04-20`. */
+const day = (name: string) => date(name, { mode: "string" });
+
+/**
+ * What must be true of every row, whoever writes it. Always use this and never `check` itself: to Postgres, a check that comes out as
+ * "unknown" has passed, so `size > 0` lets in a size that is missing. Here unknown is a no.
+ */
+const rule = (name: string, mustBe: SQL) => check(name, sql`(${mustBe}) is true`);
+/** NaN counts as more than any number, so "above zero" alone lets it in. */
+const real = (c: AnyPgColumn) => sql`(${c} > 0 and ${c} < 'Infinity')`;
+/** A point, or no point. Half a point is neither. */
+const place = (lat: AnyPgColumn, lng: AnyPgColumn) => sql`(num_nonnulls(${lat}, ${lng}) = 0 or (${lat} between -90 and 90 and ${lng} between -180 and 180))`;
+const stars = (sum: AnyPgColumn, count: AnyPgColumn) => sql`${count} >= 0 and ${sum} between ${count} and ${count} * 5`;
+/** Our own words, written out for a rule. */
+const oneOf = (words: readonly string[]) => sql.raw(`(${words.map((w) => `'${w}'`).join(", ")})`);
 
 /* -------------------------------------------------------------------------- */
 /* enums                                                                      */
@@ -144,17 +164,22 @@ export const jobStatus = pgEnum("job_status", ["queued", "running", "done", "dea
 /* identity (Better Auth owns the first five tables)                          */
 /* -------------------------------------------------------------------------- */
 
-export const users = pgTable("users", {
-  id: id(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull().default(false),
-  image: text("image"),
-  role: userRole("role").notNull().default("member"),
-  isDemo: boolean("is_demo").notNull().default(false),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    image: text("image"),
+    role: userRole("role").notNull().default("member"),
+    isDemo: boolean("is_demo").notNull().default(false),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  // Unique goes by the exact letters, so a second account for the same address in capitals would get past it.
+  (t) => [rule("users_email_is_lower", sql`${t.email} = lower(${t.email})`)],
+);
 
 export const sessions = pgTable(
   "sessions",
@@ -211,30 +236,6 @@ export const rateLimits = pgTable("rate_limits", {
   lastRequest: doublePrecision("last_request").notNull().default(0),
 });
 
-export const addresses = pgTable(
-  "addresses",
-  {
-    id: id(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
-    name: text("name").notNull(),
-    line1: text("line1").notNull(),
-    line2: text("line2"),
-    suburb: text("suburb").notNull(),
-    state: auState("state").notNull(),
-    postcode: text("postcode").notNull(),
-    lat: doublePrecision("lat"),
-    lng: doublePrecision("lng"),
-    precision: geoPrecision("precision"),
-    isDefault: boolean("is_default").notNull().default(false),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    index("addresses_user_idx").on(t.userId),
-    uniqueIndex("addresses_one_default").on(t.userId).where(sql`${t.isDefault}`),
-    check("addresses_postcode_ck", sql`${t.postcode} ~ '^[0-9]{4}$'`),
-  ],
-);
-
 /** Suburb and town reference data for the location field. */
 export const localities = pgTable(
   "localities",
@@ -267,7 +268,7 @@ export const files = pgTable(
     status: fileStatus("status").notNull().default("pending"),
     filename: text("filename").notNull(),
     contentType: text("content_type").notNull(),
-    bytes: doublePrecision("bytes").notNull(),
+    bytes: bigint("bytes", { mode: "number" }).notNull(),
     sha256: text("sha256"),
     storageKey: text("storage_key").notNull().unique(),
     /** Set on a copy we made at another size. The file that was sent in stays as it was. */
@@ -280,8 +281,9 @@ export const files = pgTable(
     index("files_visitor_idx").on(t.visitorId),
     index("files_sha_idx").on(t.sha256),
     index("files_resized_idx").on(t.resizedFrom),
-    check("files_bytes_ck", sql`${t.bytes} >= 0`),
-    check("files_stored_has_hash", sql`${t.status} <> 'stored' or ${t.sha256} is not null`),
+    rule("files_bytes_ck", sql`${t.bytes} >= 0`),
+    rule("files_scale_ck", sql`(${t.scale} is null and ${t.resizedFrom} is null) or ${real(t.scale)}`),
+    rule("files_stored_has_hash", sql`${t.status} <> 'stored' or ${t.sha256} is not null`),
   ],
 );
 
@@ -308,10 +310,11 @@ export const modelAnalyses = pgTable(
   },
   (t) => [
     index("model_analyses_mesh_idx").on(t.meshFileId),
-    check(
+    rule(
       "model_analyses_ready_has_size",
-      sql`${t.status} <> 'ready' or (${t.sizeX} > 0 and ${t.sizeY} > 0 and ${t.sizeZ} > 0)`,
+      sql`${t.status} <> 'ready' or (${t.triangles} > 0 and ${real(t.sizeX)} and ${real(t.sizeY)} and ${real(t.sizeZ)})`,
     ),
+    rule("model_analyses_format_ck", sql`${t.format} in ${oneOf(MODEL_FORMATS)}`),
   ],
 );
 
@@ -336,27 +339,33 @@ export const materials = pgTable("materials", {
   needsHardenedNozzle: boolean("needs_hardened_nozzle").notNull().default(false),
 });
 
-export const printerModels = pgTable("printer_models", {
-  id: text("id").primaryKey(),
-  manufacturer: text("manufacturer").notNull(),
-  model: text("model").notNull(),
-  technology: text("technology").notNull().default("FDM"),
-  buildX: integer("build_x").notNull(),
-  buildY: integer("build_y").notNull(),
-  buildZ: integer("build_z").notNull(),
-  /** Smaller of the manufacturer figure and the slicer profile; what we quote against. */
-  usableX: integer("usable_x").notNull(),
-  usableY: integer("usable_y").notNull(),
-  usableZ: integer("usable_z").notNull(),
-  maxNozzleC: integer("max_nozzle_c").notNull(),
-  maxBedC: integer("max_bed_c").notNull(),
-  enclosure: enclosureKind("enclosure").notNull(),
-  filtration: filtrationKind("filtration").notNull(),
-  stockNozzle: text("stock_nozzle").notNull(),
-  stockNozzleHardened: boolean("stock_nozzle_hardened").notNull(),
-  limitations: text("limitations").notNull().default(""),
-  verifiedOn: text("verified_on").notNull(),
-});
+export const printerModels = pgTable(
+  "printer_models",
+  {
+    id: text("id").primaryKey(),
+    manufacturer: text("manufacturer").notNull(),
+    model: text("model").notNull(),
+    technology: text("technology").notNull().default("FDM"),
+    buildX: integer("build_x").notNull(),
+    buildY: integer("build_y").notNull(),
+    buildZ: integer("build_z").notNull(),
+    /** Smaller of the manufacturer figure and the slicer profile; what we quote against. */
+    usableX: integer("usable_x").notNull(),
+    usableY: integer("usable_y").notNull(),
+    usableZ: integer("usable_z").notNull(),
+    maxNozzleC: integer("max_nozzle_c").notNull(),
+    maxBedC: integer("max_bed_c").notNull(),
+    enclosure: enclosureKind("enclosure").notNull(),
+    filtration: filtrationKind("filtration").notNull(),
+    stockNozzle: text("stock_nozzle").notNull(),
+    stockNozzleHardened: boolean("stock_nozzle_hardened").notNull(),
+    limitations: text("limitations").notNull().default(""),
+    verifiedOn: day("verified_on").notNull(),
+  },
+  (t) => [
+    rule("printer_models_ck", sql`${t.usableX} between 1 and ${t.buildX} and ${t.usableY} between 1 and ${t.buildY} and ${t.usableZ} between 1 and ${t.buildZ} and ${t.maxNozzleC} > 0 and ${t.maxBedC} >= 0`),
+  ],
+);
 
 /** One row per checked fact, so a disagreement between sources stays visible. */
 export const printerModelFacts = pgTable(
@@ -368,7 +377,7 @@ export const printerModelFacts = pgTable(
     value: text("value").notNull(),
     sourceType: factSource("source_type").notNull(),
     sourceUrl: text("source_url").notNull(),
-    checkedOn: text("checked_on").notNull(),
+    checkedOn: day("checked_on").notNull(),
     note: text("note"),
     conflicts: boolean("conflicts").notNull().default(false),
   },
@@ -413,7 +422,8 @@ export const slicerProfiles = pgTable(
     uniqueIndex("slicer_profiles_current_filament")
       .on(t.modelId, t.nozzleMm, t.materialId)
       .where(sql`${t.isCurrent} and ${t.kind} = 'filament'`),
-    check("slicer_profiles_shape", sql`(${t.kind} = 'process') = (${t.quality} is not null) and (${t.kind} = 'filament') = (${t.materialId} is not null)`),
+    rule("slicer_profiles_nozzle_ck", sql`${t.nozzleMm} between 0.1 and 2`),
+    rule("slicer_profiles_shape", sql`(${t.kind} = 'process') = (${t.quality} is not null) and (${t.kind} = 'filament') = (${t.materialId} is not null)`),
   ],
 );
 
@@ -477,13 +487,15 @@ export const makers = pgTable(
   },
   (t) => [
     index("makers_live_idx").on(t.publicLat, t.publicLng).where(sql`${t.status} = 'active' and ${t.pausedAt} is null`),
-    check("makers_abn_ck", sql`${t.abn} is null or ${t.abn} ~ '^[0-9]{11}$'`),
-    check("makers_gst_needs_abn", sql`not ${t.gstRegistered} or ${t.abn} is not null`),
-    check("makers_hours_ck", sql`${t.dailyPrintHours} > 0 and ${t.dailyPrintHours} <= 24`),
-    check("makers_timing_ck", sql`${t.handlingDays} between 0 and 30 and ${t.cutoffHour} between 0 and 23 and ${t.maxOpenJobs} between 1 and 200`),
-    check("makers_active_is_located", sql`${t.status} <> 'active' or (${t.lat} is not null and ${t.lng} is not null and ${t.publicLat} is not null and ${t.publicLng} is not null)`),
-    check("makers_offers_something", sql`${t.offersShipping} or ${t.offersCollection}`),
-    check("makers_workdays_ck", sql`cardinality(${t.workdays}) > 0 and ${t.workdays} <@ '{0,1,2,3,4,5,6}'::smallint[]`),
+    rule("makers_abn_ck", sql`${t.abn} is null or ${t.abn} ~ '^[0-9]{11}$'`),
+    rule("makers_gst_needs_abn", sql`not ${t.gstRegistered} or ${t.abn} is not null`),
+    rule("makers_hours_ck", sql`${t.dailyPrintHours} > 0 and ${t.dailyPrintHours} <= 24`),
+    rule("makers_timing_ck", sql`${t.handlingDays} between 0 and 30 and ${t.cutoffHour} between 0 and 23 and ${t.maxOpenJobs} between 1 and 200`),
+    rule("makers_active_is_located", sql`${t.status} <> 'active' or (${t.lat} is not null and ${t.lng} is not null and ${t.publicLat} is not null and ${t.publicLng} is not null)`),
+    rule("makers_place_ck", sql`${place(t.lat, t.lng)} and ${place(t.publicLat, t.publicLng)}`),
+    rule("makers_rating_ck", stars(t.ratingSum, t.ratingCount)),
+    rule("makers_offers_something", sql`${t.offersShipping} or ${t.offersCollection}`),
+    rule("makers_workdays_ck", sql`cardinality(${t.workdays}) > 0 and ${t.workdays} <@ '{0,1,2,3,4,5,6}'::smallint[]`),
   ],
 );
 
@@ -500,11 +512,10 @@ export const makerShippingRates = pgTable(
     maxLongestMm: integer("max_longest_mm").notNull(),
     transitDaysMin: smallint("transit_days_min").notNull(),
     transitDaysMax: smallint("transit_days_max").notNull(),
-    active: boolean("active").notNull().default(true),
   },
   (t) => [
     index("maker_shipping_rates_maker_idx").on(t.makerId),
-    check("maker_shipping_rates_ck", sql`${t.priceCents} >= 0 and ${t.transitDaysMin} >= 0 and ${t.transitDaysMax} >= ${t.transitDaysMin}`),
+    rule("maker_shipping_rates_ck", sql`${t.priceCents} >= 0 and ${t.maxGrams} > 0 and ${t.maxLongestMm} > 0 and ${t.transitDaysMin} >= 0 and ${t.transitDaysMax} >= ${t.transitDaysMin}`),
   ],
 );
 
@@ -531,8 +542,10 @@ export const printers = pgTable(
   (t) => [
     index("printers_maker_idx").on(t.makerId),
     index("printers_model_idx").on(t.modelId),
-    check("printers_prices_ck", sql`${t.hourlyRateCents} >= 0 and ${t.setupFeeCents} >= 0 and ${t.minimumJobCents} >= 0`),
-    check("printers_nozzle_ck", sql`${t.nozzleMm} between 0.1 and 2`),
+    // What lets an order or an offer say "this printer, of this maker" and have the database check it.
+    unique("printers_of_maker_uq").on(t.id, t.makerId),
+    rule("printers_prices_ck", sql`${t.hourlyRateCents} >= 0 and ${t.setupFeeCents} >= 0 and ${t.minimumJobCents} >= 0`),
+    rule("printers_nozzle_ck", sql`${t.nozzleMm} between 0.1 and 2`),
   ],
 );
 
@@ -548,7 +561,7 @@ export const printerMaterials = pgTable(
   (t) => [
     primaryKey({ columns: [t.printerId, t.materialId] }),
     index("printer_materials_material_idx").on(t.materialId),
-    check("printer_materials_price_ck", sql`${t.pricePerKgCents} > 0`),
+    rule("printer_materials_price_ck", sql`${t.pricePerKgCents} > 0`),
   ],
 );
 
@@ -597,7 +610,13 @@ export const designers = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("designers_status_idx").on(t.status), uniqueIndex("designers_school_email").on(t.schoolEmail).where(sql`${t.schoolConfirmedAt} is not null`)],
+  (t) => [
+    index("designers_status_idx").on(t.status),
+    uniqueIndex("designers_school_email").on(t.schoolEmail).where(sql`${t.schoolConfirmedAt} is not null`),
+    rule("designers_prices_ck", sql`(${t.hourlyRateCents} is null or ${t.hourlyRateCents} > 0) and ${t.minimumProjectCents} >= 0 and ${t.yearsExperience} >= 0`),
+    rule("designers_rating_ck", stars(t.ratingSum, t.ratingCount)),
+    rule("designers_school_ck", sql`num_nonnulls(${t.course}, ${t.school}, ${t.schoolEmail}) in (0, 3) and (${t.schoolConfirmedAt} is null or ${t.schoolEmail} is not null)`),
+  ],
 );
 
 export const designerSpecialisations = pgTable(
@@ -624,7 +643,7 @@ export const designerServices = pgTable(
   },
   (t) => [
     index("designer_services_designer_idx").on(t.designerId),
-    check("designer_services_ck", sql`${t.priceCents} > 0 and ${t.deliveryDays} > 0`),
+    rule("designer_services_ck", sql`${t.priceCents} > 0 and ${t.deliveryDays} > 0`),
   ],
 );
 
@@ -748,6 +767,8 @@ export const designs = pgTable(
     index("designs_image_file_idx").on(t.imageFileId),
     index("designs_creator_idx").on(t.creatorId),
     index("designs_search_idx").using("gin", sql`to_tsvector('english', ${t.search})`),
+    // The newest come first, and a missing date counts as the newest of all.
+    rule("designs_live_has_date", sql`${t.status} <> 'published' or ${t.publishedAt} is not null`),
   ],
 );
 
@@ -791,7 +812,7 @@ export const slices = pgTable(
     index("slices_process_idx").on(t.processProfileId),
     index("slices_filament_idx").on(t.filamentProfileId),
     index("slices_project_idx").on(t.projectFileId),
-    check("slices_done_has_numbers", sql`${t.status} <> 'done' or (${t.printSeconds} > 0 and ${t.filamentGrams} > 0 and ${t.slicerVersion} is not null)`),
+    rule("slices_done_has_numbers", sql`${t.status} <> 'done' or (${t.printSeconds} > 0 and ${real(t.filamentGrams)} and ${t.slicerVersion} is not null)`),
   ],
 );
 
@@ -818,6 +839,7 @@ export const quotes = pgTable(
     /** True once the customer picks a printer, so we stop re-choosing for them. */
     printerPinned: boolean("printer_pinned").notNull().default(false),
     delivery: deliveryMethod("delivery").notNull().default("ship"),
+    /** A way to send it, by the names delivery/shipping.ts gives them. The price itself is in `price`, so one that has gone only means choosing again. */
     shippingRateId: text("shipping_rate_id"),
     /* Where it is going, as precisely as we know so far */
     destSuburb: text("dest_suburb"),
@@ -849,9 +871,10 @@ export const quotes = pgTable(
     index("quotes_design_idx").on(t.designId),
     index("quotes_project_idx").on(t.projectId),
     index("quotes_file_idx").on(t.modelFileId),
-    check("quotes_quantity_ck", sql`${t.quantity} between 1 and 500`),
-    check("quotes_priced_is_complete", sql`${t.status} not in ('priced','ordered') or (${t.price} is not null and ${t.basis} is not null)`),
-    check("quotes_sliced_has_slice", sql`${t.basis} is distinct from 'sliced' or ${t.sliceId} is not null`),
+    rule("quotes_place_ck", place(t.destLat, t.destLng)),
+    rule("quotes_quantity_ck", sql`${t.quantity} between 1 and 500`),
+    rule("quotes_priced_is_complete", sql`${t.status} not in ('priced','ordered') or (${t.price} is not null and ${t.basis} is not null)`),
+    rule("quotes_sliced_has_slice", sql`${t.basis} is distinct from 'sliced' or ${t.sliceId} is not null`),
   ],
 );
 
@@ -901,7 +924,7 @@ export const manualQuotes = pgTable(
   (t) => [
     uniqueIndex("manual_quotes_uq").on(t.quoteId, t.printerId),
     index("manual_quotes_printer_idx").on(t.printerId),
-    check("manual_quotes_ck", sql`${t.itemsCents} is null or (${t.itemsCents} > 0 and ${t.shippingCents} >= 0 and ${t.productionDays} > 0)`),
+    rule("manual_quotes_ck", sql`(${t.answeredAt} is null and num_nonnulls(${t.itemsCents}, ${t.shippingCents}, ${t.productionDays}) = 0) or (${t.answeredAt} is not null and ${t.declinedAt} is null and ${t.itemsCents} > 0 and ${t.shippingCents} >= 0 and ${t.productionDays} > 0)`),
   ],
 );
 
@@ -929,7 +952,7 @@ export const checkouts = pgTable(
   (t) => [
     index("checkouts_visitor_idx").on(t.visitorId),
     index("checkouts_user_idx").on(t.userId),
-    check("checkouts_total_ck", sql`${t.totalCents} > 0`),
+    rule("checkouts_total_ck", sql`${t.totalCents} > 0`),
   ],
 );
 
@@ -960,7 +983,7 @@ export const orders = pgTable(
     quoteId: uuid("quote_id").references(() => quotes.id, { onDelete: "restrict" }),
     projectId: uuid("project_id").references((): AnyPgColumn => projects.id, { onDelete: "restrict" }),
     makerId: uuid("maker_id").references(() => makers.id, { onDelete: "restrict" }),
-    printerId: uuid("printer_id").references(() => printers.id, { onDelete: "restrict" }),
+    printerId: uuid("printer_id"),
     designerId: uuid("designer_id").references(() => designers.id, { onDelete: "restrict" }),
     price: jsonb("price").$type<PriceBreakdown>().notNull(),
     totalCents: cents("total_cents").notNull(),
@@ -971,9 +994,9 @@ export const orders = pgTable(
     shipTo: jsonb("ship_to").$type<ShipTo>(),
     destLat: doublePrecision("dest_lat"),
     destLng: doublePrecision("dest_lng"),
-    dispatchBy: text("dispatch_by"),
-    arriveFrom: text("arrive_from"),
-    arriveTo: text("arrive_to"),
+    dispatchBy: day("dispatch_by"),
+    arriveFrom: day("arrive_from"),
+    arriveTo: day("arrive_to"),
     carrier: text("carrier"),
     trackingNumber: text("tracking_number"),
     trackingUrl: text("tracking_url"),
@@ -988,6 +1011,9 @@ export const orders = pgTable(
     // Backing out of the payment page cancels the order, and the same quote can then be tried again.
     uniqueIndex("orders_one_live_per_quote").on(t.quoteId).where(sql`${t.status} <> 'cancelled'`),
     uniqueIndex("orders_one_live_per_project").on(t.projectId).where(sql`${t.status} <> 'cancelled'`),
+    // The two above leave out cancelled orders, so they cannot answer "does any order need this price?", which deleting one asks.
+    index("orders_quote_idx").on(t.quoteId),
+    index("orders_project_idx").on(t.projectId),
     index("orders_checkout_idx").on(t.checkoutId),
     index("orders_parcel_idx").on(t.parcelId).where(sql`${t.parcelId} is not null`),
     index("orders_user_idx").on(t.userId, t.createdAt),
@@ -997,11 +1023,18 @@ export const orders = pgTable(
     index("orders_printer_idx").on(t.printerId, t.status),
     index("orders_designer_idx").on(t.designerId, t.status),
     index("orders_status_idx").on(t.status, t.createdAt),
-    check("orders_kind_shape", sql`(${t.kind} = 'print' and ${t.quoteId} is not null and ${t.projectId} is null and ${t.delivery} is not null) or (${t.kind} = 'design' and ${t.projectId} is not null and ${t.quoteId} is null)`),
-    check("orders_money_ck", sql`${t.totalCents} > 0 and ${t.platformFeeCents} >= 0 and ${t.platformFeeCents} <= ${t.totalCents}`),
-    check("orders_parcel_is_posted", sql`${t.parcelId} is null or (${t.kind} = 'print' and ${t.delivery} = 'ship')`),
-    check("orders_ship_has_address", sql`${t.delivery} is distinct from 'ship' or ${t.shipTo} is not null`),
-    check("orders_in_production_has_maker", sql`${t.kind} <> 'print' or ${t.status} not in ('accepted','printing','ready','dispatched','delivered','completed') or ${t.makerId} is not null`),
+    rule("orders_kind_shape", sql`(${t.kind} = 'print' and ${t.quoteId} is not null and ${t.delivery} is not null and num_nonnulls(${t.projectId}, ${t.designerId}) = 0) or (${t.kind} = 'design' and ${t.projectId} is not null and ${t.designerId} is not null and num_nonnulls(${t.quoteId}, ${t.makerId}, ${t.delivery}) = 0)`),
+    rule("orders_money_ck", sql`${t.totalCents} > 0 and ${t.platformFeeCents} >= 0 and ${t.platformFeeCents} <= ${t.totalCents}`),
+    rule("orders_price_adds_up", sql`(${t.price} ->> 'totalCents')::int = ${t.totalCents} and (${t.price} ->> 'platformFeeCents')::int = ${t.platformFeeCents} and (${t.price} ->> 'itemsCents')::int + (${t.price} ->> 'shippingCents')::int = ${t.totalCents} and (${t.price} ->> 'earningsCents')::int = ${t.totalCents} - ${t.platformFeeCents}`),
+    foreignKey({ name: "orders_printer_is_the_makers", columns: [t.printerId, t.makerId], foreignColumns: [printers.id, printers.makerId] }).onDelete("restrict"),
+    // A pair with one half missing is never looked up, so both or neither.
+    rule("orders_maker_and_printer", sql`num_nonnulls(${t.makerId}, ${t.printerId}) in (0, 2)`),
+    rule("orders_place_ck", place(t.destLat, t.destLng)),
+    rule("orders_dates_in_order", sql`num_nonnulls(${t.arriveFrom}, ${t.arriveTo}) = 0 or (${t.dispatchBy} <= ${t.arriveFrom} and ${t.arriveFrom} <= ${t.arriveTo})`),
+    rule("orders_stage_has_its_date", sql`(${t.status} = 'cancelled' or (${t.status} = 'awaiting_payment') = (${t.placedAt} is null)) and (${t.status} <> 'dispatched' or ${t.dispatchedAt} is not null) and (${t.status} not in ('delivered', 'completed') or ${t.deliveredAt} is not null) and (${t.status} <> 'completed' or ${t.completedAt} is not null)`),
+    rule("orders_parcel_is_posted", sql`${t.parcelId} is null or (${t.kind} = 'print' and ${t.delivery} = 'ship')`),
+    rule("orders_ship_has_address", sql`${t.delivery} is distinct from 'ship' or (${t.shipTo} ?& array['name', 'line1', 'suburb'] and ${t.shipTo} ->> 'state' in ${oneOf(auState.enumValues)} and ${t.shipTo} ->> 'postcode' ~ '^[0-9]{4}$')`),
+    rule("orders_in_production_has_maker", sql`${t.kind} <> 'print' or ${t.status} not in ('accepted','printing','ready','dispatched','delivered','completed') or ${t.makerId} is not null`),
   ],
 );
 
@@ -1020,7 +1053,7 @@ export const orderEvents = pgTable(
     /** The clock, not the start of the transaction, so steps written together keep their order. */
     createdAt: at("created_at").notNull().default(sql`clock_timestamp()`),
   },
-  (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)],
+  (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt), index("order_events_actor_idx").on(t.actorUserId)],
 );
 
 /** Who was asked to print an order, in what sequence, and what they said. */
@@ -1030,7 +1063,7 @@ export const assignments = pgTable(
     id: id(),
     orderId: uuid("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
     makerId: uuid("maker_id").notNull().references(() => makers.id, { onDelete: "restrict" }),
-    printerId: uuid("printer_id").notNull().references(() => printers.id, { onDelete: "restrict" }),
+    printerId: uuid("printer_id").notNull(),
     status: assignmentStatus("status").notNull().default("offered"),
     attempt: smallint("attempt").notNull(),
     distanceKm: doublePrecision("distance_km"),
@@ -1048,6 +1081,9 @@ export const assignments = pgTable(
     index("assignments_printer_idx").on(t.printerId),
     index("assignments_slice_idx").on(t.sliceId),
     index("assignments_deadline_idx").on(t.respondBy).where(sql`${t.status} = 'offered'`),
+    foreignKey({ name: "assignments_printer_is_the_makers", columns: [t.printerId, t.makerId], foreignColumns: [printers.id, printers.makerId] }).onDelete("restrict"),
+    rule("assignments_ck", sql`${t.attempt} > 0 and ${t.earningsCents} >= 0 and (${t.distanceKm} is null or (${t.distanceKm} >= 0 and ${t.distanceKm} < 'Infinity'))`),
+    rule("assignments_answered", sql`(${t.status} = 'offered') = (${t.respondedAt} is null)`),
   ],
 );
 
@@ -1076,7 +1112,9 @@ export const payments = pgTable(
   (t) => [
     index("payments_checkout_idx").on(t.checkoutId),
     uniqueIndex("payments_one_success_per_checkout").on(t.checkoutId).where(sql`${t.status} in ('succeeded','partially_refunded','refunded')`),
-    check("payments_amount_ck", sql`${t.amountCents} > 0 and ${t.refundedCents} between 0 and ${t.amountCents}`),
+    rule("payments_amount_ck", sql`${t.amountCents} > 0 and ${t.refundedCents} between 0 and ${t.amountCents}`),
+    rule("payments_status_fits", sql`case ${t.status} when 'refunded' then ${t.refundedCents} = ${t.amountCents} when 'partially_refunded' then ${t.refundedCents} > 0 and ${t.refundedCents} < ${t.amountCents} else ${t.refundedCents} = 0 end`),
+    rule("payments_paid_has_date", sql`${t.status} not in ('succeeded', 'partially_refunded', 'refunded') or (${t.paidAt} is not null and ${t.paymentIntentId} is not null)`),
   ],
 );
 
@@ -1103,8 +1141,9 @@ export const refunds = pgTable(
     index("refunds_order_idx").on(t.orderId),
     index("refunds_payment_idx").on(t.paymentId),
     index("refunds_status_idx").on(t.status),
+    index("refunds_decided_idx").on(t.decidedBy),
     uniqueIndex("refunds_one_open_per_order").on(t.orderId).where(sql`${t.status} in ('requested','approved','processing')`),
-    check("refunds_amount_ck", sql`${t.amountCents} > 0`),
+    rule("refunds_amount_ck", sql`${t.amountCents} > 0`),
   ],
 );
 
@@ -1135,7 +1174,8 @@ export const transfers = pgTable(
   (t) => [
     index("transfers_payee_idx").on(t.payeeUserId, t.createdAt),
     index("transfers_status_idx").on(t.status),
-    check("transfers_amount_ck", sql`${t.amountCents} >= 0 and ${t.commissionCents} >= 0 and ${t.sentCents} >= 0`),
+    rule("transfers_amount_ck", sql`${t.amountCents} >= 0 and ${t.commissionCents} >= 0 and ${t.sentCents} >= 0`),
+    rule("transfers_paid_is_proven", sql`(${t.status} <> 'paid' and ${t.sentCents} = 0) or (${t.providerTransferId} is not null and ${t.paidAt} is not null)`),
   ],
 );
 
@@ -1148,7 +1188,7 @@ export const payouts = pgTable(
     providerPayoutId: text("provider_payout_id").notNull().unique(),
     amountCents: cents("amount_cents").notNull(),
     status: payoutStatus("status").notNull(),
-    arrivalDate: text("arrival_date"),
+    arrivalDate: day("arrival_date"),
     failureMessage: text("failure_message"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -1162,6 +1202,7 @@ export const disputes = pgTable(
     id: id(),
     paymentId: uuid("payment_id").notNull().references(() => payments.id, { onDelete: "restrict" }),
     providerDisputeId: text("provider_dispute_id").notNull().unique(),
+    /** In Stripe's words. They add new ones, and a message we refuse to store is one we never act on. */
     status: text("status").notNull(),
     reason: text("reason").notNull(),
     amountCents: cents("amount_cents").notNull(),
@@ -1173,7 +1214,11 @@ export const disputes = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("disputes_payment_idx").on(t.paymentId)],
+  (t) => [
+    index("disputes_payment_idx").on(t.paymentId),
+    index("disputes_decided_idx").on(t.decidedBy),
+    rule("disputes_decision_ck", sql`num_nonnulls(${t.decision}, ${t.decidedAt}) = 0 or (${t.decision} in ('pay', 'withhold') and ${t.decidedAt} is not null)`),
+  ],
 );
 
 /** Every provider event we accepted, keyed by its own id so a redelivery is a no-op. */
@@ -1181,7 +1226,7 @@ export const webhookEvents = pgTable(
   "webhook_events",
   {
     id: text("id").primaryKey(),
-    provider: text("provider").notNull(),
+    provider: paymentProvider("provider").notNull(),
     type: text("type").notNull(),
     payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
     receivedAt: at("received_at").notNull().defaultNow(),
@@ -1225,7 +1270,7 @@ export const designRequests = pgTable(
     index("design_requests_visitor_idx").on(t.visitorId),
     index("design_requests_spec_idx").on(t.specialisationId),
     index("design_requests_status_idx").on(t.status, t.createdAt),
-    check("design_requests_budget_ck", sql`${t.budgetCents} is null or ${t.budgetCents} > 0`),
+    rule("design_requests_budget_ck", sql`${t.budgetCents} is null or ${t.budgetCents} > 0`),
   ],
 );
 
@@ -1268,7 +1313,10 @@ export const proposals = pgTable(
     uniqueIndex("proposals_one_live").on(t.requestId, t.designerId).where(sql`${t.status} in ('submitted','accepted')`),
     uniqueIndex("proposals_one_accepted").on(t.requestId).where(sql`${t.status} = 'accepted'`),
     index("proposals_designer_idx").on(t.designerId, t.createdAt),
-    check("proposals_ck", sql`${t.priceCents} >= 1000 and ${t.deliveryDays} between 1 and 365 and ${t.revisions} between 0 and 20`),
+    index("proposals_request_idx").on(t.requestId),
+    // What lets a project say "this quote, for this brief, by this designer" and have the database check it.
+    unique("proposals_whose_uq").on(t.id, t.requestId, t.designerId),
+    rule("proposals_ck", sql`${t.priceCents} >= 1000 and ${t.deliveryDays} between 1 and 365 and ${t.revisions} between 0 and 20`),
   ],
 );
 
@@ -1277,11 +1325,11 @@ export const projects = pgTable(
   {
     id: id(),
     requestId: uuid("request_id").notNull().unique().references(() => designRequests.id, { onDelete: "restrict" }),
-    proposalId: uuid("proposal_id").notNull().unique().references(() => proposals.id, { onDelete: "restrict" }),
+    proposalId: uuid("proposal_id").notNull().unique(),
     designerId: uuid("designer_id").notNull().references(() => designers.id, { onDelete: "restrict" }),
     stage: projectStage("stage").notNull().default("awaiting_payment"),
     revisionsUsed: smallint("revisions_used").notNull().default(0),
-    dueOn: text("due_on"),
+    dueOn: day("due_on"),
     approvedFileId: uuid("approved_file_id").references(() => files.id, { onDelete: "restrict" }),
     approvedAt: at("approved_at"),
     createdAt: createdAt(),
@@ -1290,7 +1338,10 @@ export const projects = pgTable(
   (t) => [
     index("projects_designer_idx").on(t.designerId, t.stage),
     index("projects_approved_file_idx").on(t.approvedFileId),
-    check("projects_approved_ck", sql`${t.stage} not in ('approved','settled') or ${t.approvedAt} is not null`),
+    foreignKey({ name: "projects_follow_the_quote", columns: [t.proposalId, t.requestId, t.designerId], foreignColumns: [proposals.id, proposals.requestId, proposals.designerId] }).onDelete("restrict"),
+    rule("projects_revisions_ck", sql`${t.revisionsUsed} >= 0`),
+    rule("projects_has_due_day", sql`${t.stage} in ('awaiting_payment', 'cancelled') or ${t.dueOn} is not null`),
+    rule("projects_approved_ck", sql`${t.stage} not in ('approved','settled') or ${t.approvedAt} is not null`),
   ],
 );
 
@@ -1304,7 +1355,11 @@ export const projectDeliveries = pgTable(
     note: text("note").notNull().default(""),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("project_deliveries_file_uq").on(t.projectId, t.fileId), index("project_deliveries_file_idx").on(t.fileId)],
+  (t) => [
+    uniqueIndex("project_deliveries_file_uq").on(t.projectId, t.fileId),
+    index("project_deliveries_file_idx").on(t.fileId),
+    rule("project_deliveries_version_ck", sql`${t.version} > 0`),
+  ],
 );
 
 /* -------------------------------------------------------------------------- */
@@ -1330,7 +1385,7 @@ export const threads = pgTable(
     uniqueIndex("threads_request_designer_uq").on(t.requestId, t.designerId).where(sql`${t.requestId} is not null`),
     index("threads_maker_idx").on(t.makerId, t.lastMessageAt),
     index("threads_designer_idx").on(t.designerId, t.lastMessageAt),
-    check(
+    rule(
       "threads_shape",
       sql`(${t.orderId} is not null and ${t.makerId} is not null and ${t.requestId} is null and ${t.designerId} is null) or (${t.requestId} is not null and ${t.designerId} is not null and ${t.orderId} is null and ${t.makerId} is null)`,
     ),
@@ -1347,7 +1402,7 @@ export const messages = pgTable(
     body: text("body").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [index("messages_thread_idx").on(t.threadId, t.createdAt)],
+  (t) => [index("messages_thread_idx").on(t.threadId, t.createdAt), index("messages_sender_idx").on(t.senderUserId)],
 );
 
 export const messageFiles = pgTable(
@@ -1380,8 +1435,8 @@ export const reviews = pgTable(
   (t) => [
     index("reviews_maker_idx").on(t.makerId, t.createdAt),
     index("reviews_designer_idx").on(t.designerId, t.createdAt),
-    check("reviews_rating_ck", sql`${t.rating} between 1 and 5`),
-    check("reviews_one_subject", sql`(${t.makerId} is null) <> (${t.designerId} is null)`),
+    rule("reviews_rating_ck", sql`${t.rating} between 1 and 5`),
+    rule("reviews_one_subject", sql`(${t.makerId} is null) <> (${t.designerId} is null)`),
   ],
 );
 
@@ -1402,7 +1457,8 @@ export const reports = pgTable(
     index("reports_review_idx").on(t.reviewId),
     index("reports_design_idx").on(t.designId),
     index("reports_order_idx").on(t.orderId),
-    check("reports_one_subject", sql`num_nonnulls(${t.reviewId}, ${t.designId}, ${t.orderId}) = 1`),
+    index("reports_reporter_idx").on(t.reporterUserId),
+    rule("reports_one_subject", sql`num_nonnulls(${t.reviewId}, ${t.designId}, ${t.orderId}) = 1`),
   ],
 );
 
@@ -1419,15 +1475,14 @@ export const savedItems = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("saved_design_uq").on(t.userId, t.designId).where(sql`${t.designId} is not null`),
-    uniqueIndex("saved_designer_uq").on(t.userId, t.designerId).where(sql`${t.designerId} is not null`),
-    uniqueIndex("saved_printer_uq").on(t.userId, t.printerId).where(sql`${t.printerId} is not null`),
-    uniqueIndex("saved_visitor_design_uq").on(t.visitorId, t.designId).where(sql`${t.designId} is not null`),
-    uniqueIndex("saved_visitor_designer_uq").on(t.visitorId, t.designerId).where(sql`${t.designerId} is not null`),
-    uniqueIndex("saved_visitor_printer_uq").on(t.visitorId, t.printerId).where(sql`${t.printerId} is not null`),
+    // Once per person and thing. Every row has one owner and one thing, and the empty places count as equal.
+    unique("saved_once_uq").on(t.userId, t.visitorId, t.designId, t.designerId, t.printerId).nullsNotDistinct(),
+    index("saved_design_idx").on(t.designId),
+    index("saved_designer_idx").on(t.designerId),
+    index("saved_printer_idx").on(t.printerId),
     index("saved_visitor_idx").on(t.visitorId),
-    check("saved_one_owner", sql`num_nonnulls(${t.userId}, ${t.visitorId}) = 1`),
-    check("saved_one_subject", sql`num_nonnulls(${t.designId}, ${t.designerId}, ${t.printerId}) = 1`),
+    rule("saved_one_owner", sql`num_nonnulls(${t.userId}, ${t.visitorId}) = 1`),
+    rule("saved_one_subject", sql`num_nonnulls(${t.designId}, ${t.designerId}, ${t.printerId}) = 1`),
   ],
 );
 
@@ -1459,6 +1514,9 @@ export const jobs = pgTable(
     index("jobs_ready_idx").on(t.background, t.runAt).where(sql`${t.status} = 'queued'`),
     index("jobs_running_idx").on(t.lockedAt).where(sql`${t.status} = 'running'`),
     uniqueIndex("jobs_dedupe_uq").on(t.dedupeKey).where(sql`${t.status} in ('queued','running') and ${t.dedupeKey} is not null`),
+    // A running job is taken back by the time it started, and an old one is tidied away by the time it ended. Without them it stays for ever.
+    rule("jobs_status_has_its_time", sql`(${t.status} <> 'running' or ${t.lockedAt} is not null) and (${t.status} not in ('done', 'dead') or ${t.finishedAt} is not null)`),
+    rule("jobs_tries_ck", sql`${t.attempts} >= 0 and ${t.maxAttempts} > 0`),
   ],
 );
 
@@ -1482,7 +1540,11 @@ export const emails = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("emails_status_idx").on(t.status, t.createdAt), index("emails_order_idx").on(t.orderId)],
+  (t) => [
+    index("emails_status_idx").on(t.status, t.createdAt),
+    index("emails_order_idx").on(t.orderId),
+    rule("emails_sent_has_date", sql`${t.status} not in ('sent', 'delivered') or ${t.sentAt} is not null`),
+  ],
 );
 
 export const notifications = pgTable(
@@ -1522,5 +1584,5 @@ export const auditLog = pgTable(
     detail: text("detail").notNull().default(""),
     createdAt: createdAt(),
   },
-  (t) => [index("audit_log_idx").on(t.createdAt)],
+  (t) => [index("audit_log_idx").on(t.createdAt), index("audit_log_actor_idx").on(t.actorUserId)],
 );

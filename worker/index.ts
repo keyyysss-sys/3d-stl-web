@@ -20,13 +20,13 @@ const log = (level: string, msg: string, extra: object = {}) => console.log(JSON
 for (const out of [process.stdout, process.stderr]) out.on("error", () => {});
 
 let stopping = false;
+/** When a lane last read the queue. */
 let lastBeat = Date.now();
 
 async function lane(n: number, takes: Takes): Promise<void> {
   let idle = 100;
   while (!stopping) {
-    lastBeat = Date.now();
-    const job = await claim(`${id}#${n}`, takes).catch((e) => {
+    const job = await claim(`${id}#${n}`, takes).then((j) => { lastBeat = Date.now(); return j; }, (e) => {
       log("error", "could not read the queue", { error: describeError(e) });
       return null;
     });

@@ -69,10 +69,10 @@ async function Strip() {
   await io();
   const n = notices(await known(anybody) ?? "open");
   return (
-    <>
+    (n.test || n.there) && <aside aria-label="About this site">
       {n.test && <p className={TEST}>{n.test}</p>}
       {n.there && <p className={THERE}>{n.there.say} <Link href="/sell" className="link font-bold">{n.there.join}</Link>.</p>}
-    </>
+    </aside>
   );
 }
 /** Stands exactly where the strip will. `/frame.css` puts the same words in, and shows only what this site has to say now. */
@@ -91,7 +91,7 @@ export function Header() {
           <Link href="/" aria-label={`${BRAND.name}, home`} className="rounded-[7px]"><Plate /></Link>
           <nav aria-label="Main" className="hidden items-center gap-6 text-sm font-bold lg:flex"><Suspense fallback={<PlainLinks items={LINKS} />}><NavLinks items={LINKS} /></Suspense></nav>
           <div className="ml-auto flex items-center gap-5">
-            <nav aria-label="Work with us" className="hidden items-center gap-5 text-sm xl:flex"><Suspense fallback={<PlainLinks items={WORK} />}><NavLinks items={WORK} /></Suspense></nav>
+            <nav aria-label="Sell or design for others" className="hidden items-center gap-5 text-sm xl:flex"><Suspense fallback={<PlainLinks items={WORK} />}><NavLinks items={WORK} /></Suspense></nav>
             {/* As wide as what a new visitor gets, so nothing beside it moves. */}
             <Suspense fallback={<><span className="invisible hidden py-1 text-sm font-bold whitespace-nowrap sm:inline">Sign in</span><Bag /></>}><Who /></Suspense>
             <Menu signedIn={<Suspense><MenuFoot /></Suspense>} />
@@ -105,7 +105,7 @@ export function Header() {
 const COLUMNS: [string, [string, string][]][] = [
   ["Get something made", [["/designs", "Explore designs"], ["/upload", "Upload a 3D file"], ["/brief", "Get something designed"], ["/brief/fix", "Fix or replace a part"]]],
   ["Work with us", [["/sell", "Sell printing services"], ["/offer-design", "Offer design services"], ["/offer-design#students", "Design work for students"], ["/sell-designs", "List your own designs"]]],
-  ["Good to know", [["/how-it-works", "How it works"], ["/printers", "Find a printer"], ["/designers", "Find a designer"], ["/licences", "Design licences"], ["/prohibited", "What we will not print"], ["/terms", "Terms"], ["/privacy", "Privacy"]]],
+  ["Good to know", [["/how-it-works", "How it works"], ["/printers", "Find a printer"], ["/designers", "Find a designer"], ["/licences", "Design licences"], ["/prohibited", "What we will not print"], ["/refunds", "Refunds"], ["/terms", "Terms"], ["/privacy", "Privacy"], ["/cookies", "Cookies"], ["/contact", "Contact"]]],
 ];
 
 export function Footer() {

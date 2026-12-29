@@ -6,10 +6,10 @@ import { listDesigners, saveDesignerProfile } from "@/server/people/designers";
 import { askStudentsAgain, confirmSchool, readSchoolLink } from "@/server/people/students";
 import { acceptProposal, createRequest, submitProposal } from "@/server/requests/service";
 import { forgetUnused } from "@/server/retention";
-import { openShop } from "./shop";
-import { designer, profileOf, visitor } from "./world";
+import { openShop, order, take } from "./shop";
+import { designer, drain, pay, profileOf, visitor } from "./world";
 
-openShop();
+const stripe = openShop();
 
 const { designers: D, emails: E } = schema;
 const STUDY = { course: "Industrial design", school: "Example College", email: "Mia.Tran@student.example.edu.au" };
@@ -137,7 +137,9 @@ describe("what we keep about a student", () => {
       const [p] = await db.select().from(schema.proposals);
       await acceptProposal(v, r.code, p.id);
       expect((await closeAccount(mia.user.email, true)).stops).toEqual(["They have 1 design project to finish."]);
-      await db.update(schema.orders).set({ status: "completed" });
+      await pay(stripe, (await order()).checkoutId);
+      await drain();
+      await take(undefined, "completed");
     }
     expect((await closeAccount(mia.user.email, true)).stops).toEqual([]);
     // The name stays with a project somebody paid for. Without one, nothing does.
