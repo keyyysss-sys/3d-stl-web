@@ -1,5 +1,5 @@
 import { describeError } from "../../lib/describe-error";
-import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { db, schema, type Conn } from "../db";
 
 /** Somebody we asked says that we ask too often. That is no fault of the job, so it does not count as a try. */
@@ -74,6 +74,24 @@ export async function workerKeepsUp(): Promise<boolean> {
 export async function othersWait(from: string): Promise<boolean> {
   const { rows } = await db.execute(sql`select 1 from jobs where status = 'queued' and not background and run_at <= now() and kind in (${list(SLOW)}) and payload ->> 'from' is distinct from ${from} limit 1`);
   return rows.length > 0;
+}
+
+/** How many files the workers got through in the last five minutes. Asked for all the time when there is a line, and it hardly changes. */
+let pace = { at: 0, files: 0 };
+/**
+ * How many files are read or sliced before the first of these jobs, and how long that takes going by the last five minutes. Null when it is not
+ * in a line, because it is being worked on or next.
+ */
+export async function lineFor(keys: SQL): Promise<{ ahead: number; minutes: number | null } | null> {
+  const { rows: [{ ahead }] } = await db.execute<{ ahead: number }>(sql`
+    with mine as (select min(run_at) as at from jobs where status = 'queued' and not background and dedupe_key in (${keys}))
+    select count(*)::int as ahead from (select 1 from jobs, mine where status = 'queued' and not background and run_at < mine.at and kind in (${list(SLOW)}) limit 5000) before`);
+  if (!ahead) return null;
+  if (Date.now() - pace.at > 15_000) {
+    const { rows: [{ files }] } = await db.execute<{ files: number }>(sql`select count(*)::int as files from jobs where status = 'done' and kind in (${list(SLOW)}) and finished_at > now() - interval '5 minutes'`);
+    pace = { at: Date.now(), files };
+  }
+  return { ahead, minutes: pace.files ? Math.ceil((ahead / pace.files) * 5) : null };
 }
 
 /** Nobody waits for this, but somebody would like to see it. */

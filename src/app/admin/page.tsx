@@ -101,13 +101,13 @@ async function counted(days: number) {
   return funnel(days);
 }
 
-/** Separate browsers that reached each step. Bars share a scale inside one journey only. */
+/** How many visits reached each step. Bars share a scale inside one journey only. */
 async function Funnel({ days }: { days: number }) {
   const rows = await counted(days);
   return (
     <section aria-labelledby="stop" className="mt-14">
       <h2 id="stop" className="text-xl">Where people stop</h2>
-      <p className="mt-1 max-w-prose text-sm text-ash">Each browser is counted once a step. We record the step, not who it was. These numbers can be up to 15 minutes old.</p>
+      <p className="mt-1 max-w-prose text-sm text-ash">Each visit is counted once a step, and somebody who uploads, asks or buys once a browser. We record the step, not who it was. People whose browser asks not to be tracked are left out of the steps where people only look. These numbers can be up to 15 minutes old.</p>
       <div className="mt-6 grid gap-x-12 gap-y-10 md:grid-cols-2 xl:grid-cols-3">
         {JOURNEYS.map((j) => {
           const n = j.steps.map(([e]) => Number(rows.find((r) => r.journey === j.id && r.event === e)?.visitors ?? 0)), most = Math.max(...n, 1), first = n.find((x) => x) ?? 0, last = n[n.length - 1];

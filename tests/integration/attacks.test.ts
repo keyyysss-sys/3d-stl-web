@@ -241,15 +241,20 @@ describe("a maker's good name", () => {
   });
 });
 
-it("one address cannot fill the visit counts", async () => {
-  const { POST } = await import("@/app/api/track/route");
-  const visit = () => POST(new Request("http://localhost/api/track", { method: "POST", body: JSON.stringify({ event: "landing", journey: "none" }) }));
-  await spend("track:203.0.113.5", 4998, 3600);
-  expect([(await visit()).status, (await visit()).status, (await visit()).status]).toEqual([200, 200, 429]);
+it("one address cannot fill the visit counts, and a crowd does not reach the database one by one", async () => {
+  const { POST } = await import("@/app/api/track/route"), step = { event: "landing", journey: "none" };
+  const visit = (steps: object[], id: string = randomUUID()) => POST(new Request("http://localhost/api/track", { method: "POST", body: JSON.stringify({ visit: id, steps }) }));
+  // Made up steps, steps that only the server may count, too many at once, and a name in the place of a number.
+  for (const bad of [[{ event: "hacked", journey: "none" }], [{ event: "paid", journey: "design" }], Array(31).fill(step), []]) expect((await visit(bad)).status).toBe(400);
+  expect((await visit([step], "Ann Lee")).status).toBe(400);
+  const said = await Promise.all(Array.from({ length: 170 }, async () => (await (await visit(Array(30).fill(step))).json()).ok));
+  expect([said.filter(Boolean).length, said.length]).toEqual([166, 170]);
   // Searching counts as well. It goes on working, and only the counting stops.
-  browser.id = randomUUID();
   expect((await search(new Request("http://localhost/search?q=star+knob"))).status).toBe(303);
   expect(await db.$count(schema.funnelEvents)).toBe(0);
+  await vi.waitFor(async () => expect(await db.$count(schema.funnelEvents)).toBe(166 * 30), { timeout: 4000 });
+  // All in one go: the database gives everything it is told at once the same time.
+  expect((await db.execute(sql`select count(distinct created_at)::int as n from funnel_events`)).rows).toEqual([{ n: 1 }]);
 });
 
 it("a new cookie for every request does not get a program past the limits on what people here have to read or keep", async () => {

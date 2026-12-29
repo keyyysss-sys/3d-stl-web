@@ -12,7 +12,7 @@ import { env } from "../env";
 import { Refused } from "../errors";
 import { listedOf } from "../files/listed";
 import { getFile, ownsFile, startAnalysis, type Viewer } from "../files/service";
-import { enqueue, hurry, soon } from "../jobs/queue";
+import { enqueue, hurry, lineFor, soon } from "../jobs/queue";
 import { keyFits, keyFor } from "../keys";
 import { closeEarlierAttempts } from "../orders/attempts";
 import { O } from "../orders/core";
@@ -350,6 +350,10 @@ export async function evaluate(q: Quote, from?: string): Promise<Outcome> {
   }
   return { status: "needs_manual", problem, printerId: null, printerPinned: false };
 }
+
+/** Where a waiting quote stands at the slicer. A file is read first, and sliced after that. */
+export const lineOf = (q: Quote) => lineFor(q.status === "analysing" ? sql`${`analyse:${q.modelFileId}`}`
+  : sql`select 'slice:' || s.id from slices s join model_analyses a on a.mesh_file_id = s.mesh_file_id where a.file_id = ${q.modelFileId} and s.status = 'queued'`);
 
 /** After a slice or an analysis finishes, every quote waiting on it moves on. Two people with the same file share one slicer run, so that is matched by contents. */
 export async function refreshWaitingQuotes(where: { fileId: string } | { meshSha256: string }, from?: string): Promise<void> {

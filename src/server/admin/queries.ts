@@ -44,7 +44,7 @@ export const takings = (days: number) => one<{ paid: string; refunded: string; c
     coalesce(sum(p.amount_cents) filter (where p.provider = 'simulated'), 0) as simulated
   from payments p where p.status in ('succeeded', 'partially_refunded', 'refunded') and p.paid_at > now() - make_interval(days => ${days})`);
 
-/** How many separate browsers reached each step of each journey. */
+/** How many separate visits, or browsers once they did something, reached each step of each journey. */
 export const funnel = (days: number) => rows<{ journey: string; event: string; visitors: string }>(sql`
   select journey, event, count(*) as visitors from (select distinct journey, event, visitor_id from funnel_events where created_at > now() - make_interval(days => ${days})) once group by journey, event`);
 

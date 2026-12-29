@@ -1,5 +1,5 @@
 import { readdir } from "node:fs/promises";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, like, ne, sql } from "drizzle-orm";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { reviewDesign } from "@/server/admin/service";
 import { submitDesign } from "@/server/catalogue/service";
@@ -17,7 +17,7 @@ import { saveMakerProfile, savePrinter } from "@/server/people/makers";
 import { askStudentsAgain } from "@/server/people/students";
 import { PUT } from "@/app/api/files/[id]/content/route";
 import { storage } from "@/server/storage";
-import { createQuote, evaluate, getQuote } from "@/server/quotes/service";
+import { createQuote, evaluate, getQuote, lineOf, refreshQuote } from "@/server/quotes/service";
 import { quoteView } from "@/server/quotes/view";
 import { binaryStl, boxTris } from "../shapes";
 import { env, resetEnvForTests } from "@/server/env";
@@ -247,4 +247,29 @@ it("takes a file in bit by bit, and keeps nothing of one that is too large or cu
   expect(await send(async function* () { const mb = new Uint8Array(1024 * 1024); for (let n = 0; n <= max; n += mb.length) yield mb; })).toMatchObject({ status: 413, kept: null });
   expect(await send(async function* () { yield part.subarray(0, 100); throw new Error("the line dropped"); })).toMatchObject({ status: 500, kept: null });
   expect((await readdir(env().STORAGE_LOCAL_DIR, { recursive: true })).filter((f) => /\.[0-9a-f-]{36}$/.test(f))).toEqual([]);
+});
+
+it("tells somebody in a long line how many files are in front of theirs, and roughly how long that takes", async () => {
+  await maker("Quick", "brunswick vic");
+  const v = visitor(), to = await place("brunswick vic"), { id: fileId } = await startUpload(v, { filename: "part.stl", bytes: 684, purpose: "model" });
+  const [file] = await db.select().from(schema.files).where(eq(schema.files.id, fileId));
+  await storage().put(file.storageKey, binaryStl(boxTris(20, 20, 10)), file.contentType);
+  const slow = (n: number, minutesAgo: number, more = {}) => db.insert(schema.jobs).values(Array.from({ length: n }, () => ({ kind: "slice.run", payload: {}, runAt: new Date(Date.now() - minutesAgo * 60_000), ...more })));
+  // Twelve before it. One that nobody waits for and an email are not in its way.
+  await slow(12, 3);
+  await slow(1, 3, { background: true });
+  await slow(1, 3, { kind: "email.send" });
+  await slow(10, 9, { status: "done", finishedAt: new Date(Date.now() - 60_000) });
+  await completeUpload(v, fileId);
+  const id = await createQuote(v, { fileId }, to);
+  await slow(4, 0, { runAt: new Date(Date.now() + 60_000) });
+  // Ten in five minutes, so twelve take six.
+  expect(await lineOf(await getQuote(v, id))).toEqual({ ahead: 12, minutes: 6 });
+  // Read, but still to be sliced, which is a new place in the line.
+  await analyseFile(fileId);
+  await db.update(schema.jobs).set({ status: "done", finishedAt: new Date() }).where(eq(schema.jobs.dedupeKey, `analyse:${fileId}`));
+  expect((await refreshQuote(id)).status).toBe("slicing");
+  expect(await lineOf(await getQuote(v, id))).toMatchObject({ ahead: 12 });
+  await db.update(schema.jobs).set({ status: "running", lockedAt: new Date() }).where(like(schema.jobs.dedupeKey, "slice:%"));
+  expect(await lineOf(await getQuote(v, id))).toBeNull();
 });

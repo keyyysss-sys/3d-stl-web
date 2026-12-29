@@ -10,9 +10,17 @@ const json = async <T,>(url: string, body?: unknown): Promise<T> => {
   return data;
 };
 
+/** The first thing a browser does here is what gets it its private number. Several files at once would get one each, and only the last would stay. So they ask one after the other. */
+let turn: Promise<unknown> = Promise.resolve();
+function reserve(file: File, purpose: Purpose) {
+  const mine = turn.then(() => json<{ id: string; upload: { url: string; method: "PUT"; headers: Record<string, string> } }>("/api/files", { filename: file.name, bytes: file.size, purpose }));
+  turn = mine.catch(() => {});
+  return mine;
+}
+
 /** Reserve, send, confirm. The bytes go straight to storage, so a large model does not pass through the app. */
 export async function uploadFile(file: File, purpose: Purpose, onProgress?: (part: number) => void): Promise<Uploaded> {
-  const { id, upload } = await json<{ id: string; upload: { url: string; method: "PUT"; headers: Record<string, string> } }>("/api/files", { filename: file.name, bytes: file.size, purpose });
+  const { id, upload } = await reserve(file, purpose);
   await new Promise<void>((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open(upload.method, upload.url);

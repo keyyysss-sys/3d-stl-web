@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { notOpenYet } from "./lib/not-open";
 import { missingSettings } from "./lib/settings";
-import { cookieOptions, NEW_COOKIE, VISITOR_COOKIE } from "./server/auth/cookies";
+import { cookieOptions, VISITOR_COOKIE } from "./server/auth/cookies";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -52,23 +52,23 @@ function notOpen(req: NextRequest): NextResponse | null {
   return new NextResponse(notOpenYet(missing), { status: 503, headers: { ...headers, "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" } });
 }
 
-/** Gives each browser a private id, so uploads, quotes and the bag work without an account. */
+/**
+ * Gives a browser a private id the first time it does something, so uploads, quotes and the bag work without an account. Somebody who only looks
+ * gets no cookie at all. That is less to explain to them, and it lets `scripts/ready.mjs` and a CDN give everybody who looks the same page.
+ */
 export async function proxy(req: NextRequest) {
   const closed = notOpen(req);
   if (closed) return closed;
   if (req.nextUrl.pathname.startsWith("/_next/image")) return (await resizable(req)) ? NextResponse.next() : new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
-  const known = UUID.test(req.cookies.get(VISITOR_COOKIE)?.value ?? "");
-  const id = known ? "" : crypto.randomUUID();
-  if (!known) req.cookies.set(VISITOR_COOKIE, id);
-  const res = known ? NextResponse.next() : NextResponse.next({ request: { headers: new Headers(req.headers) } });
-  if (!known) {
+  const had = req.cookies.get(VISITOR_COOKIE)?.value, known = UUID.test(had ?? ""), id = known || ["GET", "HEAD", "OPTIONS"].includes(req.method) ? "" : crypto.randomUUID();
+  if (id) req.cookies.set(VISITOR_COOKIE, id);
+  else if (!known) req.cookies.delete(VISITOR_COOKIE);
+  const res = id || (had && !known) ? NextResponse.next({ request: { headers: new Headers(req.headers) } }) : NextResponse.next();
+  if (id) {
     res.cookies.set(VISITOR_COOKIE, id, cookieOptions(365));
-    if (req.method === "GET") res.cookies.set(NEW_COOKIE, "1", cookieOptions(365));
-    // Pages that are the same for everyone may be kept by a CDN. With an id on it, it would hand one person's bag and uploads to everybody.
+    // A CDN that kept this would hand one person's bag and uploads to everybody.
     res.headers.set("cache-control", "private, no-store");
   }
-  // They did something, so from now on there may be things here that are theirs. Counting a visit is not something they did.
-  if (req.method !== "GET" && req.method !== "HEAD" && req.cookies.has(NEW_COOKIE) && req.nextUrl.pathname !== "/api/track") res.cookies.set(NEW_COOKIE, "", cookieOptions(0));
   // Uploaded files never come through here. They set a stricter policy of their own.
   if (!req.nextUrl.pathname.startsWith("/api/")) {
     const local = ["localhost", "127.0.0.1"].includes(req.nextUrl.hostname);
@@ -80,4 +80,4 @@ export async function proxy(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/_next/image", "/((?!_next/|img/|api/webhooks|api/health|api/files/|.*\\.[a-z0-9]+$).*)"] };
+export const config = { matcher: ["/_next/image", "/((?!_next/|img/|api/webhooks|api/health|api/track|api/files/|.*\\.[a-z0-9]+$).*)"] };

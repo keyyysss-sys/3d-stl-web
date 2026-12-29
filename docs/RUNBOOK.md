@@ -112,7 +112,51 @@ So a busy hour is about workers. In this order:
 - **More site servers:** move files to a bucket first (`STORAGE_DRIVER=s3`), then put a load balancer in front and set `TRUSTED_PROXIES`. Copies on one machine tell each other about every change. Different machines do not, so there a design that was taken down can stay on a list for a few minutes and its page for up to one. Its files and its price close at once everywhere.
 - **Database connections:** each copy of the site and each worker uses up to ten, and Postgres allows 100 unless you change it. Eight copies and one worker fit. For more, raise `max_connections` or put a pooler in front. Supabase already has one: its smallest size lets 200 connections in and gives the database 15 at a time.
 - **A shared cache such as Redis:** only worth it once there are several site machines. On one machine the site already keeps what everybody sees in memory. When 1,000 people opened the list of designs at the same moment, the database was asked 21 times.
-- **A CDN in front:** let it follow our `Cache-Control` headers and keep the whole address, with everything after the `?`, as the key. Then raise `TRUSTED_PROXIES` by one. Do not tell it to keep pages for longer than we say.
+- **A CDN in front:** see the next part. Somebody who only looks around is then no work for the site at all, or nearly.
+
+### A crowd on one day
+
+For a launch or a mention on television. **One server cannot carry 100,000 people at the same moment.** A CDN can, if it may keep the pages, and here it may: whoever only looks around gets no cookie, and the same page as everybody else.
+
+A hundred thousand people who each open a page every half minute are about 3,300 pages a second. What of that reaches your server:
+
+| Who | What the server does | How much to have |
+| --- | --- | --- |
+| Those who look around, usually nearly all | About 9 pages a second, to renew the CDN's copies, and one small message from each visit that counts it. With 100,000 on the site that was half of one processor. A real CDN has many places that each ask by themselves, and those get a copy from memory | A small server |
+| Those who have uploaded, saved or bought something. Their pages are theirs alone, so no CDN may keep them | Draws each one. This machine managed about 70 a second beside the database and the visitors, or 15 to 28 ms of one processor for each | If they are 5 in 100, that is about 170 pages a second: 4 to 6 processors for the site alone. Twice that to be safe |
+| Those who upload a part | One to six slicer runs each | 20 runs a minute for every 4 processors. **If 1 in 100 uploads something in the first hour, that is 1,000 parts and at least 50 minutes of one worker.** People see how many are ahead of them and may close the page |
+| Those who pay | About 180 ms from opening a design to the order | Five new buyers a second on 4 processors. They go in front of everybody who only looks |
+
+If it is still too much, the site says so. Each copy draws four pages at a time and lets 200 wait. Everybody after that gets a small page that tries again by itself in 10 to 24 seconds.
+
+**CloudFront.** Set these on the behaviour for everything (`*`):
+
+- Cache policy: `UseOriginCacheControlHeaders-QueryStrings`. It [follows our headers and keeps answers apart by address and by cookie](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/using-managed-cache-policies.html)
+- Origin request policy: `AllViewer`, or the site cannot tell a page from a part of a page
+- Allowed methods: all of them. Compress: on
+
+**Cloudflare.** It [does not keep pages unless told to](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/), and it does not look at cookies by itself. So it needs two [cache rules](https://developers.cloudflare.com/cache/how-to/cache-rules/), in this order:
+
+1. When the address does not start with `/api/`: **Eligible for cache**, with the edge and browser times left to our headers
+2. When the cookie contains `fettle`: **Bypass cache**. [Their own example](https://developers.cloudflare.com/cache/how-to/cache-rules/examples/bypass-cache-on-cookie/) shows how. The last rule that fits wins, so this one has to be last. **Without it, somebody who is signed in sees the page of a stranger who is not.** Nobody ever sees somebody else's page: those are never offered to a CDN
+
+**Any CDN:** raise `TRUSTED_PROXIES` by one, or everybody counts as one visitor and is told that they tried too often. Let only the CDN reach the server, or somebody can go around it and claim any address. Do not tell it to keep pages for longer than we say.
+
+**Then look whether it works.** Ask for the same page three times. The third answer should say that it came from the CDN: `x-cache: Hit from cloudfront`, or `cf-cache-status: HIT`.
+
+```bash
+for i in 1 2 3; do curl -s -o /dev/null -D - -H "accept-encoding: gzip" https://YOUR-ADDRESS/designs | grep -i -E "cache|^HTTP"; done
+```
+
+With a cookie it must never be a hit:
+
+```bash
+curl -s -o /dev/null -D - -H "accept-encoding: gzip" -H "cookie: fettle_visitor=3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5c" https://YOUR-ADDRESS/designs | grep -i -E "cache|^HTTP"
+```
+
+**Supabase's Free plan is too small for this.** It [holds](https://supabase.com/docs/guides/platform/billing-on-supabase) 1 GB of files, 500 MB of database and 5 GB of traffic a month. One file may have 50 MB there, so twenty big ones fill it. It also has no backups. The first paid plan includes 100 GB, 8 GB and 250 GB.
+
+None of this was tried with a real CDN. It was tried with nginx in its place, on one machine: see [STATUS](STATUS.md#what-was-run).
 
 ## Backups
 
