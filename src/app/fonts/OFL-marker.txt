@@ -1,3 +1,5 @@
+The files here are cut from the original with scripts/make-fonts.py: fewer weights, and the rarer letters in a file of their own.
+
 Copyright 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

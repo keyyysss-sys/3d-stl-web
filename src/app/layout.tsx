@@ -4,7 +4,7 @@ import { BRAND } from "@/config";
 import { Footer, Header } from "@/ui/chrome";
 import { DropAnywhere } from "@/ui/drop";
 import { PageFade } from "@/ui/page-fade";
-import { drawing, main, marker, text } from "./fonts";
+import * as faces from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -27,7 +27,7 @@ export const ensureStatic = "shell";
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en-AU" className={`${main.variable} ${text.variable} ${marker.variable} ${drawing.variable}`}>
+    <html lang="en-AU" className={Object.values(faces).map((f) => f.variable).join(" ")}>
       <body>
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-control focus:bg-go focus:px-5 focus:py-3 focus:font-bold">Skip to the page</a>
         <Header />
