@@ -114,7 +114,8 @@ describe("how passwords are stored", () => {
 
   it("treats a damaged entry as a wrong password", async () => {
     const u = await signedUp(), said = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const bad of ["nonsense", ":", "$argon2id$", (await stored(u.id)).slice(0, 60)]) {
+    // Cut off after 59 characters, because one in 16 cut off after 60 can be read, and is then a wrong password like any other.
+    for (const bad of ["nonsense", ":", "$argon2id$", (await stored(u.id)).slice(0, 59)]) {
       await store(u.id, bad);
       await expect(signIn(FIRST), bad).rejects.toThrow(/Invalid email or password/);
       expect((await stored(u.id)) === bad).toBe(true);

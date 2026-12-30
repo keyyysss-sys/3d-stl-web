@@ -1,7 +1,9 @@
 import { and, eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { changePassword, deleteAccount, saveName, signUp } from "@/app/actions/auth";
+import { changePassword, deleteAccount, resetPassword, saveName, signUp } from "@/app/actions/auth";
 import { setUpPayouts } from "@/app/actions/making";
+import { reportThis } from "@/app/actions/orders";
+import { toggleSave } from "@/app/actions/shop";
 import { GET as taxList } from "@/app/api/admin/earnings/route";
 import { POST as startFile } from "@/app/api/files/route";
 import { GET as openOrder } from "@/app/o/[code]/[token]/route";
@@ -189,4 +191,22 @@ it("a private link works in a browser whose cookie got damaged", async () => {
   const res = await openOrder(new Request(`http://localhost/o/${o.code}/x`, { headers: { cookie: "fettle_orders=%E0%A4%A" } }), { params: Promise.resolve({ code: o.code, token: orderToken(o.id) }) });
   expect(res.status).toBe(303);
   expect(res.headers.get("set-cookie")).toContain(o.code);
+});
+
+it("nobody chooses a password that bots try first, wherever they choose one", async () => {
+  const weak = /one of the first that bots try/;
+  expect(await send(signUp, { name: "Sam", email: "sam@example.test", password: "password123" })).toMatch(weak);
+  expect(await db.select().from(schema.users).where(eq(schema.users.email, "sam@example.test"))).toEqual([]);
+  await join("sam@example.test");
+  expect(await send(changePassword, { current: "a long password", password: "1234567890" })).toMatch(weak);
+  expect(await send(resetPassword, { token: "x", password: "qwertyuiop" })).toMatch(weak);
+  expect(await send(changePassword, { current: "a long password", password: "another long password" })).toBe("worked");
+});
+
+it("says that something is gone when somebody saves, reports or notes something that is not there", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const id = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
+  expect(await send(toggleSave, { kind: "design", id, on: "1" })).toMatch(/^We could not find that any more/);
+  expect(await send(reportThis, { kind: "design", id, reason: "This is somebody else's design." })).toMatch(/^We could not find that any more/);
+  expect(console.error).not.toHaveBeenCalled();
 });

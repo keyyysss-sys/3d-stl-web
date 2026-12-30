@@ -19,9 +19,17 @@ describe("starting for real", () => {
   });
 
   it("refuses the secret everybody can read in the code, and payments that move no money", () => {
-    expect(() => start({ ...LIVE, AUTH_SECRET: "dev-only-secret-change-me-in-production-000000" })).toThrow(/a secret of your own/);
+    expect(() => start({ ...LIVE, AUTH_SECRET: "dev-only-secret-change-me-in-production-000000" })).toThrow(/AUTH_SECRET of your own must be set/);
     expect(() => start({ ...LIVE, PAYMENTS: "simulated" })).toThrow(/refused in production/);
     expect(() => start({ ...LIVE, PAYMENTS: "stripe" })).toThrow(/needs STRIPE_SECRET_KEY/);
+  });
+
+  it("refuses an address without HTTPS, and the secrets from our tests, anywhere but on your own computer", () => {
+    expect(() => start({ ...LIVE, APP_URL: "http://shop.example" })).toThrow(/APP_URL with https:\/\/ must be set/);
+    for (const AUTH_SECRET of ["for-trying-the-site-on-your-own-computer-only", "browser-tests-only-0000000000000000000000"]) {
+      expect(() => start({ ...LIVE, AUTH_SECRET })).toThrow(/AUTH_SECRET of your own must be set/);
+      for (const APP_URL of ["http://localhost:3000", "http://127.0.0.1:3100"]) expect(start({ ...LIVE, APP_URL, AUTH_SECRET }).APP_URL).toBe(APP_URL);
+    }
   });
 
   it("does not take money while nobody would hear that something went wrong with it", () => {

@@ -72,7 +72,6 @@ export function env(): Env {
   const building = process.env.NEXT_PHASE === "phase-production-build";
   if (e.NODE_ENV === "production" && !building) {
     const problems = missingSettings(raw).map((k) => `${k} must be set`);
-    if (raw.AUTH_SECRET?.startsWith("dev-only")) problems.push("AUTH_SECRET must be a secret of your own");
     if (e.PAYMENTS === "simulated" && process.env.ALLOW_SIMULATED_PAYMENTS !== "local-only") problems.push("PAYMENTS=simulated is refused in production");
     if (e.PAYMENTS === "stripe" && (!e.STRIPE_SECRET_KEY || !e.STRIPE_WEBHOOK_SECRETS.length)) problems.push("PAYMENTS=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRETS");
     // Where we write when a payment goes wrong. Without it nobody would hear.

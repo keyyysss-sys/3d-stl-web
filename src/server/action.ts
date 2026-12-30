@@ -6,7 +6,7 @@ import { noNul, withoutHidden } from "../lib/typed";
 import { Refused } from "./errors";
 import { NotAllowed } from "./orders/state";
 import { wrongName } from "./people/names";
-import { noted } from "./trouble";
+import { goneMeanwhile, noted } from "./trouble";
 
 /** What a form gets back. `at` changes on every success, so the same message can be shown twice. */
 export type State = { error?: string; fields?: Record<string, string>; done?: string; at?: number };
@@ -37,6 +37,7 @@ export function explain(e: unknown): State {
     for (const i of e.issues) fields[String(i.path[0] ?? "form")] ??= i.message;
     return { error: Object.keys(fields).length > 1 ? "Some answers need another look." : Object.values(fields)[0], fields };
   }
+  if (goneMeanwhile(e)) return { error: "We could not find that any more. It may have been taken down since you opened the page." };
   return { error: `Something went wrong on our side and nothing was changed. Please try again. ${noted("action failed", e)}` };
 }
 

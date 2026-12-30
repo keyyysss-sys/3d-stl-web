@@ -33,7 +33,7 @@ const Q = schema.quotes;
 export const quoteLink = (id: string) => `${env().APP_URL}/q/${id}/${keyFor("quote", id)}`;
 /** The prices this browser may open because somebody followed such a link. */
 export const linkedQuotes = (v: Viewer) => Object.entries(v.orderKeys ?? {}).filter(([id, key]) => id.length === 36 && keyFits("quote", id, key)).map(([id]) => id);
-export const ownsQuote = (q: Pick<Quote, "id" | "userId" | "visitorId">, v: Viewer) => (!!v.userId && q.userId === v.userId) || (!!v.visitorId && q.visitorId === v.visitorId) || (!!v.orderKeys?.[q.id] && keyFits("quote", q.id, v.orderKeys[q.id]));
+const ownsQuote = (q: Pick<Quote, "id" | "userId" | "visitorId">, v: Viewer) => (!!v.userId && q.userId === v.userId) || (!!v.visitorId && q.visitorId === v.visitorId) || (!!v.orderKeys?.[q.id] && keyFits("quote", q.id, v.orderKeys[q.id]));
 
 /** Until when a price given at this moment is good. */
 export const heldUntil = (from = new Date()) => new Date(from.getTime() + POLICY.quoteDays * 86_400_000);
@@ -309,7 +309,7 @@ export async function refreshQuote(id: string, /** Stands for the address of who
       if (saved.status === "priced" && q.status !== "priced") await track(saved.visitorId, "quote_priced", journeyOf(saved), saved.id);
       return saved;
     }
-    if (attempt >= 4) throw new Error(`Quote ${id} kept changing while it was being priced`);
+    if (attempt >= 4) throw new Refused("This price is changing in another tab right now. Try again in a moment.", 409);
   }
 }
 

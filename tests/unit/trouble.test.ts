@@ -23,5 +23,10 @@ it("gives each failure of ours a code, the same for the person and in the log", 
 it("keeps quiet about what is no fault of ours", () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   expect(explain(new Refused("That price has run out."))).toEqual({ error: "That price has run out." });
+  // Somebody saved a design that was taken down a moment ago.
+  const cause = (detail: string) => Object.assign(new Error("Failed query"), { cause: { code: "23503", detail } });
+  expect(explain(cause('Key (design_id)=(1) is not present in table "designs".')).error).toMatch(/^We could not find that any more/);
   expect(log).not.toHaveBeenCalled();
+  // Deleting what is still needed would be a mistake of ours.
+  expect(explain(cause('Key (id)=(1) is still referenced from table "orders".')).error).toMatch(/on our side/);
 });
