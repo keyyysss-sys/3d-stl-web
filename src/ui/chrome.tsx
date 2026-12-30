@@ -14,7 +14,7 @@ import { anybody } from "@/server/public";
 import { LINKS, Menu, NavLinks, PlainLinks, WORK } from "./nav";
 
 /** The name, on an offcut of the mat. */
-export function Plate({ className }: { className?: string }) {
+function Plate({ className }: { className?: string }) {
   return <span className={cx("inline-flex h-10 items-center rounded-[7px] bg-mat px-3.5 text-[1.375rem] leading-none font-extrabold tracking-tight text-paper", className)}>{BRAND.name}</span>;
 }
 

@@ -55,7 +55,7 @@ export async function hurry(conn: Conn, dedupeKey: string | string[], from?: str
 
 const list = (kinds: JobKind[]) => sql.join(kinds.map((k) => sql`${k}`), sql`, `);
 /** The two kinds that keep a processor busy. */
-export const SLOW: JobKind[] = ["model.analyse", "slice.run"];
+const SLOW: JobKind[] = ["model.analyse", "slice.run"];
 
 /** Work that somebody waits for starts within seconds. After this many minutes something is wrong. */
 const TOO_LONG = "10 minutes";
@@ -123,7 +123,7 @@ export async function markDone(job: Job): Promise<void> {
 }
 
 /** Seconds to wait before attempt n+1: 5, 20, 80, 320, capped at an hour, with jitter so retries spread out. */
-export function backoffSeconds(attempts: number, random = Math.random()): number {
+function backoffSeconds(attempts: number, random = Math.random()): number {
   return Math.min(3600, 5 * 4 ** (attempts - 1)) * (0.8 + random * 0.4);
 }
 

@@ -17,7 +17,7 @@ import { mustBeAble } from "../quotes/manual";
 import { getQuotes, mustBeListed, refreshQuote, type Quote } from "../quotes/service";
 import { day } from "../../lib/format";
 import { closeCheckout, closeEarlierAttempts } from "./attempts";
-import { hashToken, O, orderToken, site, type Order } from "./core";
+import { hashToken, O, orderToken, site } from "./core";
 import { add } from "./parcel";
 
 export type Contact = { name: string; email: string; /** They asked for one email if they do not finish. */ remind?: boolean };
@@ -37,7 +37,7 @@ class Taken extends Refused {
   }
 }
 
-export const PAYMENTS_OFF = "Card payments are not connected on this site yet, so nothing can be ordered or charged.";
+const PAYMENTS_OFF = "Card payments are not connected on this site yet, so nothing can be ordered or charged.";
 
 type Draft = Pick<typeof O.$inferInsert, "kind" | "title" | "price" | "totalCents" | "platformFeeCents" | "quoteId" | "projectId" | "designerId" | "delivery" | "parcelId" | "shipTo" | "destLat" | "destLng" | "dispatchBy" | "arriveFrom" | "arriveTo"> & { line: Line };
 
@@ -164,4 +164,4 @@ async function buy(viewer: Viewer, i: Buy): Promise<{ url: string }> {
   }), quotes.length === 1 && !quotes[0].baggedAt ? `/quote/${quotes[0].id}` : "/bag", quotes, (tx) => mustBeStill(tx, quotes));
 }
 
-export type { Draft, Order };
+export type { Draft };

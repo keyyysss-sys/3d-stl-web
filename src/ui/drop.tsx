@@ -9,7 +9,7 @@ import { useForm } from "./form";
 import { reach } from "./reach";
 import { uploadFile, UploadError, type Purpose, type Uploaded } from "./upload";
 
-export const MODEL_TYPES = ".stl,.3mf,.obj,.step,.stp";
+const MODEL_TYPES = ".stl,.3mf,.obj,.step,.stp";
 /** Room for something that is not there yet. */
 const SPACE = "grid place-items-center rounded-control border-[3px] border-dashed border-print p-5 text-center transition-colors", PAPER = "lying w-full max-w-xl rounded-picture bg-paper p-7 text-left text-ink";
 
@@ -28,7 +28,7 @@ function Picker({ take, ...rest }: { take: (files: File[]) => void } & Omit<Comp
 }
 
 /** Upload a model, then go straight to its price. Shared by the homepage, the header and the upload page. */
-export function useModelUpload(wanted?: { printerId: string; slug: string }) {
+function useModelUpload(wanted?: { printerId: string; slug: string }) {
   const router = useRouter();
   const [state, setState] = useState<{ step: "idle" } | { step: "sending"; name: string; part: number } | { step: "pricing"; name: string } | { step: "failed"; message: string }>({ step: "idle" });
   const send = async (file: File | undefined) => {
@@ -48,7 +48,7 @@ export function useModelUpload(wanted?: { printerId: string; slug: string }) {
   return { state, send, busy: state.step === "sending" || state.step === "pricing" };
 }
 
-export function UploadState({ state }: { state: ReturnType<typeof useModelUpload>["state"] }) {
+function UploadState({ state }: { state: ReturnType<typeof useModelUpload>["state"] }) {
   if (state.step === "idle") return null;
   if (state.step === "failed") return <p role="alert" className="text-sm font-bold text-stop">{state.message}</p>;
   return (

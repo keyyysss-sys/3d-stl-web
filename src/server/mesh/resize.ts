@@ -11,7 +11,7 @@ export const hasNoUnits = (format: string) => format === "stl" || format === "ob
 const LARGEST_MM = 3000;
 
 /** Scales a normalised binary STL. Normals stay the same when every side grows by the same amount. */
-export function scaleStl(stl: Uint8Array, factor: number): Buffer {
+function scaleStl(stl: Uint8Array, factor: number): Buffer {
   const out = Buffer.from(stl), n = out.readUInt32LE(80);
   for (let t = 0, o = 84; t < n; t++, o += 50) for (let i = 12; i < 48; i += 4) out.writeFloatLE(out.readFloatLE(o + i) * factor, o + i);
   return out;

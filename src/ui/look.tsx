@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 const C = Math.cos(Math.PI / 6);
 
 /** A block with the part's real proportions, for files that came without a picture. */
-export function PartBox({ size: [x, y, z], className }: { size: [number, number, number]; className?: string }) {
+function PartBox({ size: [x, y, z], className }: { size: [number, number, number]; className?: string }) {
   const s = 66 / Math.max((x + y) * C, (x + y) / 2 + z);
   const p = (a: number, b: number, c: number) => `${(50 + ((a - b) * C - ((x - y) * C) / 2) * s).toFixed(1)} ${(50 + ((a + b) / 2 - c - (x + y) / 4 + z / 2) * s).toFixed(1)}`;
   const face = (...pts: [number, number, number][]) => `M${pts.map((q) => p(...q)).join("L")}Z`;

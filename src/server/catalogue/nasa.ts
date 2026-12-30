@@ -13,7 +13,7 @@ export type TreeEntry = { path: string; type: string; size?: number; sha: string
 
 const LAND = /\b(landing site|rover path|crater|craters|region|marineris|tharsis|rheasilvia|numisia)\b/i;
 /** NASA names folders "Place - Feature". People read it the other way round. */
-export function tidyName(folder: string): string {
+function tidyName(folder: string): string {
   const [a, b] = folder.replace(/_/g, " ").replace(/\s+/g, " ").trim().split(" - ");
   if (a === "Block Island") return "Block Island meteorite, Mars";
   const name = !b ? a : /^Apollo/.test(a) ? `${a} ${b}` : `${b}, ${a}`;

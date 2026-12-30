@@ -4,13 +4,13 @@ import pg from "pg";
 import { BASE, DATABASE, PASSWORD } from "./settings";
 
 export { expect };
-export type Name = string | RegExp;
+type Name = string | RegExp;
 
 /**
  * One person at one browser. Everything looks for what is visible, because Next keeps the last few pages
  * mounted and hidden after you move on, and a person cannot press what they cannot see.
  */
-export function person(page: Page) {
+function person(page: Page) {
   const seen = { visible: true };
   const me = {
     page,

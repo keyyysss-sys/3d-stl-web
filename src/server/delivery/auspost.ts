@@ -10,7 +10,7 @@ type Listed = { code: string; name: string };
 const cache = new Map<string, { at: number; value: AusPostService[] }>();
 
 /** "Delivered in 2-4 business days" becomes 2 and 4. Anything else means we do not claim a date. */
-export function parseTransit(text: string | undefined): { min: number; max: number } | null {
+function parseTransit(text: string | undefined): { min: number; max: number } | null {
   const range = /(\d+)\s*(?:-|to)\s*(\d+)\s*business day/i.exec(text ?? "");
   if (range) return { min: Number(range[1]), max: Number(range[2]) };
   const single = /(\d+)\s*business day/i.exec(text ?? "") ?? (/next business day/i.test(text ?? "") ? ["", "1"] : null);

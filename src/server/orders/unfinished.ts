@@ -17,7 +17,7 @@ import { titles } from "./parcel";
  */
 const { checkouts: C, quotes: Q } = schema;
 
-export const unfinishedLink = (id: string) => site(`/unfinished/${id}/${keyFor("unfinished", id)}`);
+const unfinishedLink = (id: string) => site(`/unfinished/${id}/${keyFor("unfinished", id)}`);
 
 /** The prints in a payment that never happened, leaving out any they have ordered since and designs we no longer list. */
 const leftBehind = async (id: string) =>

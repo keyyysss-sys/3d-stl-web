@@ -33,7 +33,7 @@ export interface Storage {
 export const UPLOAD_MINUTES = 60;
 
 /** Lets the browser write one named file for an hour, and nothing else. */
-export function signUpload(fileId: string, expires: number): string {
+function signUpload(fileId: string, expires: number): string {
   return createHmac("sha256", env().AUTH_SECRET).update(`upload:${fileId}:${expires}`).digest("base64url");
 }
 export function uploadAllowed(fileId: string, expires: number, sig: string): boolean {

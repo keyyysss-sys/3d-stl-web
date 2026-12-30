@@ -12,7 +12,7 @@ import { wrongName } from "./names";
 const { makers: M, printers: P, printerMaterials: PM } = schema;
 export type Maker = typeof M.$inferSelect;
 
-export const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-").slice(0, 60) || "maker";
+const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-").slice(0, 60) || "maker";
 
 /** A page address nobody has. Two people with one name can join at the same moment, so the second waits until `tx` has saved the first. */
 export async function freeSlug(table: typeof M | typeof schema.designers | typeof schema.designs, name: string, tx: Conn): Promise<string> {
@@ -34,7 +34,7 @@ export async function rename(tx: Conn, userId: string, was: { displayName: strin
 export type MakerProfile = Pick<Maker, "displayName" | "bio" | "addressLine1" | "suburb" | "state" | "postcode" | "dailyPrintHours" | "maxOpenJobs" | "handlingDays" | "cutoffHour" | "workdays" | "offersShipping" | "offersCollection" | "collectionNotes" | "abn" | "gstRegistered"> & Partial<Pick<Maker, "into" | "mat">>;
 
 /** Standard Australian Business Number check digit. */
-export function validAbn(abn: string): boolean {
+function validAbn(abn: string): boolean {
   if (!/^\d{11}$/.test(abn)) return false;
   const weights = [10, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19];
   return [...abn].reduce((s, d, i) => s + (Number(d) - (i === 0 ? 1 : 0)) * weights[i], 0) % 89 === 0;

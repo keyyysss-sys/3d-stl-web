@@ -25,7 +25,7 @@ export async function leaveReview(viewer: Viewer & { orderKeys?: Record<string, 
 }
 
 /** `Sam Nguyen` becomes `Sam N.` */
-export function publicName(name: string): string {
+function publicName(name: string): string {
   const [first, ...rest] = name.trim().split(/\s+/);
   return rest.length ? `${first} ${rest.at(-1)![0].toUpperCase()}.` : first;
 }

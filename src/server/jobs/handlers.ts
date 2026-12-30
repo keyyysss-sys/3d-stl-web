@@ -37,7 +37,7 @@ async function inTurn(from: string | undefined, work: () => Promise<void>): Prom
   }
 }
 
-export const HANDLERS: { [K in JobKind]: Handler<K> } = {
+const HANDLERS: { [K in JobKind]: Handler<K> } = {
   "model.analyse": {
     run: async ({ fileId, from }) => {
       await inTurn(from, () => analyseFile(fileId));

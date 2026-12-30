@@ -16,7 +16,7 @@ import { tooOld } from "./queries";
 
 /** What staff pages read. Every page that calls these asks for a staff session first. */
 const { orders: O, makers: M, designers: De, designs: D, users: U, quotes: Q, modelAnalyses: A, assignments: As, refunds: R, disputes: Di, payments: P, transfers: T, reports: Rp, reviews: Rv, emails: E, designSources: S } = schema;
-export const PAGE = 40;
+const PAGE = 40;
 const has = (q: string, ...cols: SQL.Aliased[] | unknown[]) => or(...cols.map((c) => sql`${c} ilike ${`%${q.replace(/[\\%_]/g, "\\$&")}%`}`));
 const paged = <T>(rows: T[]) => ({ rows: rows.slice(0, PAGE), more: rows.length > PAGE });
 
@@ -242,7 +242,7 @@ export async function findEmails(i: { view: MailViewName; q: string | null; page
 }
 
 /** Private links in a customer's email would let staff act as them. They are only shown for email this site could not send, and never in production. */
-export const maySeeLinks = (e: { status: string }) => env().NODE_ENV !== "production" && e.status === "held";
+const maySeeLinks = (e: { status: string }) => env().NODE_ENV !== "production" && e.status === "held";
 const KEYS = /https?:\/\/[^\s"]*(?:\/(?:o|r)\/[A-Z]-[A-Z0-9]+\/|token=)[^\s"]+/g;
 export async function readEmail(id: string) {
   const [e] = await db.select().from(E).where(eq(E.id, id));

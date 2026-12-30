@@ -9,7 +9,7 @@ const { threads: T, messages: M } = schema;
 type ThreadViewer = Viewer & { orderKeys?: Record<string, string> };
 
 /** The job went to somebody else: another maker took it over, or the customer hired another designer. `t` is what the query calls the threads table. */
-export const movedOn = (t: string) => sql<boolean>`(case when ${sql.raw(t)}.order_id is not null then ${sql.raw(t)}.maker_id is distinct from (select x.maker_id from orders x where x.id = ${sql.raw(t)}.order_id)
+const movedOn = (t: string) => sql<boolean>`(case when ${sql.raw(t)}.order_id is not null then ${sql.raw(t)}.maker_id is distinct from (select x.maker_id from orders x where x.id = ${sql.raw(t)}.order_id)
   else exists (select 1 from projects p where p.request_id = ${sql.raw(t)}.request_id and p.stage <> 'awaiting_payment' and p.designer_id <> ${sql.raw(t)}.designer_id) end)`;
 
 /** A designer whose page is not live, on a brief nobody hired them for. Somebody who was hired may finish, so theirs stays open. */
@@ -29,7 +29,7 @@ async function context(threadId: string) {
  * A conversation has exactly two sides. Staff can read it but not write as either. Once the job has gone to somebody else
  * nobody can: each page shows the conversation with whoever has the job, so a message here would not be found.
  */
-export async function sideOf(viewer: ThreadViewer, threadId: string) {
+async function sideOf(viewer: ThreadViewer, threadId: string) {
   const { moved, cannotTake: away, ...c } = await context(threadId), s = c.subject, key = viewer.orderKeys?.[s.code];
   const side = viewer.userId && viewer.userId === c.provider.userId ? ("provider" as const)
     : (viewer.userId && s.userId === viewer.userId) || (viewer.visitorId && s.visitorId === viewer.visitorId) || (key && tokenMatches(s, key)) ? ("customer" as const)
