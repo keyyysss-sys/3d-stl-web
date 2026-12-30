@@ -7,14 +7,14 @@ import { env } from "../env";
 import { enqueue, TooFast } from "../jobs/queue";
 import { spend } from "../limits";
 
-export type EmailKind =
+type EmailKind =
   | "verify-email" | "welcome" | "reset-password" | "move-email" | "email-moved" | "account-closed"
   | "order-paid" | "maker-new-order" | "order-accepted" | "order-reassigned" | "order-waitlisted" | "order-needs-decision"
   | "order-printing" | "order-dispatched" | "order-ready" | "order-delivered" | "order-cancelled" | "maker-order-withdrawn"
   | "refund-requested" | "refund-decided" | "refund-paid" | "provider-refunded" | "review-invite" | "payout-sent" | "payout-blocked" | "payout-failed"
   | "request-received" | "designer-invited" | "quote-received" | "quote-accepted" | "design-delivered" | "design-changes" | "design-approved" | "design-handed-back" | "brief-nobody"
   | "school-email" | "manual-quote-asked" | "manual-quote-answered" | "manual-quote-none" | "waitlist-match" | "new-message" | "listing-reviewed" | "provider-reviewed" | "bag-reminder"
-  | "refund-bounced" | "staff-dispute" | "staff-refund" | "staff-payment" | "staff-balance" | "staff-disk" | "staff-safety";
+  | "refund-bounced" | "staff-dispute" | "staff-refund" | "staff-payment" | "staff-balance" | "staff-disk" | "staff-backup" | "staff-safety";
 
 /** Emails whose link is as good as a password. */
 export const HOLDS_A_KEY = new Set<string>(["reset-password", "verify-email", "move-email", "school-email"]);
@@ -56,7 +56,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 /** Who is writing, and where to reach them. */
 const sender = () => [LEGAL.name || BRAND.name, LEGAL.abn && `ABN ${LEGAL.abn}`, LEGAL.address, env().SUPPORT_EMAIL].filter(Boolean).join(", ");
 
-export function render(c: Pick<EmailContent, "subject" | "body" | "action" | "foot">): { html: string; text: string } {
+function render(c: Pick<EmailContent, "subject" | "body" | "action" | "foot">): { html: string; text: string } {
   const small = "color:#555;font-size:14px;margin:0 0 8px";
   const rows = (r: [string, string][]) => `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:0 0 20px;border-top:1px solid #111">${r.map(([k, v]) => `<tr><td style="padding:8px 12px 8px 0;border-bottom:1px solid #d9d9d6;color:#555">${esc(k)}</td><td style="padding:8px 0;border-bottom:1px solid #d9d9d6;text-align:right">${esc(v)}</td></tr>`).join("")}</table>`;
   const html = `<!doctype html><html lang="en-AU"><body style="margin:0;background:#fff;color:#111;font:16px/1.5 -apple-system,'Segoe UI',Roboto,Arial,sans-serif"><div style="max-width:560px;margin:0 auto;padding:32px 20px"><p style="font-weight:700;font-size:20px;margin:0 0 28px">${BRAND.name}</p><h1 style="font-size:24px;line-height:1.25;margin:0 0 16px">${esc(c.subject)}</h1>${c.body.map((b) => (typeof b === "string" ? `<p style="margin:0 0 16px">${esc(b)}</p>` : rows(b))).join("")}${c.action ? `<p style="margin:24px 0"><a href="${esc(c.action.url)}" style="display:inline-block;background:#ffc800;color:#111;font-weight:700;text-decoration:none;padding:13px 20px;border-radius:5px">${esc(c.action.label)}</a></p><p style="${small};word-break:break-all">Or open ${esc(c.action.url)}</p>` : ""}<div style="margin-top:36px;padding-top:16px;border-top:1px solid #d9d9d6">${c.foot ? `<p style="${small}">${esc(c.foot.text)} <a href="${esc(c.foot.link.url)}" style="color:#111">${esc(c.foot.link.label)}</a></p>` : ""}<p style="${small}">Sent by ${esc(sender())}</p></div></div></body></html>`;

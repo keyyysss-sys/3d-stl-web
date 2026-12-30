@@ -8,6 +8,8 @@ export const BRAND = {
 export const POLICY = {
   /** Days a price stays good, as long as the maker keeps their rates. */
   quoteDays: 14,
+  /** Days we keep a copy of the database, and copies of files that were deleted. `scripts/backup.sh` and the privacy page say the same. */
+  keepBackupsDays: 14,
   /** Days after delivery before an order finishes by itself and the maker is paid. */
   daysToCheck: 3,
   /** Extra days after the latest expected arrival before we treat a posted parcel as delivered. */

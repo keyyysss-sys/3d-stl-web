@@ -1,9 +1,13 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AwsV4Signer } from "aws4fetch";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { copyFiles } from "@/server/copies";
 import { closeDb, db, schema } from "@/server/db";
 import { resetEnvForTests } from "@/server/env";
 import { completeUpload, linkTo, startUpload } from "@/server/files/service";
@@ -114,6 +118,16 @@ describe.each(["s3", "local"])("an upload kept in %s storage", (driver) => {
     expect([a.storageKey, a.status]).toEqual([b.storageKey, "stored"]);
     expect((await storage().get(a.storageKey)).equals(small)).toBe(true);
     expect(await db.select().from(schema.modelAnalyses)).toHaveLength(1);
+  });
+
+  it("is copied for the day the store loses it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "fettle-copies-")), v = visitor(), [a, b] = [await sent(v), await sent(v, "tray.stl", other)];
+    for (const { id } of [a, b]) await completeUpload(v, id);
+    const [kept, gone] = [await rowOf(a.id), await rowOf(b.id)];
+    await storage().remove(gone.storageKey);
+    expect(await copyFiles(dir)).toEqual({ copied: 1, lost: 1, dropped: 0 });
+    expect((await readFile(join(dir, kept.storageKey))).equals(small)).toBe(true);
+    await rm(dir, { recursive: true });
   });
 });
 

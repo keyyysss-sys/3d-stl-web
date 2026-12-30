@@ -51,6 +51,43 @@ services:
       release: { condition: service_completed_successfully }
     restart: unless-stopped
 
+  # Copies the database every night and keeps two weeks of them. It gets the address of the database and no other key, and nothing else
+  # can write where the copies are.
+  backup:
+    image: postgres:17-alpine
+    command: ["sh", "/backup.sh"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-}
+      PGCONNECT_TIMEOUT: "20"
+    volumes:
+      - backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ./db/own/supabase-roots.crt:/supabase-roots.crt:ro
+    tmpfs: [/var/lib/postgresql/data]
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      release: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "find /backups -name '*.dump' -mmin -1800 | grep -q ."]
+      interval: 1m
+      start_period: 15m
+    restart: unless-stopped
+
+  # Copies uploaded files out of the bucket, and sends an email when a copy of either kind is missing.
+  copies:
+    <<: *app
+    image: fettle-worker
+    command: ["node", "dist/copies.js"]
+    volumes:
+      - backups:/backups:ro
+      - copies:/copies
+    healthcheck: { disable: true }
+    depends_on:
+      release: { condition: service_completed_successfully }
+    restart: unless-stopped
+
   # HTTPS for a server with nothing else in front. It gets the certificate for APP_URL and renews it by itself.
   https:
     profiles: [https]
@@ -65,4 +102,6 @@ services:
 
 volumes:
   files:
+  backups:
+  copies:
   certificates:

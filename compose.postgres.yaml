@@ -3,7 +3,7 @@
 #   COMPOSE_FILE=compose.yaml:compose.postgres.yaml
 #   POSTGRES_PASSWORD=...
 #
-# Its address then takes the place of DATABASE_URL. Backups are yours to make: see docs/RUNBOOK.md.
+# Its address then takes the place of DATABASE_URL. The nightly copies of it are on this same machine, so fetch them: see docs/RUNBOOK.md.
 x-uses-db: &uses-db
   environment:
     DATABASE_URL: postgres://fettle:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/fettle
@@ -12,13 +12,13 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: fettle
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: fettle
     volumes:
       - db:/var/lib/postgresql/data
+      - ./db/own/first-start.sh:/docker-entrypoint-initdb.d/first-start.sh:ro
+    # Over the network, so that it counts as ready only after the first start is through.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fettle"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fettle -d fettle"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -31,6 +31,11 @@ services:
 
   worker: *uses-db
   web: *uses-db
+  copies: *uses-db
+  # The program that copies must not be older than the database, and should not be newer.
+  backup:
+    <<: *uses-db
+    image: postgres:16-alpine
 
 volumes:
   db:
