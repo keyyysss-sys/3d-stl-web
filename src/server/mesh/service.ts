@@ -36,7 +36,7 @@ function runChild(input: string, format: string, output: string): Promise<ChildR
 }
 
 /** The biggest part any listed printer can take, along each sorted side. */
-export async function largestBuild(): Promise<[number, number, number]> {
+async function largestBuild(): Promise<[number, number, number]> {
   const [r] = await db.select({ x: sql<number>`max(${schema.printerModels.usableX})`, y: sql<number>`max(${schema.printerModels.usableY})`, z: sql<number>`max(${schema.printerModels.usableZ})` }).from(schema.printerModels);
   return [Number(r.x), Number(r.y), Number(r.z)];
 }

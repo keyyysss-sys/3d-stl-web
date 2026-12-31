@@ -8,7 +8,7 @@ import { freeSlug } from "../people/makers";
 
 const { designs: D, licences: L, categories: C, designSources: S } = schema;
 
-export const LISTING = {
+const LISTING = {
   id: D.id, slug: D.slug, title: D.title, summary: D.summary, description: D.description, creatorName: D.creatorName, creatorUrl: D.creatorUrl, imagePath: D.imagePath, imageFileId: D.imageFileId, imageNote: D.imageNote, tint: D.tint,
   sourceUrl: D.sourceUrl, modelFileId: D.modelFileId, defaultMaterialId: D.defaultMaterialId, publishedAt: D.publishedAt, into: D.into, categoryId: C.id, categoryName: C.name,
   licenceId: L.id, licenceName: L.name, licenceUrl: L.url, licenceSummary: L.summary, allowsPaidPrinting: L.allowsPaidPrinting, requiresAttribution: L.requiresAttribution, sourceId: S.id, sourceName: S.name,
@@ -18,7 +18,7 @@ const base = () => db.select(LISTING).from(D).innerJoin(C, eq(C.id, D.categoryId
 export type Listing = Awaited<ReturnType<typeof base>>[number];
 
 /** Turns plain words into a search where any word can match and the end of a word is optional. */
-export function tsQuery(words: string): SQL | null {
+function tsQuery(words: string): SQL | null {
   const terms = words.toLowerCase().match(/[a-z0-9]+/g)?.slice(0, 12) ?? [];
   return terms.length ? sql`to_tsquery('english', ${terms.map((t) => `${t}:*`).join(" | ")})` : null;
 }

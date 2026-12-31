@@ -1,6 +1,7 @@
 import { hashPassword as scrypt } from "better-auth/crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { hash, verify } from "@/server/auth/password";
+import { BRAND } from "@/config";
+import { easyToGuess, hash, verify } from "@/server/auth/password";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -32,4 +33,10 @@ it("calls a damaged entry a wrong password, and says so without repeating it", a
   const bad = ["", ":", "nonsense", "abc:def", "$argon2id$", good.slice(0, 40), good.slice(0, -5), good.replace("m=19456", "m=0"), good.replace("m=19456", "m=x"), good.replace("v=19", "v=99"), good.replace("argon2id", "argon2"), `${good}$more`, "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy", "\0"];
   for (const h of bad) expect(await verify({ hash: h, password: "correct horse battery" }), h).toBe(false);
   expect(said.mock.calls.flat().join("\n")).not.toContain(good.split("$").at(-1));
+});
+
+it("turns away what bots try first, and nothing that somebody thought up", () => {
+  for (const p of ["1234567890", "password123", "Password123!", "P@ssw0rd2026", "qwertyuiop", "QWERTYUIOP", "aaaaaaaaaaaa", "abababababab", "iloveyou123", "letmein1234", `${BRAND.name}2026!`, "1q2w3e4r5t", "ｐａｓｓｗｏｒｄ１２３", "sam.taylor", "sam.taylor@example.test"])
+    expect([p, easyToGuess(p, "sam.taylor@example.test")]).toEqual([p, true]);
+  for (const p of ["correct horse battery", "local-demo-only", "password for the shed", "kookaburra 7 teapot", "Tr0ub4dor&3x", "李小龍 likes gumtrees"]) expect([p, easyToGuess(p, "sam@example.test")]).toEqual([p, false]);
 });

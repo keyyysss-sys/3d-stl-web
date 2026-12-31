@@ -56,7 +56,7 @@ COPY --from=orca /opt/orcaslicer /opt/orcaslicer
 # Stops here, naming the library, if the slicer could not start.
 RUN libs="$(LD_LIBRARY_PATH=/opt/orcaslicer/lib/orca-runtime:/opt/orcaslicer/bin ldd /opt/orcaslicer/bin/orca-slicer)" && ! echo "$libs" | grep "not found"
 ENV NODE_ENV=production STORAGE_LOCAL_DIR=/files
-RUN mkdir /files && chown ubuntu:ubuntu /files
+RUN mkdir /files /copies && chown ubuntu:ubuntu /files /copies
 WORKDIR /app
 COPY --from=build-worker /app/dist dist
 COPY --from=build-worker /app/.data/orca-*/ orca-source/

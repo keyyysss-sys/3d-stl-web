@@ -4,7 +4,7 @@ import tops from "@/lib/tops.json";
 import { cm, MatBand } from "./mat";
 
 /** The rim of our planter from above: 119 mm across, 24 flutes. */
-export const RIM = `M${Array.from({ length: 144 }, (_, i) => { const a = (i / 144) * 2 * Math.PI, r = 57.6 + 1.9 * Math.cos(24 * a); return `${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`; }).join("L")}Z`;
+const RIM = `M${Array.from({ length: 144 }, (_, i) => { const a = (i / 144) * 2 * Math.PI, r = 57.6 + 1.9 * Math.cos(24 * a); return `${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`; }).join("L")}Z`;
 
 /** Where something should lie and does not. */
 export function Outline({ label, className }: { label?: string; className?: string }) {

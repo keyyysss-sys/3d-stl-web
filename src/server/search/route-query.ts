@@ -3,7 +3,7 @@
  * language model: it answers instantly, costs nothing, sends nobody's words to a third party,
  * and every decision can be tested.
  */
-export type Intent = "find" | "upload" | "design" | "fix" | "maker" | "designer";
+type Intent = "find" | "upload" | "design" | "fix" | "maker" | "designer";
 
 export type Routed = {
   intent: Intent;

@@ -6,7 +6,7 @@ To look at the marketplace before putting it anywhere, start the demo in the [RE
 
 ## The first deploy
 
-You need a [Supabase](https://supabase.com) project for the database and the files, a machine that runs Docker for the site and the worker, and a domain. Supabase does not run the site itself. For the machine, four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores for ordinary parts, up to 1.6 GB for a very detailed one, and is stopped at 2.5 GB (`FILE_MEMORY_MB`). The worker does two at once, so with less than 8 GB set `WORKER_CONCURRENCY` to 1. Have at least 20 GB of disk free for the program and the slicer.
+You need a [Supabase](https://supabase.com) project for the database and the files, a machine that runs Docker for the site and the worker, and a domain. Supabase does not run the site itself. For the machine, four processor cores and 8 GB of memory are a sensible start: one slicer run took up to 0.9 GB and three cores for ordinary parts, up to 1.6 GB for a very detailed one, and is stopped at 2.5 GB (`FILE_MEMORY_MB`). The worker does two at once, so with less than 8 GB set `WORKER_CONCURRENCY` to 1. Have at least 20 GB of disk free for the program and the slicer, and room for a [copy of every file](#backups) that people send.
 
 1. **Set up Supabase**, in Sydney (`ap-southeast-2`). In its dashboard:
    - **Database → Settings:** reset the database password and keep it somewhere safe. Switch on "Enforce SSL".
@@ -40,7 +40,7 @@ You need a [Supabase](https://supabase.com) project for the database and the fil
 
 **What the Free plan does not do.** It [pauses a project that has been quiet for a week](https://supabase.com/docs/guides/platform/free-project-pausing), holds 500 MB, takes no file over 50 MB, and [makes no backups](https://supabase.com/docs/guides/platform/backups). It is fine for trying things out. Do not take real money on it.
 
-**Without Supabase**, two lines in `.env` start a database of its own beside the site: `COMPOSE_FILE=compose.yaml:compose.postgres.yaml` and a `POSTGRES_PASSWORD`. With `STORAGE_DRIVER=local` the files stay on that machine too. Then the disk fills faster: on its first day the worker copies NASA's free models, and the first 65 took almost half a gigabyte. A full disk stops uploads and prices, so set an alarm on it.
+**Without Supabase**, two lines in `.env` start a database of its own beside the site: `COMPOSE_FILE=compose.yaml:compose.postgres.yaml` and a `POSTGRES_PASSWORD`, which only takes letters, digits, `-` and `_`. The site signs in to it as `fettle`, which owns its own tables and may do nothing else. With `STORAGE_DRIVER=local` the files stay on that machine too. Then the disk fills faster: on its first day the worker copies NASA's free models, and the first 65 took almost half a gigabyte. A full disk stops uploads and prices, so set an alarm on it.
 
 **If something in front already speaks HTTPS**, such as nginx or a load balancer, leave `COMPOSE_PROFILES` empty and send its traffic to port 3000. Only the machine itself can reach that port, so for a load balancer elsewhere set `WEB_ADDRESS=0.0.0.0` and let your firewall keep everybody else out. What stands in front must **set** `X-Forwarded-For` to the visitor's address or add it at the end, and `TRUSTED_PROXIES` says how many such hops there are. If it is wrong, all visitors share one rate limit, or can fake their way around it.
 
@@ -56,10 +56,10 @@ It does need **working email**: a maker can only send a printer for checking aft
 
 The worker prices uploads, sends email, offers orders to makers, keeps deadlines and pays people. It runs all the time, so it needs a real machine. The site itself can be somewhere else, as long as both have the same settings, `AUTH_SECRET` included, and the same database and bucket.
 
-On the machine for the worker, start only that. It prepares the database first:
+On the machine for the worker, start that and the two that make [backups](#backups). It prepares the database first:
 
 ```bash
-docker compose up --build -d worker
+docker compose up --build -d worker backup copies
 ```
 
 When you update, do the worker's machine first. The old site works with the new database, and not the other way round. A host that puts its own address in front of visitors' needs `TRUSTED_PROXIES` or `VISITOR_ADDRESS_HEADER`, or everybody shares one rate limit. On Netlify the header is `x-nf-client-connection-ip`.
@@ -74,13 +74,19 @@ When you update, do the worker's machine first. The old site works with the new 
 - [ ] A lawyer has been through [LEGAL-CHECKLIST.md](LEGAL-CHECKLIST.md)
 - [ ] You have chosen the commission in `PLATFORM_FEE_BPS`. 10% is a placeholder, and [loses money on small orders](STATUS.md#what-is-left-on-a-small-order)
 - [ ] `SHOW_DEMO` is `false`
-- [ ] You have restored a backup once, somewhere else
+- [ ] You have put a [copy of the database](#backups) back once, somewhere else, and fetched the copies to another computer
 - [ ] At least one maker near your first customers is live, and has printed a real order from start to finish
 - [ ] You have printed the 18 original designs. They pass every check a computer can do, but nobody has held one yet
 
 ## Updating
 
-Take a backup, get the new code, then:
+Copy the database first:
+
+```bash
+docker compose exec backup sh /backup.sh now
+```
+
+Get the new code, then:
 
 ```bash
 docker compose build && docker compose up -d
@@ -160,37 +166,78 @@ None of this was tried with a real CDN. It was tried with nginx in its place, on
 
 ## Backups
 
-Three things, and you need all of them: the database, the files, and `AUTH_SECRET`. The database points at the files, and guest links in emails stop working without the secret.
+You need three things to start again somewhere else: the database, the files, and `AUTH_SECRET`. **Keep the whole `.env` file in your password manager.** Without the secret, the links in emails already sent stop working.
 
-**On Supabase** the paid plans [back up the database every day](https://supabase.com/docs/guides/platform/backups) and keep a week of it. The Free plan makes none. **No plan backs up the files**, so copy the bucket yourself with any S3 program, such as `rclone sync`. This makes a backup of the database on any plan. Use the address of the "Session pooler", which ends in `:5432/postgres`:
+**The rest is copied by itself**, from the first `docker compose up` on:
 
-```bash
-docker run --rm -e PGSSLMODE=require postgres:17-alpine pg_dump "SESSION_POOLER_ADDRESS" -n public -n drizzle -Fc --no-owner --no-acl > fettle-$(date +%F).dump
-```
+| What | How often | Where | Kept |
+| --- | --- | --- | --- |
+| The database | Every night after midnight, Sydney's winter time. Each copy is read back to the end before it counts | The `backups` volume on your server | 14 days |
+| The files in the bucket, wherever it is. No plan at Supabase backs them up | Every six hours, only what is new | The `copies` volume on your server, which needs as much room as the bucket holds | Up to 14 days after somebody deletes them |
 
-**With a database of its own** beside the site:
+When a copy of either kind does not come, `SUPPORT_EMAIL` gets an email, at most one a day, and `docker compose ps` shows `backup` as unhealthy. The [paid plans at Supabase](https://supabase.com/docs/guides/platform/backups) also keep a week of the database themselves. The Free plan keeps nothing, so there these copies are the only ones.
 
-```bash
-docker compose exec -T db pg_dump -U fettle -Fc fettle > fettle-$(date +%F).dump
-```
-
-```bash
-docker compose exec -T worker tar -C /files -cf - . > fettle-files-$(date +%F).tar
-```
-
-Do it every day, database first, and keep the copies on another machine. A backup also holds people's details, so delete old ones on a schedule.
-
-**Try a restore before you need one.** With Supabase, restore into a second, empty project. With a database of its own, this puts a copy next to the real one and changes nothing else:
+**Once a week, fetch the copies to a computer that is not the server.** If the site has a database of its own, or keeps its files with `STORAGE_DRIVER=local`, this is not optional: everything is then on one disk, and that disk can break. Run it on your own computer, with your server's address and folder in it:
 
 ```bash
-docker compose exec -T db createdb -U fettle fettle_copy
+ssh you@your.server "cd fettle && docker compose exec -T backup tar -C /backups -cf - ." > fettle-databases.tar
+```
+
+Files that are kept on the server's own disk are not copied by itself. This fetches them:
+
+```bash
+ssh you@your.server "cd fettle && docker compose exec -T worker tar -C /files -cf - ." > fettle-files.tar
+```
+
+These copies hold names and street addresses. Keep them where only you can open them, and delete the old ones: the privacy page says that a copy is gone after 14 days.
+
+### Putting the database back
+
+Everything that happened after the copy is lost. First look whether you can mend what is wrong instead.
+
+1. Stop the site, and make a copy of how things are now:
+
+   ```bash
+   docker compose stop web worker copies && docker compose exec backup sh /backup.sh now
+   ```
+
+2. Choose a copy:
+
+   ```bash
+   docker compose exec backup ls -lh /backups
+   ```
+
+3. Put it back. It goes in as a whole or, if anything is wrong with it, not at all:
+
+   ```bash
+   docker compose exec backup sh /backup.sh restore fettle-2027-01-31.dump
+   ```
+
+4. Start again. The release step brings an older copy up to date and shuts Supabase's public address for it:
+
+   ```bash
+   docker compose up -d
+   ```
+
+5. Compare the last orders with the payments in Stripe. Somebody who paid after the copy was made is only there now. Whoever deleted their account since is back as well, so delete it again. The emails `account-closed` in Resend say who.
+
+**Try this before you need it.** For a database of its own, make an empty one beside the real one and put a copy in it. The real one stays as it is:
+
+```bash
+docker compose exec db createdb -U postgres -O fettle fettle_try
 ```
 
 ```bash
-docker compose exec -T db pg_restore -U fettle -d fettle_copy --no-owner < fettle-2027-01-31.dump
+docker compose exec backup sh -c 'DATABASE_URL="${DATABASE_URL%/fettle}/fettle_try" sh /backup.sh restore fettle-2027-01-31.dump'
 ```
 
-To use it, on this machine or a new one, change `fettle` at the end of `DATABASE_URL` in `compose.postgres.yaml` to `fettle_copy` and run `docker compose up -d`. Files go back with `docker compose exec -T worker tar -C /files -xf - < fettle-files-2027-01-31.tar`.
+At Supabase, make a second, empty project instead, and put its address in place of the one in quotes.
+
+**A file from the bucket** is in the `copies` container under the same name as in the bucket. This takes all of them out, and any S3 program puts them back:
+
+```bash
+docker compose cp copies:/copies ./files-from-the-copies
+```
 
 ## Is it healthy?
 
@@ -228,6 +275,8 @@ To use it, on this machine or a new one, change `fettle` at the end of `DATABASE
 | People are told they tried too often, all at once | The site thinks they are one person | Check `TRUSTED_PROXIES` and the proxy's `X-Forwarded-For`, or `VISITOR_ADDRESS_HEADER` if you set it |
 | Every page says "not open yet" | A setting is missing | The page names it. Set it where the site runs, then deploy again |
 | Big files and the 3D view do not open, small ones do | The bucket does not allow browsers to fetch files | Its CORS rule needs `GET` as well |
+| An email says that the backups need somebody, or `backup` is unhealthy | The database was away in the night, the disk is nearly full, or the file store does not answer | `docker compose logs backup copies` says which. It tries again by itself, the database every ten minutes and the files every six hours |
+| "Not open yet" on every page, with "APP_URL with https://" on it | Without HTTPS, anybody on the way can read passwords | Set `COMPOSE_PROFILES=https` and an `https://` address, then build again |
 | "self-signed certificate in certificate chain" in the log | The database signs with a certificate of its own | Download it from your provider and add `sslrootcert=/path/to/it.crt` to `DATABASE_URL` |
 | Uploads stop with "interrupted" | The bucket does not allow browsers to send files | Its CORS rule, in [INTEGRATIONS.md](INTEGRATIONS.md#file-storage) |
 
@@ -268,7 +317,7 @@ Add `--yes` to do it. There is no way back. It refuses while an order, refund, b
 
 If they paid for something in the last few months, think before you wipe their address: a bank can still ask you to prove it was delivered.
 
-A backup taken before still has their details until it is deleted. Stripe and Resend keep records of their own.
+The [copies](#backups) made before still have their details for up to 14 days. Stripe and Resend keep records of their own.
 
 ## When a print hurts somebody
 

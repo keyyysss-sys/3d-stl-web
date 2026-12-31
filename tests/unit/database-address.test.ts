@@ -1,4 +1,5 @@
 import { X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { atSupabase, connectTo } from "@/server/db/address";
 import { SUPABASE_ROOTS } from "@/server/db/supabase-roots";
@@ -13,6 +14,11 @@ it("always encrypts to Supabase and checks who answers, whatever the address say
     expect(c.ssl).not.toHaveProperty("rejectUnauthorized");
   }
   expect(connectTo("postgres://postgres:x@db.abc.supabase.co:5432/postgres").ssl).toBeDefined();
+});
+
+it("gives the nightly backup the same certificates", () => {
+  const file = readFileSync("db/own/supabase-roots.crt", "utf8").match(/-----BEGIN[^]+?-----END CERTIFICATE-----/g);
+  expect(file).toEqual(SUPABASE_ROOTS.map((pem) => pem.trim()));
 });
 
 it("leaves every other address, and one with its own certificate, as it is", () => {

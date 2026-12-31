@@ -1,7 +1,8 @@
 import { build } from "esbuild";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { proxy } from "@/proxy";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { config, proxy } from "@/proxy";
 
 const ID = "3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b";
 const picture = (url: string) => proxy(new NextRequest(`https://shop.example/_next/image?url=${encodeURIComponent(url)}&w=640&q=75`, { headers: { cookie: "a=b" } }));
@@ -57,6 +58,17 @@ it("gives a browser a number the first time it does something, and somebody who 
   expect((await said("GET", "/designs", "a=b; fettle_visitor=' or 1=1")).sees).toBe("a=b");
 });
 
+it("runs none of the functions that only our own pages may call, whatever address they are sent to", async () => {
+  const press = async (id: string, path = "/designs") => (await proxy(new NextRequest(`https://shop.example${path}`, { method: "POST", headers: { "next-action": id } }))).status;
+  // Next marks a function whose answers it keeps with the first bit. A button on a page never has it.
+  for (const first of ["8", "9", "a", "c", "f", "C", "F"]) expect([first, await press(first + "0".repeat(41))]).toEqual([first, 404]);
+  for (const first of ["0", "4", "6", "7"]) expect([first, await press(first + "0".repeat(41))]).toEqual([first, 200]);
+  // The rest of the site skips files, but a button can be sent to any address.
+  const reaches = (path: string, headers: Record<string, string> = {}) => unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: `https://shop.example${path}`, headers });
+  for (const path of ["/designs", "/a.png", "/api/files/x", "/_next/static/a.js"]) expect([path, reaches(path, { "next-action": "80" })]).toEqual([path, true]);
+  expect([reaches("/designs"), reaches("/a.png"), reaches("/api/files/x")]).toEqual([true, false, false]);
+});
+
 describe("a site that lacks a setting it cannot run without", () => {
   const visit = (path: string) => proxy(new NextRequest(`https://shop.example${path}`));
   const live = (set: Record<string, string>) => {
@@ -73,6 +85,15 @@ describe("a site that lacks a setting it cannot run without", () => {
     expect(await listed(res)).toEqual(["AUTH_SECRET", "DATABASE_URL"]);
     const api = await visit("/api/localities?q=coburg");
     expect([api.status, await api.json()]).toEqual([503, { error: "The site is not open yet." }]);
+  });
+
+  it("stays closed without HTTPS, and with a secret that everybody can read in our code", async () => {
+    live({ ...basics, APP_URL: "http://shop.example" });
+    expect(await listed(await visit("/designs"))).toEqual(["APP_URL with https://"]);
+    live({ ...basics, APP_URL: "http://localhost.shop.example", AUTH_SECRET: "for-trying-the-site-on-your-own-computer-only" });
+    expect(await listed(await visit("/designs"))).toEqual(["APP_URL with https://", "AUTH_SECRET of your own"]);
+    live({ ...basics, APP_URL: "http://localhost:3000", AUTH_SECRET: "for-trying-the-site-on-your-own-computer-only" });
+    expect((await visit("/designs")).status).toBe(200);
   });
 
   it("opens once they are all there", async () => {

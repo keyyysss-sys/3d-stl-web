@@ -1,6 +1,6 @@
 # Where things stand
 
-28 December 2026, for the owner.
+30 December 2026, for the owner.
 
 **The marketplace works from start to finish with pretend payments. It has never touched a real card, a real inbox or a real customer.** Two of the thirteen things the brief wanted proven, H and I, ask for Stripe's test mode. That needs your own Stripe account, so those two are only half done.
 
@@ -28,7 +28,7 @@
 
 | | Result |
 | --- | --- |
-| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 566 tests pass, in about 40 seconds |
+| Rules, money, dates, access, every order step, Stripe's messages, email, postage prices, file storage, the real slicer | 582 tests pass, in about 50 seconds |
 | 125 rows that must never exist, such as a refund larger than the order, written straight into the database past the site | All 125 are refused. On the version before, a database from an earlier test run took 77 of them, refused 37, and had nothing to try the other 11 on. See [ARCHITECTURE](ARCHITECTURE.md#what-the-database-refuses) |
 | The journeys above and every page, in Chrome's engine | 53 walks pass. The phone walks what a small screen can break: 15 of the 53. One walk runs the site without its database, and others cut the connection while somebody is sending something |
 | How far a page moves while it loads, on 16 pages, three widths, a fast and a slow connection | At most 0.08, where 0.1 is the limit for a good page. It was up to 1.0 |
@@ -37,6 +37,7 @@
 | Thirteen pages at two sizes, and a whole purchase of an uploaded file, in Firefox and in the engine Safari uses | No faults. This was Firefox 162 and WebKit, both on Linux and by hand, and is not part of the tests you can run |
 | Accessibility, checked by a program on every page | No failures. Nobody has listened to it with a screen reader yet |
 | The Docker images as they are now | Built, started the way the [runbook](RUNBOOK.md#the-first-deploy) says on Supabase's own programs, then somebody signed up, sent a file, downloaded what we hold and deleted their account. No faults. Built again on 28 December without any special rights on the machine: both start, the worker slices a part, and it refuses the 17 MB one [below](#what-was-attacked). Earlier versions also took two whole orders and a crowd of 100 with four copies of the site, a backup made and restored, and HTTPS in front |
+| The same on 30 December with a database of its own, from exactly the files that are in git | One command, and database, site, worker, backup and copies were all healthy, with the first copy of the database there within seconds. Then the accounts were deleted from the database and put back with the commands in the [runbook](RUNBOOK.md#putting-the-database-back): every table has as many rows as before, and the account is there again |
 | Many people looking around at once, four copies of the site on one four-core machine that also ran the visitors | 10, 100 and 1,000 people, each opening the same four pages: 68,000 requests at the most, and none failed. With 1,000, half of the answers came within 0.02 seconds and the slowest twentieth took 0.6 or more. The version before was still not done after 280 seconds |
 | A mixed crowd of 10, 100 and 1,000: six in ten look around, three have done something here before, one uploads a 3D file | 4,000 requests with 1,000 people, and none failed. What slows down first is a page made for one person: half of them within 0.9 seconds, the slowest twentieth 2.6 to 3.4 |
 | 100,000 people at the same time, each opening a page about every half minute, through a stand-in for a CDN (nginx) on the same machine | 100,200 connections open at once, 202,572 answers in 72 seconds, none failed. Half came within 2 ms, 99 in 100 within 0.1 seconds. Our two copies were asked for 610 pages, and counted 24,149 visits. Of these people 1 in 100 had a bag, and those pages we had to draw ourselves |
@@ -50,7 +51,7 @@
 
 ## What was attacked
 
-On 27 and 28 December the site was attacked on this machine, first the way a stranger could, then as somebody with an account, a workshop or a job on the staff. No site is safe from every attack, and nobody outside has looked at this one. These are the holes that were found, what they did, and what happens now. Each has a test.
+On 27, 28 and 30 December the site was attacked on this machine, first the way a stranger could, then as somebody with an account, a workshop or a job on the staff. No site is safe from every attack, and nobody outside has looked at this one. These are the holes that were found, what they did, and what happens now. Each has a test.
 
 The first round, by strangers:
 
@@ -87,7 +88,22 @@ The second round, mostly by people with an account:
 | Another website makes an administrator's browser fetch the tax list | It was made and sent to that browser. The other site could not read it | Refused |
 | Sending us a file that somebody else has already sent | It told them the title of a design that was still being checked | It says only that we have it |
 
-In the same round these turned out to be plain faults, and are mended: a password with a space at its end could not be changed or used to delete the account, an order could reach a maker in the moment they deleted their account, a damaged cookie broke the private links in our emails, and saving postage prices again and again left old rows behind.
+The third round, on 30 December, went through 16 points one after the other: keys, passwords in the code, the staff pages, signing in, other people's data, every form, bots, HTTPS, stored passwords, the database, backups, debug mode, error messages, packages, unused code. Seven of them held as they were. These are what was wrong with the others:
+
+| What was wrong | Before | Now |
+| --- | --- | --- |
+| Nothing made a backup | The runbook had commands for you to run every day | The database is copied every night and the files every six hours. An email says when one did not come. A copy was put back over a destroyed database: 59 tables and 22,695 rows, all the same |
+| A database of its own beside the site gave the site every power there is | Whoever found a hole in the site could run programs on the database's machine and read its files | The site owns its own tables and nothing else. Both are refused |
+| `1234567890` and `password123` as a password | Taken | Refused, with some 2,200 others that people use most |
+| The site on an address without HTTPS, or with a secret that stands in this public code | It opened | Every page says "not open yet" and names the setting |
+| Saving or reporting something that was taken down | "Something went wrong on our side", and an error in the log each time | "We could not find that any more" |
+| A designer who sends a quote twice at the same moment | An error for one of them | One after the other |
+| The same price changed in many tabs at once | "Something went wrong on our side" for some of them | "This price is changing in another tab right now" |
+| Pressing "Save for later" and leaving the page at once | The button said "Saved" straight away, and it could be lost | It says "Saving" until we have it |
+| The page of our widest design on a phone | Wider than the screen, with the text cut off at the right | It fits, down to 320 pixels |
+| A web address with a broken character in it | A bare "Internal Server Error" | "This web address is not complete" |
+
+In the second round these turned out to be plain faults, and are mended: a password with a space at its end could not be changed or used to delete the account, an order could reach a maker in the moment they deleted their account, a damaged cookie broke the private links in our emails, and saving postage prices again and again left old rows behind.
 
 None of these let anybody read somebody else's files, take their money or get into their account.
 
@@ -99,6 +115,8 @@ What is still open:
 
 - **A flood from many addresses at once.** The limits stop one address, not ten thousand. That takes a service in front, such as Cloudflare.
 - **A maker with a second email** can still order from themselves, pay our commission and review themselves.
+- **An administrator signs in with a password only.** A second step, such as a code from a phone, would need a change to the database.
+- **GitHub does not watch the code.** Its alerts for leaked keys and for packages with holes are switched off, and only the owner of the repository can switch them on. They cost nothing for a public one.
 - **Signing up says when an address already has an account.** Somebody can find out that way who is a member.
 
 ## When a part of it stops

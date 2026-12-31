@@ -21,12 +21,12 @@ export function localClock(now: Date, state: State): { day: Day; hour: number } 
 
 const DAY_MS = 86_400_000;
 const parse = (d: Day) => Date.parse(`${d}T00:00:00Z`);
-export const weekday = (d: Day) => new Date(parse(d)).getUTCDay();
+const weekday = (d: Day) => new Date(parse(d)).getUTCDay();
 export const addDays = (d: Day, n: number): Day => new Date(parse(d) + n * DAY_MS).toISOString().slice(0, 10);
 
 const cache = new Map<string, Set<Day>>();
 /** State public holidays, including the substitute days when one lands on a weekend. */
-export function publicHolidays(state: State, year: number): Set<Day> {
+function publicHolidays(state: State, year: number): Set<Day> {
   const key = `${state}-${year}`;
   let set = cache.get(key);
   if (!set) {
@@ -39,7 +39,7 @@ export function publicHolidays(state: State, year: number): Set<Day> {
 export const isHoliday = (d: Day, state: State) => publicHolidays(state, Number(d.slice(0, 4))).has(d);
 
 const CARRIER_DAYS = [1, 2, 3, 4, 5];
-export function isWorkday(d: Day, state: State, workdays: readonly number[]): boolean {
+function isWorkday(d: Day, state: State, workdays: readonly number[]): boolean {
   return workdays.includes(weekday(d)) && !isHoliday(d, state);
 }
 

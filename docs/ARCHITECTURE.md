@@ -13,6 +13,7 @@
 - **The site** answers people. It never runs the slicer and never makes a slow outside call while someone waits, apart from opening a Stripe page or reading a live postage price.
 - **The worker** does everything slow or repeatable: measuring files, slicing, offering jobs to makers, sending email, moving money, importing designs. Run as many as you like.
 - **Postgres** is the only thing they share, besides files. It is also the queue, so a job exists exactly when the change that needed it was saved.
+- **Two small helpers make the backups.** `scripts/backup.sh` copies the database every night, in a container that has its address and nothing else. `scripts/copies.ts` copies new files out of the bucket, and writes to `SUPPORT_EMAIL` when either kind did not come. The site and the worker cannot reach the copies: the worker opens files from strangers, and somebody who broke into it should not be able to delete them. The [runbook](RUNBOOK.md#backups) says how to put one back.
 
 There is no Redis, no separate queue service and no microservices. One database transaction covers an order, its history, its email and its next job, which is what makes the rest simple. If slicing outgrows one machine, start more workers with `WORKER_KINDS=slice.run,model.analyse`; nothing else changes.
 
@@ -198,6 +199,8 @@ A rule that is only in our code holds until somebody writes a second piece of co
 - **The Anycubic Kobra 3 profile is changed in one place**, because the shipped one makes the command line refuse every part. The reason is in `slicing/manifest.ts`, and the change is part of the hash.
 - **OrcaSlicer sometimes crashes on a mesh.** The worker tries its other support method once, then sends the part to people.
 - **Scripts are allowed inline** in the content policy, because pages built ahead cannot carry a fresh nonce. Everything typed by people is escaped by React and never inserted as HTML.
+- **`src/proxy.ts` refuses some buttons.** Next runs any function whose answers it keeps for whoever names its number, numbers for staff included. Nobody can learn those numbers: they are random, new in every build and on no page. We refuse them anyway.
+- **A password is compared with a list in our own code** (`server/auth/common-passwords.ts`) when somebody chooses one, never when they sign in. So nobody is locked out by it, and no password leaves the server to be looked up elsewhere.
 - **Dates are `YYYY-MM-DD` strings** wherever a day is meant, so no time zone can move them. Working days follow the maker's state for making and the customer's state for delivery.
 
 ## Choices and what they cost

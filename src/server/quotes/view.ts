@@ -15,7 +15,7 @@ export type PrinterCard = {
   /** Null while the slicer is still working out this printer's price. */
   offer: { itemsCents: number; shippingCents: number; totalCents: number; shippingLabel: string; dispatchBy: string; arriveFrom: string | null; arriveTo: string | null; printSeconds: number } | null;
 };
-export type DeliveryChoice = { id: string; method: "ship" | "collect"; label: string; priceCents: number; transit: { min: number; max: number } | null; source: string };
+type DeliveryChoice = { id: string; method: "ship" | "collect"; label: string; priceCents: number; transit: { min: number; max: number } | null; source: string };
 /** The customer's side of a price. What the maker earns and what we keep stay on the server. */
 export type CustomerPrice = Omit<PriceBreakdown, "platformFeeCents" | "earningsCents">;
 export const forCustomer = ({ platformFeeCents: _f, earningsCents: _e, ...price }: PriceBreakdown): CustomerPrice => price;

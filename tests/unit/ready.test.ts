@@ -214,3 +214,10 @@ describe("when more people come than the site can draw pages for", () => {
     expect(next).toHaveBeenCalledTimes(2);
   });
 });
+
+it("says that a broken web address is broken, without asking Next", async () => {
+  const { next, ask } = site((_q, r) => { r.writeHead(200, { "content-type": "text/plain" }); r.end("fine"); });
+  for (const path of ["/designs/%E0%A4%A", "/%", "/%zz?a=b", "/%ff"]) expect([path, (await ask(path)).status]).toEqual([path, 400]);
+  expect(next).not.toHaveBeenCalled();
+  for (const path of ["/designs/caf%C3%A9", "/designs?q=%", "/"]) expect([path, (await ask(path)).status]).toEqual([path, 200]);
+});

@@ -19,7 +19,6 @@ export async function deliveriesOf(projectId: string) {
     files: files.map((f) => ({ id: f.id, filename: f.filename, bytes: f.bytes, printable: !!formatFromName(f.filename), reading: f.status === "queued" || f.status === "running", meshId: f.meshId, size: f.x ? ([f.x, f.y!, f.z!] as [number, number, number]) : null, problem: f.status === "failed" ? f.error : (f.issues?.find((i) => i.severity === "blocking")?.message ?? null) })),
   }));
 }
-export type Delivery = Awaited<ReturnType<typeof deliveriesOf>>[number];
 
 /** Everything on the customer's brief page, from the first draft to the finished print. */
 export async function requestView(viewer: Viewer & { orderKeys?: Record<string, string> }, code: string) {

@@ -120,7 +120,7 @@ export function describeIssues(r: MeshReport, largest: [number, number, number])
   return issues;
 }
 
-export const fmt = (s: readonly number[]) => s.map((n) => (n >= 100 ? n.toFixed(0) : n.toFixed(1).replace(/\.0$/, ""))).join(" × ");
+const fmt = (s: readonly number[]) => s.map((n) => (n >= 100 ? n.toFixed(0) : n.toFixed(1).replace(/\.0$/, ""))).join(" × ");
 
 /** Outward-facing binary STL sitting on the bed at the origin, so every slice starts from the same place. */
 export function toBinaryStl({ positions }: Mesh, flipped: boolean): Buffer {

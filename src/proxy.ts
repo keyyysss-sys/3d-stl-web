@@ -42,6 +42,13 @@ async function resizable(req: NextRequest): Promise<boolean> {
   return !!found && (!found[1] || (UUID.test(found[1]) && (await openToAll(req, found[1]))));
 }
 
+/**
+ * Next can be asked to run any function whose answers it keeps, numbers for staff among them, with whatever somebody sends. Their addresses are
+ * random and new in every build, and none of our pages ever sends one to a browser. So whoever asks for one has no business here. These start
+ * with a first bit that is set.
+ */
+const INNER = /^[89a-f]/i;
+
 /** Answers for the whole site until it has what it needs, and says what that is. */
 function notOpen(req: NextRequest): NextResponse | null {
   // Netlify keeps nothing that is written to disk.
@@ -59,6 +66,7 @@ function notOpen(req: NextRequest): NextResponse | null {
 export async function proxy(req: NextRequest) {
   const closed = notOpen(req);
   if (closed) return closed;
+  if (INNER.test(req.headers.get("next-action") ?? "")) return new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   if (req.nextUrl.pathname.startsWith("/_next/image")) return (await resizable(req)) ? NextResponse.next() : new NextResponse("Not found", { status: 404, headers: { "cache-control": "no-store" } });
   const had = req.cookies.get(VISITOR_COOKIE)?.value, known = UUID.test(had ?? ""), id = known || ["GET", "HEAD", "OPTIONS"].includes(req.method) ? "" : crypto.randomUUID();
   if (id) req.cookies.set(VISITOR_COOKIE, id);
@@ -80,4 +88,4 @@ export async function proxy(req: NextRequest) {
   return res;
 }
 
-export const config = { matcher: ["/_next/image", "/((?!_next/|img/|api/webhooks|api/health|api/track|api/files/|.*\\.[a-z0-9]+$).*)"] };
+export const config = { matcher: [{ source: "/:path*", has: [{ type: "header", key: "next-action" }] }, "/_next/image", "/((?!_next/|img/|api/webhooks|api/health|api/track|api/files/|.*\\.[a-z0-9]+$).*)"] };

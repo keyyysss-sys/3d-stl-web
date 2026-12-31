@@ -21,7 +21,7 @@ export const PEOPLE = "grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3 [&>li]:row-spa
 export const coloursOf = (printers: { materials: { inStock: boolean; colours: { name: string; hex: string }[] }[] }[]) =>
   [...new Map(printers.flatMap((p) => p.materials).filter((m) => m.inStock).flatMap((m) => m.colours).map((c) => [c.hex.toLowerCase(), c])).values()];
 /** What they print with, each only once: "PLA, PETG, TPU". */
-export const stockOf = (printers: { materials: { inStock: boolean; name: string }[] }[]) => [...new Set(printers.flatMap((p) => p.materials).filter((m) => m.inStock).map((m) => plain(m.name)))];
+const stockOf = (printers: { materials: { inStock: boolean; name: string }[] }[]) => [...new Set(printers.flatMap((p) => p.materials).filter((m) => m.inStock).map((m) => plain(m.name)))];
 const list = (x: string[]) => new Intl.ListFormat("en-AU").format(x);
 
 /** Sample chips of the plastic they have, laid out on their mat the way people keep them: small tiles with a hole to hang them by. */

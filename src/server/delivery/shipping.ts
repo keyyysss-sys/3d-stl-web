@@ -35,7 +35,7 @@ export async function shippingOptions(rates: Rate[], from: From, parcel: Parcel,
 }
 
 /** Leaves out any option that costs more than another without being faster. Nobody should pick it by mistake. */
-export function worthwhile(cheapestFirst: ShippingOption[]): ShippingOption[] {
+function worthwhile(cheapestFirst: ShippingOption[]): ShippingOption[] {
   const speed = (o: ShippingOption) => (o.transit ? [o.transit.max, o.transit.min] : [99, 99]);
   return cheapestFirst.filter((o, i) => !cheapestFirst.slice(0, i).some((b) => speed(b)[0] <= speed(o)[0] && speed(b)[1] <= speed(o)[1]));
 }

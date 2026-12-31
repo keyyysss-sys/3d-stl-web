@@ -113,7 +113,7 @@ async function requestRefundRow(tx: Conn, o: Order, paymentId: string, i: { amou
   return r.id;
 }
 
-export async function paidPayment(tx: Conn, o: Order) {
+async function paidPayment(tx: Conn, o: Order) {
   const [p] = await tx.select().from(P).where(and(eq(P.checkoutId, o.checkoutId), inArray(P.status, ["succeeded", "partially_refunded", "refunded"])));
   if (!p) throw new Refused("This order has not been paid, so there is nothing to refund.", 409);
   return p;
@@ -292,7 +292,7 @@ export async function tellProvider(tx: Conn, o: Order, full: boolean, key: strin
 /* ---------------------------------------------------------------- transfers */
 
 /** The order is finished, so the maker or designer is owed their share. */
-export async function oweProvider(tx: Conn, o: Order): Promise<void> {
+async function oweProvider(tx: Conn, o: Order): Promise<void> {
   const [who] = o.kind === "print"
     ? await tx.select({ userId: schema.makers.userId }).from(schema.makers).where(eq(schema.makers.id, o.makerId!))
     : await tx.select({ userId: schema.designers.userId }).from(schema.designers).where(eq(schema.designers.id, o.designerId!));

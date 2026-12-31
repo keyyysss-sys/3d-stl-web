@@ -9,6 +9,7 @@ import { ownPage } from "@/lib/own-page";
 import { attempt, f, read, type State } from "@/server/action";
 import { auth } from "@/server/auth";
 import { confirmAddress } from "@/server/auth/confirm";
+import { easyToGuess } from "@/server/auth/password";
 import { askToMove, moveAccount } from "@/server/auth/move";
 import { KEYS_COOKIE, PLACE_COOKIE, VISITOR_COOKIE } from "@/server/auth/cookies";
 import { clientIp, requireUser } from "@/server/auth/viewer";
@@ -22,6 +23,10 @@ import { eq } from "drizzle-orm";
 
 const MIN = 10;
 const password = (what = "a password") => z.preprocess((v) => v ?? "", z.string().min(MIN, `Use ${what} of at least ${MIN} characters.`).max(128, "That password is too long."));
+/** Said after everything else is right, because it needs the email as well. */
+function mustBeHardToGuess(password: string, email?: string): void {
+  if (easyToGuess(password, email)) throw new Refused("That password is one of the first that bots try. Three or four words that do not belong together work well.");
+}
 /** What this browser did before signing in now belongs to the account. */
 async function keepWork(userId: string) {
   const visitor = (await cookies()).get(VISITOR_COOKIE)?.value;
@@ -31,6 +36,7 @@ async function keepWork(userId: string) {
 export async function signUp(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { name: f.name("your name", 80), email: f.email(), password: password() });
+    mustBeHardToGuess(i.password, i.email);
     await limit(`signup:${await clientIp()}`, 200, 3600);
     try {
       const r = await auth().api.signUpEmail({ body: i, headers: await headers() });
@@ -93,6 +99,7 @@ export async function askReset(_: State, form: FormData): Promise<State> {
 export async function resetPassword(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const i = read(form, { token: f.text("the link from your email", 200), password: password("a new password") });
+    mustBeHardToGuess(i.password);
     await limit(`reset:${await clientIp()}`, 100, 3600);
     try {
       await auth().api.resetPassword({ body: { newPassword: i.password, token: i.token } });
@@ -128,6 +135,7 @@ export async function changePassword(_: State, form: FormData): Promise<State> {
   return attempt(async () => {
     const { user } = await requireUser("/account/settings");
     const i = read(form, { current: f.secret("your current password"), password: password("a new password") });
+    mustBeHardToGuess(i.password, user.email);
     await limit(`password:${user.id}`, 6, 3600);
     try {
       await auth().api.changePassword({ body: { currentPassword: i.current, newPassword: i.password, revokeOtherSessions: true }, headers: await headers() });

@@ -14,7 +14,7 @@ export type DesignerProfile = Pick<Designer, "displayName" | "company" | "headli
 const TOO_MANY_LINKS = "You have asked for a lot of links today. Please try again tomorrow.";
 
 /** Only plain web links, so a profile cannot carry a script or a tracking scheme. */
-export function cleanLinks(links: { label: string; url: string }[]) {
+function cleanLinks(links: { label: string; url: string }[]) {
   return links.filter((l) => l.url.trim()).map((l) => {
     const u = URL.parse(l.url.trim());
     if (!u || (u.protocol !== "https:" && u.protocol !== "http:")) throw new Refused(`${l.url} is not a web address. It should start with https://`);

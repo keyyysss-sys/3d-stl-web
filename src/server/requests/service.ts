@@ -114,7 +114,7 @@ async function invite(tx: Tx, r: DesignRequest, designerIds: string[]): Promise<
   }
 }
 
-export const URGENCY: Record<DesignRequest["urgency"], string> = { flexible: "No rush", month: "Within a month", week: "Within a week", urgent: "As soon as possible" };
+const URGENCY: Record<DesignRequest["urgency"], string> = { flexible: "No rush", month: "Within a month", week: "Within a week", urgent: "As soon as possible" };
 
 export async function inviteDesigners(viewer: ReqViewer, code: string, designerIds: string[]): Promise<void> {
   const r = await getRequestFor({ ...viewer, staff: false }, code);
@@ -153,6 +153,12 @@ async function notWhilePaying(tx: Tx, requestId: string, designerId: string): Pr
   if (paying) throw new Refused("They have chosen your quote and are paying for it now, so it cannot change. Send them a message if something is wrong.", 409);
 }
 
+/** Lets the answers to one brief in one after the other, also when somebody presses twice, and only while the customer is still looking. */
+async function whileOpen(tx: Tx, requestId: string): Promise<void> {
+  const [now] = await tx.select({ status: Req.status }).from(Req).where(eq(Req.id, requestId)).for("no key update");
+  if (now?.status !== "open") throw new Refused(now?.status !== "hired" ? "The customer closed this brief, so there is nothing to answer." : "The customer has already chosen a designer for this.", 409);
+}
+
 /** Customers can only hire people whose page is live, so nobody else can quote. */
 function mustBeLive(d: typeof D.$inferSelect): void {
   if (d.status !== "active") throw new Refused(d.status === "suspended" ? "Your profile is suspended, so customers cannot hire you." : "We have not finished checking your profile. You can quote once that is done.", 403);
@@ -160,11 +166,11 @@ function mustBeLive(d: typeof D.$inferSelect): void {
 
 export async function submitProposal(userId: string, code: string, i: { priceCents: number; deliveryDays: number; scope: string; revisions: number }): Promise<void> {
   const { designer, request: r } = await getRequestForDesigner(userId, code);
-  if (r.status !== "open") throw new Refused(r.status === "closed" ? "The customer closed this brief, so there is nothing to answer." : "The customer has already chosen a designer for this.", 409);
   mustBeLive(designer);
   // Each one is a notice and an email to the customer, who gets only so many emails a day.
   await limit(`proposal:${designer.id}:${r.id}`, 10, 86_400, "You have changed your price for this brief many times today. Send them a message, or change it again tomorrow.");
   await db.transaction(async (tx) => {
+    await whileOpen(tx, r.id);
     await notWhilePaying(tx, r.id, designer.id);
     await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), inArray(Prop.status, ["submitted", "accepted"])));
     await tx.update(Inv).set({ declinedAt: null }).where(and(eq(Inv.requestId, r.id), eq(Inv.designerId, designer.id)));
@@ -177,8 +183,8 @@ export async function submitProposal(userId: string, code: string, i: { priceCen
 /** Passing takes back any quote with it. Passing by mistake can be undone while the brief is open. */
 export async function declineInvite(userId: string, code: string, undo = false): Promise<void> {
   const { designer, request: r } = await getRequestForDesigner(userId, code);
-  if (r.status !== "open") throw new Refused(r.status === "closed" ? "The customer closed this brief, so there is nothing to answer." : "The customer has already chosen a designer for this.", 409);
   await db.transaction(async (tx) => {
+    await whileOpen(tx, r.id);
     await notWhilePaying(tx, r.id, designer.id);
     await tx.update(Prop).set({ status: "withdrawn" }).where(and(eq(Prop.requestId, r.id), eq(Prop.designerId, designer.id), inArray(Prop.status, ["submitted", "accepted"])));
     await tx.update(Inv).set({ declinedAt: undo ? null : new Date() }).where(and(eq(Inv.requestId, r.id), eq(Inv.designerId, designer.id)));

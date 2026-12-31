@@ -72,6 +72,10 @@ function plain(url) {
   return left.length === asked.length ? url : url.slice(0, at) + (left.length ? `?${left.join("&")}` : "");
 }
 
+function legible(url) {
+  try { return !!decodeURIComponent(url.split("?")[0]); } catch { return false; }
+}
+
 function kindOf(req) {
   if (req.method !== "GET" || req.headers.range) return null;
   const zip = /\bgzip\b/.test(req.headers["accept-encoding"] ?? "");
@@ -179,6 +183,8 @@ export function ready(next, { now = Date.now, most = ALL, changedAt = () => 0, a
   }
 
   return (req, res) => {
+    // Next would answer with an error of its own and log one each time.
+    if (!legible(req.url)) return res.writeHead(400, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }).end("This web address is not complete.");
     const kind = kindOf(req);
     if (!kind) return answer(req, res);
     const copy = () => { const c = kept.get(kind.key); return c && (!kind.page || c.at > changedAt()) ? { c, age: now() - c.at } : null; }, one = copy(), busy = making.get(kind.key);

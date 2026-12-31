@@ -21,7 +21,7 @@ export type SliceConfig = {
 const P = schema.slicerProfiles;
 
 /** The three current profiles for a setup, or null if we have never verified one. */
-export async function profilesFor(conn: Conn, c: Pick<SliceConfig, "modelId" | "materialId" | "quality">) {
+async function profilesFor(conn: Conn, c: Pick<SliceConfig, "modelId" | "materialId" | "quality">) {
   const rows = await conn.select({ id: P.id, kind: P.kind, sha256: P.sha256, quality: P.quality, materialId: P.materialId }).from(P)
     .where(and(eq(P.modelId, c.modelId), eq(P.nozzleMm, NOZZLE_MM), eq(P.isCurrent, true)));
   const machine = rows.find((r) => r.kind === "machine");

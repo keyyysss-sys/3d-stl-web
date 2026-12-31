@@ -4,7 +4,7 @@ import { plain } from "./words";
 
 type Fit = "ready" | "extra" | null;
 /** Whether a printer takes a plastic straight out of the box, or only once something is added to it. */
-export function fits(m: ModelChoice, materialId: string): Fit {
+function fits(m: ModelChoice, materialId: string): Fit {
   const x = m.materials.find((y) => y.id === materialId);
   if (!x) return null;
   return (x.needsHardened && !m.stockNozzleHardened) || (x.needsEnclosure && m.enclosure !== "enclosed") || (x.needsFiltration && m.filtration !== "carbon") ? "extra" : "ready";
